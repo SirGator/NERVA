@@ -17,6 +17,7 @@ use crate::{
 };
 
 use super::{
+    arrival_confirmation::{ArrivalConfirmation, ArrivalConfirmationConfig, ArrivalUpdate},
     bounds::{WeightBounds, WeightBoundsError},
     rule::{DelayedLearningUpdate, PlasticityRule},
     traces::{DecayingTrace, decay_value},
@@ -79,6 +80,8 @@ pub enum PairStdpError {
     InvalidTimeConstant,
     /// The finite pair window must contain at least one microsecond.
     EmptyStdpWindow,
+    /// Confirmation requires distinct local afferents and valid time and step bounds.
+    InvalidArrivalConfirmation,
     /// The weight interval is not a valid non-negative magnitude interval.
     InvalidWeightBounds(WeightBoundsError),
 }
@@ -100,6 +103,7 @@ impl Error for PairStdpError {}
 #[derive(Clone, Debug, PartialEq)]
 pub struct PairStdp {
     enabled: bool,
+    arrival_confirmation: Option<ArrivalConfirmation>,
     three_factor: Option<ThreeFactorConfig>,
     learning_signal_override: Option<f32>,
     learning_signal_gain: f32,
@@ -247,6 +251,7 @@ impl PairStdp {
 
         Ok(Self {
             enabled: config.enabled,
+            arrival_confirmation: None,
             three_factor: None,
             learning_signal_override: None,
             learning_signal_gain: 1.,
@@ -270,6 +275,20 @@ impl PairStdp {
     pub fn with_three_factor(mut self, config: ThreeFactorConfig) -> Result<Self, PairStdpError> {
         config.validate()?;
         self.three_factor = Some(config);
+        Ok(self)
+    }
+
+    /// Routes selected afferents to local arrival confirmation. Other plastic
+    /// connections keep their configured pair rule. Confirmation updates use
+    /// the pair rule's weight bounds and publication policy.
+    pub fn with_arrival_confirmation(
+        mut self,
+        config: ArrivalConfirmationConfig,
+    ) -> Result<Self, PairStdpError> {
+        self.arrival_confirmation = Some(
+            ArrivalConfirmation::from_config(config)
+                .ok_or(PairStdpError::InvalidArrivalConfirmation)?,
+        );
         Ok(self)
     }
 
@@ -398,6 +417,7 @@ impl PairStdp {
         self.post_traces.clear();
         self.last_pre_spikes.clear();
         self.last_post_spikes.clear();
+        self.on_learning_disabled();
         if let Some(state) = &mut self.rate_correction {
             state.pre.clear();
             state.post.clear();
@@ -411,6 +431,10 @@ impl PairStdp {
             && synapse.weight.is_finite()
             && synapse.weight.get() >= 0.0
             && synapse.pre_trace.is_finite()
+            && !self
+                .arrival_confirmation
+                .as_ref()
+                .is_some_and(|state| state.handles(synapse))
     }
 
     fn can_advance_pre_trace(&self, synapse: &Synapse, time: SimTime) -> bool {
@@ -543,22 +567,54 @@ impl PlasticityRule for PairStdp {
     }
 
     fn accepts(&self, synapse: &Synapse, presynaptic_polarity: crate::core::Polarity) -> bool {
-        presynaptic_polarity == crate::core::Polarity::Excitatory && self.eligible(synapse)
+        presynaptic_polarity == crate::core::Polarity::Excitatory
+            && self.enabled
+            && synapse.enabled
+            && (self.eligible(synapse)
+                || self
+                    .arrival_confirmation
+                    .as_ref()
+                    .is_some_and(|state| state.handles(synapse)))
+    }
+
+    fn on_learning_disabled(&mut self) {
+        if let Some(state) = &mut self.arrival_confirmation {
+            state.clear_pending();
+        }
     }
 
     fn on_synapse_removed(&mut self, synapse_id: SynapseId) {
+        if let Some(state) = &mut self.arrival_confirmation {
+            state.remove_synapse(synapse_id);
+        }
         if let Some(state) = &mut self.rate_correction {
             state.pre.remove(&synapse_id);
         }
     }
 
     fn on_neuron_removed(&mut self, neuron_id: NeuronId) {
+        if let Some(state) = &mut self.arrival_confirmation {
+            state.remove_neuron(neuron_id);
+        }
         if let Some(state) = &mut self.rate_correction {
             state.post.remove(&neuron_id);
         }
     }
 
     fn on_pre_arrival(&mut self, synapse: &mut Synapse, post: &Neuron, time: SimTime) {
+        if self.enabled
+            && synapse.enabled
+            && let Some(state) = &mut self.arrival_confirmation
+        {
+            match state.arrive(synapse, time) {
+                ArrivalUpdate::Unrelated => {}
+                ArrivalUpdate::Recorded => return,
+                ArrivalUpdate::WeightDelta(delta) => {
+                    self.apply_weight_delta(synapse, f64::from(delta));
+                    return;
+                }
+            }
+        }
         if !self.eligible(synapse) || !self.can_advance_pre_trace(synapse, time) {
             return;
         }

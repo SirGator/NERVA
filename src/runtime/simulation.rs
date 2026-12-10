@@ -1446,6 +1446,9 @@ impl<R: PlasticityRule> Simulation<R> {
 
     /// Enables or freezes calls into the synaptic learning rule.
     pub fn set_learning_enabled(&mut self, enabled: bool) {
+        if self.learning_enabled && !enabled {
+            self.plasticity_rule.on_learning_disabled();
+        }
         self.learning_enabled = enabled;
     }
 

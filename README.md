@@ -62,6 +62,15 @@ sample and reaches a local gate. The pruning controller uses that synapse's
 effective time constant. Utility still decays during silence and a later
 nonpositive sample can return it to the faster rate.
 
+`PairStdp::with_arrival_confirmation` can route a cell's selected incoming
+synapses to observation-based plasticity. A separately configured afferent
+confirms a preceding candidate arrival inside a strict time window. The
+candidate's next arrival after that window publishes potentiation or
+depression through the existing bounded update. If a candidate arrives again
+before the window closes, its latest arrival replaces the earlier trace.
+Pausing learning clears pending confirmations. Other afferents continue
+using their configured timing rule.
+
 ## Local chemistry and heterogeneous tissue
 
 The opt-in [synapse-local weight accumulator](docs/weight-accumulation.md)

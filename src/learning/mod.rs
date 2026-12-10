@@ -4,6 +4,8 @@
 //! event timestamps. It has no dependency on environments, roots, metrics, or
 //! a global objective.
 
+/// Optional local confirmation of delayed afferent arrivals.
+pub mod arrival_confirmation;
 /// Hard bounds for non-negative synaptic weight magnitudes.
 pub mod bounds;
 /// Optional fixed-budget competition among excitatory incoming synapses.
@@ -23,6 +25,7 @@ pub mod utility;
 /// Opt-in compensated publication of synaptic learning mass.
 pub mod weight_update;
 
+pub use arrival_confirmation::{ArrivalConfirmationConfig, ArrivalConfirmationSite};
 pub use bounds::{WeightBounds, WeightBoundsError};
 pub use competition::{CompetitionError, CompetitionEvent, CompetitionPool, IncomingCompetition};
 pub use excitatory_utility::{ExcitatoryCausalUtility, ExcitatoryRecruitmentUtility};

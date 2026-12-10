@@ -78,6 +78,9 @@ pub trait PlasticityRule {
     /// Handles a postsynaptic spike for the neuron's incoming synapses.
     fn on_post_spike(&mut self, neuron: &Neuron, incoming: &mut [Synapse], time: SimTime);
 
+    /// Drops incomplete observations before entering a weight-learning pause.
+    fn on_learning_disabled(&mut self) {}
+
     /// Drops local state after the runtime commits removal of a synapse.
     fn on_synapse_removed(&mut self, _synapse_id: SynapseId) {}
 
