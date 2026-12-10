@@ -271,6 +271,111 @@ fn exclusive_route_waits_for_the_last_observation_and_rebinds_after_three_window
 }
 
 #[test]
+fn learned_spike_from_another_domain_confirms_growth_through_a_local_gate() {
+    let mut network = Network::new();
+    for cell in 0..7 {
+        network
+            .add_neuron(neuron(cell, Polarity::Excitatory))
+            .unwrap();
+    }
+    for (id, source, target, weight) in [
+        (0, 2, 3, 0.1),  // Recipient observation.
+        (1, 6, 5, 0.1),  // Donor observation.
+        (2, 1, 2, 0.55), // Local gate.
+        (3, 5, 2, 0.55), // Learned donor output to the gate.
+    ] {
+        network
+            .add_synapse(
+                Synapse::new(
+                    SynapseId(id),
+                    NeuronId(source),
+                    NeuronId(target),
+                    Weight::new(weight).unwrap(),
+                    5,
+                    false,
+                )
+                .unwrap(),
+            )
+            .unwrap();
+    }
+    let rule = PairStdp::new(&LearningConfig {
+        min_weight: 0.0,
+        max_weight: 2.0,
+        ..Default::default()
+    });
+    let mut runtime = simulation(network, rule)
+        .with_confirmed_growth(ConfirmedGrowthConfig {
+            delays_us: vec![50],
+            window_us: 40,
+            candidates_per_delay: 1,
+            potentiation: 0.7,
+            depression: 0.15,
+            domains: vec![
+                ConfirmedGrowthDomain {
+                    sources: vec![NeuronId(0), NeuronId(2)],
+                    observations: vec![SynapseId(0)],
+                },
+                ConfirmedGrowthDomain {
+                    sources: vec![NeuronId(4), NeuronId(6)],
+                    observations: vec![SynapseId(1)],
+                },
+            ],
+        })
+        .unwrap()
+        .with_confirmed_route_exchanges(std::num::NonZeroUsize::new(3).unwrap())
+        .unwrap();
+    for frame in 0..6 {
+        for (offset, cell) in [(20, 4), (80, 6)] {
+            runtime
+                .schedule_external_input(SimTime(1_000 * frame + offset), NeuronId(cell), 1.1)
+                .unwrap();
+        }
+    }
+    runtime.run_until(SimTime(6_000)).unwrap();
+    assert!(
+        runtime
+            .network()
+            .outgoing_synapses(NeuronId(4))
+            .unwrap()
+            .any(|edge| {
+                edge.is_plastic() && edge.post() == NeuronId(5) && edge.weight().get() >= 1.0
+            })
+    );
+    runtime.drain_event_log();
+    let mut cut = runtime.diagnostic_fork().unwrap();
+    cut.remove_synapse(SynapseId(3)).unwrap();
+    let mut without_gate = runtime.diagnostic_fork().unwrap();
+    without_gate.remove_synapse(SynapseId(2)).unwrap();
+    for sim in [&mut runtime, &mut cut, &mut without_gate] {
+        for (time, cell) in [(6_020, 0), (6_025, 4), (6_075, 1), (6_080, 6)] {
+            sim.schedule_external_input(SimTime(time), NeuronId(cell), 1.1)
+                .unwrap();
+        }
+        sim.run().unwrap();
+    }
+    let observed = |sim: &mut Simulation<PairStdp>| {
+        sim.drain_event_log().events().iter().any(|event| {
+            matches!(
+                event, ObservationEvent::SpikeEmitted(spike)
+                    if spike.neuron_id == NeuronId(2) && spike.time == SimTime(6_080)
+            )
+        })
+    };
+    assert!(observed(&mut runtime));
+    assert!(!observed(&mut cut));
+    let learned = |sim: &Simulation<PairStdp>| {
+        sim.network()
+            .outgoing_synapses(NeuronId(0))
+            .unwrap()
+            .any(|edge| edge.is_plastic() && edge.post() == NeuronId(3))
+    };
+    assert!(learned(&runtime));
+    assert!(!learned(&cut));
+    assert!(!observed(&mut without_gate));
+    assert!(!learned(&without_gate));
+}
+
+#[test]
 fn confirmed_routes_exchange_full_slots_only_after_both_moves_are_eligible() {
     let mut network = Network::new();
     for cell in 0..6 {
