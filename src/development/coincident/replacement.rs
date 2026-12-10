@@ -49,6 +49,15 @@ impl Replacement {
         self.pending.retain(|_, entry| entry.incumbent != synapse);
     }
 
+    pub(super) fn forget_pruned(&mut self, prunings: &[PlannedPruning]) {
+        let removed = prunings
+            .iter()
+            .map(|pruning| pruning.synapse_id)
+            .collect::<BTreeSet<_>>();
+        self.pending
+            .retain(|_, entry| !removed.contains(&entry.incumbent));
+    }
+
     pub(super) fn observe(
         &mut self,
         pool: &CoincidentGrowthPool,

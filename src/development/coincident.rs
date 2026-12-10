@@ -280,6 +280,10 @@ impl CoincidentDevelopment {
                 "coincident development needs at least one pool",
             ));
         }
+        let installed_by_member = installed_pools
+            .iter()
+            .filter_map(|pool| pool.members.first().map(|&member| (member, pool)))
+            .collect::<BTreeMap<_, _>>();
         let mut targets = BTreeSet::new();
         for pool in &config.pools {
             if pool.recruitment.match_rule == RecruitmentMatch::ContinualPoolCover
@@ -289,7 +293,13 @@ impl CoincidentDevelopment {
                     "formation window exceeds the source age limit",
                 ));
             }
-            if !installed_pools.contains(&pool.recruitment)
+            let installed = pool
+                .recruitment
+                .members
+                .first()
+                .and_then(|member| installed_by_member.get(member))
+                .copied();
+            if installed != Some(&pool.recruitment)
                 || pool
                     .recruitment
                     .members
@@ -493,12 +503,13 @@ impl CoincidentDevelopment {
             self.next_pruning = batch.time.checked_add_us(period - batch.time.0 % period);
         }
         let mut weights = BTreeMap::new();
+        let pruned_targets = plan
+            .prunings
+            .iter()
+            .map(|step| step.target)
+            .collect::<BTreeSet<_>>();
         for request in replacements {
-            if plan
-                .prunings
-                .iter()
-                .any(|step| step.target == request.removal.target)
-            {
+            if pruned_targets.contains(&request.removal.target) {
                 continue;
             }
             weights.insert(
@@ -537,10 +548,10 @@ impl CoincidentDevelopment {
         if let Some(pruning) = &mut self.pruning {
             pruning.forget_plan(&plan);
         }
-        if let Some(replacement) = &mut self.replacement {
-            for step in &plan.prunings {
-                replacement.forget(step.synapse_id);
-            }
+        if let Some(replacement) = &mut self.replacement
+            && !plan.prunings.is_empty()
+        {
+            replacement.forget_pruned(&plan.prunings);
         }
         if let Some(last) = created.last() {
             // The plan reserves the successor before creating each synapse.

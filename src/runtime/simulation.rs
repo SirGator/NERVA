@@ -1195,8 +1195,26 @@ impl<R: PlasticityRule> Simulation<R> {
         synapse_id: SynapseId,
     ) -> Result<Synapse, SimulationError> {
         let removed = self.detach_synapse(synapse_id)?;
-        self.cancel_synaptic_arrivals(synapse_id);
+        self.cancel_synaptic_arrivals_matching(|id| id == synapse_id);
         Ok(removed)
+    }
+
+    /// Detach the planned edges and cancel their in-flight arrivals in one scan.
+    /// The caller holds the outer topology transaction.
+    #[cfg(feature = "development")]
+    pub(crate) fn remove_synapses_inner(
+        &mut self,
+        ids: impl IntoIterator<Item = SynapseId>,
+    ) -> Result<(), SimulationError> {
+        let mut removed = BTreeSet::new();
+        for id in ids {
+            self.detach_synapse(id)?;
+            removed.insert(id);
+        }
+        if !removed.is_empty() {
+            self.cancel_synaptic_arrivals_matching(|id| removed.contains(&id));
+        }
+        Ok(())
     }
 
     fn detach_synapse(&mut self, synapse_id: SynapseId) -> Result<Synapse, SimulationError> {
@@ -1420,14 +1438,13 @@ impl<R: PlasticityRule> Simulation<R> {
     }
 
     /// Cancels every still-queued arrival for a synapse that was pruned.
-    fn cancel_synaptic_arrivals(&mut self, synapse_id: SynapseId) {
+    fn cancel_synaptic_arrivals_matching(&mut self, selected: impl Fn(SynapseId) -> bool) {
         self.scheduler.cancel_matching(|event| {
             matches!(
                 event,
                 EventKind::SynapticArrival {
-                    synapse_id: event_synapse_id,
-                    ..
-                } if *event_synapse_id == synapse_id
+                    synapse_id, ..
+                } if selected(*synapse_id)
             )
         });
     }
@@ -2194,12 +2211,7 @@ impl<R: PlasticityRule> Simulation<R> {
             });
         if !changes.removals.is_empty() {
             let removed = changes.removals.iter().copied().collect::<BTreeSet<_>>();
-            self.scheduler.cancel_matching(|event| {
-                matches!(
-                    event,
-                    EventKind::SynapticArrival { synapse_id, .. } if removed.contains(synapse_id)
-                )
-            });
+            self.cancel_synaptic_arrivals_matching(|id| removed.contains(&id));
         }
         for id in changes.removals {
             let edge = self.detach_synapse(id)?;

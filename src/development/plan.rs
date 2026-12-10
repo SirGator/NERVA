@@ -274,9 +274,7 @@ impl DevelopmentPlan {
                 });
             }
 
-            for pruning in &self.prunings {
-                sim.remove_synapse_inner(pruning.synapse_id)?;
-            }
+            sim.remove_synapses_inner(self.prunings.iter().map(|plan| plan.synapse_id))?;
 
             Ok(())
         });
@@ -422,10 +420,10 @@ impl Error for DevelopmentPlanError {
 mod tests {
     use super::*;
     use crate::{
-        config::{NeuronConfig, RuntimeConfig},
+        config::{LearningConfig, NeuronConfig, RuntimeConfig},
         core::{Network, Neuron, NeuronId, Polarity, SimTime, SynapseId},
         development::CandidateSearchConfig,
-        learning::NoPlasticity,
+        learning::{NoPlasticity, PairStdp},
         math::Position3D,
     };
 
@@ -572,6 +570,58 @@ mod tests {
         let synapse = simulation.network().synapse(SynapseId(10)).unwrap();
         assert_eq!(synapse.pre(), NeuronId(2));
         assert_eq!(synapse.post(), NeuronId(1));
+    }
+
+    #[test]
+    fn batched_pruning_matches_individual_cancellation_of_in_flight_arrivals() {
+        let mut network = Network::new();
+        for id in 0..4 {
+            network.add_neuron(neuron(id, 0.0, 0.0)).unwrap();
+        }
+        for target in 1..4 {
+            network
+                .add_synapse(
+                    Synapse::new(
+                        SynapseId(target),
+                        NeuronId(0),
+                        NeuronId(target),
+                        Weight::new(1.0).unwrap(),
+                        100,
+                        true,
+                    )
+                    .unwrap(),
+                )
+                .unwrap();
+        }
+        let rule = PairStdp::try_from_config(&LearningConfig::default()).unwrap();
+        let mut batched = Simulation::new(network, rule, RuntimeConfig::default(), 1.0).unwrap();
+        for (time, cell) in [(10, 0), (110, 1)] {
+            batched
+                .schedule_external_input(SimTime(time), NeuronId(cell), 100.0)
+                .unwrap();
+        }
+        batched.run_until(SimTime(10)).unwrap();
+        assert_eq!(batched.pending_event_count(), 4);
+        let mut individual = batched.diagnostic_fork().unwrap();
+        let prunings = [1, 3].map(|id| PlannedPruning {
+            synapse_id: SynapseId(id),
+            target: NeuronId(id),
+        });
+        for pruning in &prunings {
+            individual.remove_synapse(pruning.synapse_id).unwrap();
+        }
+        DevelopmentPlan {
+            formations: Vec::new(),
+            prunings: prunings.into(),
+        }
+        .commit(&mut batched, &FormationConfig::default(), SynapseId(10))
+        .unwrap();
+        assert_eq!(batched.pending_event_count(), 2);
+        assert!(batched.same_replay_state(&individual));
+        batched.run().unwrap();
+        individual.run().unwrap();
+        assert_eq!(batched.event_log(), individual.event_log());
+        assert!(batched.same_replay_state(&individual));
     }
 
     #[test]
