@@ -1,6 +1,9 @@
 //! Sparse formation from locally confirmed, delay-aligned source activity.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    num::NonZeroUsize,
+};
 
 use crate::{
     core::{
@@ -46,6 +49,60 @@ struct Site {
 
 type History = BTreeSet<(SimTime, NeuronId)>;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Challenge {
+    source: NeuronId,
+    count: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Replacement {
+    observations: NonZeroUsize,
+    managed: BTreeMap<SynapseId, Option<Challenge>>,
+}
+
+impl Replacement {
+    fn select<'a>(
+        &mut self,
+        existing: impl Iterator<Item = &'a Synapse>,
+        selected: &BTreeSet<NeuronId>,
+        sources: impl Iterator<Item = NeuronId>,
+    ) -> Option<(SynapseId, NeuronId)> {
+        let sources = sources.collect::<Vec<_>>();
+        let challenger = sources
+            .iter()
+            .copied()
+            .find(|source| !selected.contains(source));
+        let mut ready = None;
+        for edge in existing {
+            let Some(challenge) = self.managed.get_mut(&edge.id()) else {
+                continue;
+            };
+            *challenge = challenger
+                .filter(|_| !sources.contains(&edge.pre()))
+                .map(|source| {
+                    let count = challenge
+                        .filter(|old| old.source == source)
+                        .map_or(1, |old| old.count.saturating_add(1));
+                    Challenge { source, count }
+                });
+            if let Some(challenge) = challenge
+                && challenge.count >= self.observations.get()
+                && ready.is_none()
+            {
+                ready = Some((edge.id(), challenge.source));
+            }
+        }
+        ready
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct ConfirmedChanges {
+    pub(crate) additions: Vec<Synapse>,
+    pub(crate) removals: Vec<SynapseId>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ConfirmedGrowth {
     delays: Vec<u64>,
@@ -56,6 +113,7 @@ pub(crate) struct ConfirmedGrowth {
     sites_by_observation: BTreeMap<SynapseId, Site>,
     history: Vec<History>,
     next_id: u64,
+    replacement: Option<Replacement>,
 }
 
 impl ConfirmedGrowth {
@@ -134,7 +192,15 @@ impl ConfirmedGrowth {
             sites_by_observation: sites,
             history: vec![BTreeSet::new(); config.domains.len()],
             next_id: 0,
+            replacement: None,
         })
+    }
+
+    pub(crate) fn enable_replacement(&mut self, observations: NonZeroUsize) {
+        self.replacement = Some(Replacement {
+            observations,
+            managed: BTreeMap::new(),
+        });
     }
 
     pub(crate) fn confirmation_sites(&self) -> impl Iterator<Item = ArrivalConfirmationSite> + '_ {
@@ -151,6 +217,11 @@ impl ConfirmedGrowth {
         for history in &mut self.history {
             history.clear();
         }
+        if let Some(replacement) = &mut self.replacement {
+            for challenge in replacement.managed.values_mut() {
+                *challenge = None;
+            }
+        }
     }
 
     pub(crate) fn forget_neuron(&mut self, neuron: NeuronId) {
@@ -161,6 +232,9 @@ impl ConfirmedGrowth {
 
     pub(crate) fn forget_synapse(&mut self, id: SynapseId) {
         self.sites_by_observation.remove(&id);
+        if let Some(replacement) = &mut self.replacement {
+            replacement.managed.remove(&id);
+        }
     }
 
     fn expire(history: &mut History, now: SimTime, max_age: u64) {
@@ -180,14 +254,14 @@ impl ConfirmedGrowth {
         }
     }
 
-    /// Build all new afferents against the same batch input state. Every ID
-    /// and endpoint is reserved before publication. No existing event changes.
+    /// Plan changes against the same batch input state. Reserve every
+    /// identity and endpoint before publishing the plan.
     pub(crate) fn form(
         &mut self,
         network: &Network,
         time: SimTime,
         events: &[ScheduledEvent<EventKind>],
-    ) -> Result<Vec<Synapse>, SimulationError> {
+    ) -> Result<ConfirmedChanges, SimulationError> {
         let observations = events
             .iter()
             .filter_map(|event| match event.payload {
@@ -201,7 +275,7 @@ impl ConfirmedGrowth {
             })
             .collect::<BTreeSet<_>>();
         let mut next_id = self.next_id;
-        let mut additions = Vec::new();
+        let mut changes = ConfirmedChanges::default();
         for observation in observations {
             let site = self.sites_by_observation[&observation];
             let history = &mut self.history[site.domain];
@@ -221,40 +295,80 @@ impl ConfirmedGrowth {
                     continue;
                 };
                 let begin = end.saturating_sub(self.window - 2);
-                let mut selected = existing
+                let delayed = existing
                     .iter()
-                    .filter(|edge| edge.delay_us() == delay)
-                    .map(|edge| edge.pre())
-                    .collect::<BTreeSet<_>>();
-                let history = history
-                    .range((SimTime(begin), NeuronId(0))..=(SimTime(end), NeuronId(u64::MAX)));
-                for &(_, source) in history.rev() {
-                    if selected.len() >= self.limit {
-                        break;
+                    .copied()
+                    .filter(|edge| edge.delay_us() == delay);
+                let mut selected = delayed.clone().map(Synapse::pre).collect::<BTreeSet<_>>();
+                let sources = history
+                    .range((SimTime(begin), NeuronId(0))..=(SimTime(end), NeuronId(u64::MAX)))
+                    .rev()
+                    .map(|&(_, source)| source);
+                if selected.len() >= self.limit {
+                    if let Some(replacement) = &mut self.replacement
+                        && let Some((incumbent, challenger)) =
+                            replacement.select(delayed, &selected, sources)
+                    {
+                        changes.removals.push(incumbent);
+                        changes.additions.push(new_candidate(
+                            network,
+                            &mut next_id,
+                            challenger,
+                            site.target,
+                            delay,
+                        )?);
                     }
-                    if !selected.insert(source) {
-                        continue;
+                    continue;
+                }
+                if let Some(replacement) = &mut self.replacement {
+                    for edge in delayed {
+                        if let Some(challenge) = replacement.managed.get_mut(&edge.id()) {
+                            *challenge = None;
+                        }
                     }
-                    while network.synapse(SynapseId(next_id)).is_some() {
-                        next_id = next_id
-                            .checked_add(1)
-                            .ok_or(SimulationError::NoSynapseIdsAvailable)?;
+                }
+                for source in sources {
+                    if selected.insert(source) {
+                        changes.additions.push(new_candidate(
+                            network,
+                            &mut next_id,
+                            source,
+                            site.target,
+                            delay,
+                        )?);
+                        if selected.len() == self.limit {
+                            break;
+                        }
                     }
-                    let id = SynapseId(next_id);
-                    next_id = next_id
-                        .checked_add(1)
-                        .ok_or(SimulationError::NoSynapseIdsAvailable)?;
-                    additions.push(
-                        Synapse::new(id, source, site.target, Weight::ZERO, delay, true).map_err(
-                            |error| {
-                                SimulationError::InvalidNetwork(NetworkError::InvalidSynapse(error))
-                            },
-                        )?,
-                    );
                 }
             }
         }
+        if let Some(replacement) = &mut self.replacement {
+            for candidate in &changes.additions {
+                replacement.managed.insert(candidate.id(), None);
+            }
+        }
         self.next_id = next_id;
-        Ok(additions)
+        Ok(changes)
     }
+}
+
+fn new_candidate(
+    network: &Network,
+    next_id: &mut u64,
+    source: NeuronId,
+    target: NeuronId,
+    delay: u64,
+) -> Result<Synapse, SimulationError> {
+    while network.synapse(SynapseId(*next_id)).is_some() {
+        *next_id = next_id
+            .checked_add(1)
+            .ok_or(SimulationError::NoSynapseIdsAvailable)?;
+    }
+    let id = SynapseId(*next_id);
+    *next_id = next_id
+        .checked_add(1)
+        .ok_or(SimulationError::NoSynapseIdsAvailable)?;
+    Synapse::new(id, source, target, Weight::ZERO, delay, true)
+        .map_err(|error| SimulationError::InvalidNetwork(NetworkError::InvalidSynapse(error)))
 }

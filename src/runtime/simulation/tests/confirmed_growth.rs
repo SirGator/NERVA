@@ -88,3 +88,97 @@ fn confirmed_growth_uses_strict_local_timing_and_learns_after_formation() {
             .all(|edge| edge.weight() > Weight::ZERO)
     );
 }
+
+#[test]
+fn full_slot_replaces_only_after_repeated_local_evidence_and_cancels_stale_arrivals() {
+    let mut network = Network::new();
+    for id in 0..5 {
+        network
+            .add_neuron(neuron(id, Polarity::Excitatory))
+            .unwrap();
+    }
+    network
+        .add_synapse(
+            Synapse::new(
+                SynapseId(0),
+                NeuronId(3),
+                NeuronId(4),
+                Weight::new(1.0).unwrap(),
+                1,
+                false,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    let rule = PairStdp::new(&LearningConfig {
+        min_weight: 0.0,
+        max_weight: 2.0,
+        ..Default::default()
+    });
+    let mut sim = simulation(network, rule)
+        .with_confirmed_growth(ConfirmedGrowthConfig {
+            delays_us: vec![10],
+            window_us: 10,
+            candidates_per_delay: 1,
+            potentiation: 0.5,
+            depression: 0.1,
+            domains: vec![ConfirmedGrowthDomain {
+                sources: (0..4).map(NeuronId).collect(),
+                observations: vec![SynapseId(0)],
+            }],
+        })
+        .unwrap()
+        .with_confirmed_growth_replacement(std::num::NonZeroUsize::new(3).unwrap())
+        .unwrap();
+    sim.set_development_auditing(true);
+
+    fn present(sim: &mut Simulation<PairStdp>, base: u64, hint: u64, late_old: bool) {
+        for (target, offset) in [(hint, 6), (3, 20)] {
+            sim.schedule_external_input(SimTime(base + offset), NeuronId(target), 1.1)
+                .unwrap();
+        }
+        if late_old {
+            sim.schedule_external_input(SimTime(base + 20), NeuronId(0), 1.1)
+                .unwrap();
+        }
+        sim.run_until(SimTime(base + 21)).unwrap();
+    }
+    for at in [0, 100, 200] {
+        present(&mut sim, at, 0, false);
+    }
+    let incumbent = sim.drain_development_changes()[0].additions[0].id;
+    assert!(sim.network().synapse(incumbent).unwrap().weight() > Weight::ZERO);
+
+    for (at, source) in [(300, 1), (400, 2), (500, 1)] {
+        present(&mut sim, at, source, false);
+    }
+    sim.run_until(SimTime(5_000)).unwrap();
+    assert!(sim.drain_development_changes().is_empty());
+
+    sim.freeze_learning();
+    sim.set_learning_enabled(true);
+    for at in [5_100, 5_200] {
+        present(&mut sim, at, 1, false);
+    }
+    assert!(sim.network().synapse(incumbent).is_some());
+    let mut replay = sim.diagnostic_fork().unwrap();
+    present(&mut sim, 5_300, 1, true);
+    present(&mut replay, 5_300, 1, true);
+    assert!(sim.same_replay_state(&replay));
+    let changes = sim.drain_development_changes();
+    assert_eq!(changes.len(), 1);
+    assert_eq!(changes[0].removals[0].id, incumbent);
+    assert_eq!(changes[0].additions[0].source, NeuronId(1));
+    assert_eq!(changes[0].additions[0].weight, Weight::ZERO);
+    let recruit = changes[0].additions[0].id;
+    assert_ne!(incumbent, recruit);
+    assert_eq!(sim.network().synapse_count(), 2);
+    sim.run_until(SimTime(5_340)).unwrap();
+    assert!(!sim.event_log().iter().any(|event| matches!(event,
+        ObservationEvent::SynapticArrival { time: SimTime(5_330), synapse_id, .. } if *synapse_id == incumbent
+    )));
+    for at in [5_400, 5_500] {
+        present(&mut sim, at, 1, false);
+    }
+    assert!(sim.network().synapse(recruit).unwrap().weight() > Weight::ZERO);
+}

@@ -48,6 +48,7 @@ pub(super) struct ArrivalConfirmation {
     potentiation: f32,
     depression: f32,
     sites: BTreeMap<NeuronId, Site>,
+    targets_by_afferent: BTreeMap<SynapseId, NeuronId>,
 }
 
 pub(super) enum ArrivalUpdate {
@@ -76,12 +77,17 @@ impl ArrivalConfirmation {
             return None;
         }
 
-        let mut edges = BTreeSet::new();
+        let mut targets_by_afferent = BTreeMap::new();
         let mut sites = BTreeMap::new();
         for site in config.sites {
             if (!allow_empty_candidates && site.candidates.is_empty())
-                || !edges.insert(site.observation)
-                || !site.candidates.iter().all(|edge| edges.insert(*edge))
+                || targets_by_afferent
+                    .insert(site.observation, site.target)
+                    .is_some()
+                || !site
+                    .candidates
+                    .iter()
+                    .all(|&edge| targets_by_afferent.insert(edge, site.target).is_none())
                 || sites.contains_key(&site.target)
             {
                 return None;
@@ -100,6 +106,7 @@ impl ArrivalConfirmation {
             potentiation: config.potentiation,
             depression: config.depression,
             sites,
+            targets_by_afferent,
         })
     }
 
@@ -107,6 +114,8 @@ impl ArrivalConfirmation {
     pub(super) fn register_candidate(&mut self, synapse: &Synapse) {
         if let Some(site) = self.sites.get_mut(&synapse.post()) {
             site.candidates.insert(synapse.id());
+            self.targets_by_afferent
+                .insert(synapse.id(), synapse.post());
         }
     }
 
@@ -168,21 +177,28 @@ impl ArrivalConfirmation {
     }
 
     pub(super) fn remove_synapse(&mut self, edge: SynapseId) {
-        for site in self.sites.values_mut() {
-            if site.observation == Some(edge) {
-                site.observation = None;
-                site.pending.clear();
-                return;
-            }
-            if site.candidates.remove(&edge) {
-                site.pending.remove(&edge);
-                return;
-            }
+        let Some(target) = self.targets_by_afferent.remove(&edge) else {
+            return;
+        };
+        let site = self
+            .sites
+            .get_mut(&target)
+            .expect("an indexed afferent has a site");
+        if site.observation == Some(edge) {
+            site.observation = None;
+            site.pending.clear();
+        } else {
+            site.candidates.remove(&edge);
+            site.pending.remove(&edge);
         }
     }
 
     pub(super) fn remove_neuron(&mut self, neuron: NeuronId) {
-        self.sites.remove(&neuron);
+        if let Some(site) = self.sites.remove(&neuron) {
+            for edge in site.observation.into_iter().chain(site.candidates) {
+                self.targets_by_afferent.remove(&edge);
+            }
+        }
     }
 }
 

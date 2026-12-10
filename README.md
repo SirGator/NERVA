@@ -80,6 +80,14 @@ budget for each delay. Formed edges start at weight zero. Subsequent
 actual arrivals provide the evidence that changes their weights. Freezing
 learning also clears the growth history.
 
+`Simulation::with_confirmed_growth_replacement` optionally lets a full
+delay slot replace a grown afferent. Consecutive observations must
+support the same alternative while the incumbent is absent from the
+confirmation window. Supporting the incumbent or changing the
+alternative resets the count for the earlier alternative. The
+replacement starts at weight zero. Pending arrivals through the
+removed afferent are cancelled.
+
 `RecruitmentMatch::EstablishedPoolCovered` optionally asks each candidate
 in a recruitment pool to account for every distinct excitatory source
 with an arrival in that pool's current window. An established candidate

@@ -531,6 +531,30 @@ impl Simulation<PairStdp> {
         self.confirmed_growth = Some(growth);
         Ok(self)
     }
+
+    /// Allows a full delay slot to replace an existing grown afferent after
+    /// consecutive local observations support the same alternative while the
+    /// incumbent is absent. Install confirmed growth before enabling replacement.
+    #[cfg(feature = "development")]
+    pub fn with_confirmed_growth_replacement(
+        mut self,
+        observations: std::num::NonZeroUsize,
+    ) -> Result<Self, SimulationError> {
+        self.ensure_not_poisoned()?;
+        if self.scheduler.has_processed_batch() {
+            return Err(SimulationError::ConfirmedGrowth(
+                "replacement must be configured before execution",
+            ));
+        }
+        let growth = self
+            .confirmed_growth
+            .as_mut()
+            .ok_or(SimulationError::ConfirmedGrowth(
+                "install confirmed growth before replacement",
+            ))?;
+        growth.enable_replacement(observations);
+        Ok(self)
+    }
 }
 
 impl<R: PlasticityRule> Simulation<R> {
@@ -1142,11 +1166,16 @@ impl<R: PlasticityRule> Simulation<R> {
         &mut self,
         synapse_id: SynapseId,
     ) -> Result<Synapse, SimulationError> {
+        let removed = self.detach_synapse(synapse_id)?;
+        self.cancel_synaptic_arrivals(synapse_id);
+        Ok(removed)
+    }
+
+    fn detach_synapse(&mut self, synapse_id: SynapseId) -> Result<Synapse, SimulationError> {
         let removed = self
             .network
             .remove_synapse(synapse_id)
             .map_err(SimulationError::InvalidNetwork)?;
-        self.cancel_synaptic_arrivals(synapse_id);
         self.recruitment.remove_afferent(removed.post(), synapse_id);
         Ok(removed)
     }
@@ -2103,9 +2132,9 @@ impl<R: PlasticityRule> Simulation<R> {
         else {
             return Ok(());
         };
-        let additions = growth.form(&self.network, time, events)?;
+        let changes = growth.form(&self.network, time, events)?;
         growth.record_spikes(time, spikes);
-        if additions.is_empty() {
+        if changes.additions.is_empty() {
             return Ok(());
         }
         let mut audit = self
@@ -2116,7 +2145,23 @@ impl<R: PlasticityRule> Simulation<R> {
                 additions: Vec::new(),
                 removals: Vec::new(),
             });
-        for edge in additions {
+        if !changes.removals.is_empty() {
+            let removed = changes.removals.iter().copied().collect::<BTreeSet<_>>();
+            self.scheduler.cancel_matching(|event| {
+                matches!(
+                    event,
+                    EventKind::SynapticArrival { synapse_id, .. } if removed.contains(synapse_id)
+                )
+            });
+        }
+        for id in changes.removals {
+            let edge = self.detach_synapse(id)?;
+            self.notify_synapse_removed(id);
+            if let Some(change) = &mut audit {
+                change.removals.push(DevelopmentEdge::from(&edge));
+            }
+        }
+        for edge in changes.additions {
             let id = edge.id();
             self.add_synapse_inner(edge)?;
             let edge = self
