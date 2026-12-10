@@ -16,8 +16,9 @@ use crate::{
     },
     learning::{
         CompetitionError, CompetitionEvent, CompetitionPool, HomeostasisError, IncomingCompetition,
-        LocalHomeostasis, NoUtility, PairStdp, PairStdpError, PlasticityRule, UtilityContext,
-        UtilityDynamicsConfig, UtilityRule, UtilityTrigger,
+        LocalHomeostasis, NoUtility, PairStdp, PairStdpError, PlasticityRule,
+        UtilityConsolidationConfig, UtilityContext, UtilityDynamicsConfig, UtilityRule,
+        UtilityTrigger,
     },
     math::{DecayError, try_distance_attenuation},
     neuromodulation::{ChemicalConfig, ChemicalError, ChemicalField, ChemicalSpecies},
@@ -474,6 +475,7 @@ pub struct Simulation<R: PlasticityRule> {
     /// dynamics. This is the single source of truth; the pruning controller
     /// and utility rules read from it instead of carrying their own copies.
     utility_dynamics: UtilityDynamicsConfig,
+    utility_consolidation: Option<UtilityConsolidationConfig>,
     /// Set when a fatal batch error leaves the runtime in an inconsistent
     /// partial state. Every further mutation or execution is rejected.
     poisoned: Option<Box<SimulationError>>,
@@ -535,6 +537,7 @@ impl<R: PlasticityRule> Simulation<R> {
             distance_decay_length: self.distance_decay_length,
             learning_enabled: self.learning_enabled,
             utility_dynamics: self.utility_dynamics,
+            utility_consolidation: self.utility_consolidation,
             poisoned: None,
         })
     }
@@ -605,6 +608,7 @@ impl<R: PlasticityRule> Simulation<R> {
             distance_decay_length,
             learning_enabled: true,
             utility_dynamics: UtilityDynamicsConfig::default(),
+            utility_consolidation: None,
             poisoned: None,
         };
         simulation.refresh_all_intrinsic_spikes()?;
@@ -883,7 +887,47 @@ impl<R: PlasticityRule> Simulation<R> {
                 parameter: "utility_dynamics",
                 value: 0.0,
             })?;
+        if let Some(consolidation) = self.utility_consolidation
+            && dynamics.utility_tau_us >= consolidation.slow_tau_us
+        {
+            return Err(SimulationError::InvalidUtilityParameter {
+                parameter: "utility.utility_tau_us must be less than the consolidated time constant",
+                value: dynamics.utility_tau_us,
+            });
+        }
         self.utility_dynamics = dynamics;
+        Ok(self)
+    }
+
+    /// Enable a slower decay after a positive sample at a later timestamp
+    /// confirms existing positive utility and reaches the consolidation gate.
+    /// Each change of rate starts at the updated utility's timestamp.
+    pub fn with_utility_consolidation(
+        mut self,
+        config: UtilityConsolidationConfig,
+    ) -> Result<Self, SimulationError> {
+        self.ensure_not_poisoned()?;
+        if self.scheduler.has_processed_batch() {
+            return Err(SimulationError::InvalidUtilityParameter {
+                parameter: "utility_consolidation must be installed before execution",
+                value: config.threshold,
+            });
+        }
+        if !config.threshold.is_finite() || config.threshold <= 0.0 {
+            return Err(SimulationError::InvalidUtilityParameter {
+                parameter: "utility_consolidation.threshold",
+                value: config.threshold,
+            });
+        }
+        if !config.slow_tau_us.is_finite()
+            || config.slow_tau_us <= self.utility_dynamics.utility_tau_us
+        {
+            return Err(SimulationError::InvalidUtilityParameter {
+                parameter: "utility_consolidation.slow_tau_us",
+                value: config.slow_tau_us,
+            });
+        }
+        self.utility_consolidation = Some(config);
         Ok(self)
     }
 
@@ -1319,6 +1363,7 @@ impl<R: PlasticityRule> Simulation<R> {
             && self.distance_decay_length == other.distance_decay_length
             && self.learning_enabled == other.learning_enabled
             && self.utility_dynamics == other.utility_dynamics
+            && self.utility_consolidation == other.utility_consolidation
     }
 
     /// Runtime-owned deadline of this neuron's recurring maintenance clock.
@@ -2494,11 +2539,20 @@ impl<R: PlasticityRule> Simulation<R> {
             eligibility,
         };
         if let Some(sample) = self.utility_rule.evidence(&context) {
-            self.network
+            let synapse = self
+                .network
                 .synapse_mut(synapse_id)
-                .ok_or(SimulationError::UnknownSynapse(synapse_id))?
+                .ok_or(SimulationError::UnknownSynapse(synapse_id))?;
+            let prior_positive = synapse.utility() > 0.0
+                && synapse
+                    .utility_updated_at()
+                    .is_some_and(|previous| previous < time);
+            synapse
                 .update_utility(sample, dynamics.eta, time, dynamics.utility_tau_us)
                 .map_err(SimulationError::InvalidNetworkMutation)?;
+            if let Some(consolidation) = self.utility_consolidation {
+                consolidation.apply(synapse, prior_positive, sample);
+            }
         }
         Ok(())
     }

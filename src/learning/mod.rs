@@ -30,5 +30,8 @@ pub use homeostasis::{HomeostasisError, HomeostaticChange, LocalHomeostasis};
 pub use pair_stdp::{PairStdp, PairStdpError, ThreeFactorConfig};
 pub use rule::{DelayedLearningUpdate, NoPlasticity, PlasticityRule};
 pub use traces::{DecayingTrace, TraceError};
-pub use utility::{NoUtility, UtilityContext, UtilityDynamicsConfig, UtilityRule, UtilityTrigger};
+pub use utility::{
+    NoUtility, UtilityConsolidationConfig, UtilityContext, UtilityDynamicsConfig, UtilityRule,
+    UtilityTrigger,
+};
 pub use weight_update::{WeightContribution, WeightUpdateMode};

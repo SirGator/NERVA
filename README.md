@@ -56,6 +56,12 @@ deadlines. Active homeostasis supplies maintenance batches during silence.
 Use `set_development_auditing` and `drain_development_changes` to observe
 committed topology changes for an experiment.
 
+`Simulation::with_utility_consolidation` optionally switches a synapse to
+slower utility decay after positive evidence confirms an earlier positive
+sample and reaches a local gate. The pruning controller uses that synapse's
+effective time constant. Utility still decays during silence and a later
+nonpositive sample can return it to the faster rate.
+
 ## Local chemistry and heterogeneous tissue
 
 The opt-in [synapse-local weight accumulator](docs/weight-accumulation.md)

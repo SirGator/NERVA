@@ -84,6 +84,8 @@ pub struct Synapse {
     pub(crate) utility: f32,
     /// Timestamp of the last [`Self::update_utility`] call.
     pub(crate) utility_updated_at: Option<SimTime>,
+    /// Alternate time constant anchored at the last utility update.
+    utility_consolidated_tau_us: Option<f32>,
 }
 
 // Preserve the historical zero-carry Debug representation used by CPU fixtures.
@@ -114,6 +116,9 @@ impl fmt::Debug for Synapse {
         );
         state.field("utility", &self.utility);
         state.field("utility_updated_at", &self.utility_updated_at);
+        if let Some(tau) = self.utility_consolidated_tau_us {
+            state.field("utility_consolidated_tau_us", &tau);
+        }
         if self.learning_weight_residual != 0. {
             state.field("learning_weight_residual", &self.learning_weight_residual);
         }
@@ -157,6 +162,7 @@ impl Synapse {
             utility_eligibility_updated_at: None,
             utility: 0.0,
             utility_updated_at: None,
+            utility_consolidated_tau_us: None,
         })
     }
 
@@ -514,6 +520,16 @@ impl Synapse {
         self.utility_updated_at
     }
 
+    /// Time constant of the current utility interval. The supplied value
+    /// governs unconsolidated synapses.
+    pub fn utility_time_constant(&self, default_tau_us: f32) -> f32 {
+        self.utility_consolidated_tau_us.unwrap_or(default_tau_us)
+    }
+
+    pub(crate) fn set_consolidated_utility_tau(&mut self, tau_us: Option<f32>) {
+        self.utility_consolidated_tau_us = tau_us;
+    }
+
     /// Projected utility at `now` under exponential decay, without mutation.
     ///
     /// `U(t) = U(t₀) · exp(-(t − t₀) / τ_U)`
@@ -537,7 +553,11 @@ impl Synapse {
                     current: last_update,
                     requested: now,
                 })?;
-        Ok(decay_to_zero(self.utility, elapsed_us, tau_u))
+        Ok(decay_to_zero(
+            self.utility,
+            elapsed_us,
+            self.utility_time_constant(tau_u),
+        ))
     }
 
     /// Decays then exponentially smooths the synapse-local utility estimate.

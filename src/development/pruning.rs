@@ -108,7 +108,7 @@ struct PruningState {
     /// Used to detect that new utility evidence has been written between two
     /// observations, which invalidates the cached `below_threshold_since`
     /// timer and forces a re-computation from the new memory state.
-    last_observed_utility: Option<(f32, Option<SimTime>)>,
+    last_observed_utility: Option<(f32, Option<SimTime>, f32)>,
 }
 
 /// Stateful controller that tracks continuous below-threshold utility per
@@ -228,7 +228,12 @@ impl PruningController {
                 last_observed_utility: None,
             });
 
-            let current_memory = (synapse.utility(), synapse.utility_updated_at());
+            let effective_tau = synapse.utility_time_constant(tau_u);
+            let current_memory = (
+                synapse.utility(),
+                synapse.utility_updated_at(),
+                effective_tau,
+            );
             let memory_changed = state.last_observed_utility != Some(current_memory);
             state.last_observed_utility = Some(current_memory);
 
@@ -242,7 +247,7 @@ impl PruningController {
                         synapse.utility(),
                         synapse.utility_updated_at(),
                         threshold,
-                        tau_u,
+                        effective_tau,
                         now,
                     ));
                 }

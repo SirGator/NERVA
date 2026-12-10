@@ -3,9 +3,9 @@ use crate::{
     config::LearningConfig,
     development::{
         CoincidentDevelopmentConfig, CoincidentGrowthPool, DevelopmentPruning, FormationConfig,
-        PruningConfig,
+        PruningConfig, PruningController,
     },
-    learning::ExcitatoryRecruitmentUtility,
+    learning::{ExcitatoryCausalUtility, ExcitatoryRecruitmentUtility, UtilityConsolidationConfig},
     runtime::RecruitmentMatch,
 };
 use std::num::NonZeroU64;
@@ -163,4 +163,87 @@ fn native_pruning_checks_the_deadline_and_development_target_scope() {
     assert_eq!(changes[0].time, SimTime(200));
     assert!(changes[0].additions.is_empty());
     assert_eq!(changes[0].removals[0].id, SynapseId(0));
+}
+
+#[test]
+fn repeated_utility_extends_only_confirmed_edges_and_pruning_remains_finite() {
+    let mut network = cells();
+    for (id, from, to) in [(0, 0, 2), (1, 1, 3)] {
+        network
+            .add_synapse(
+                Synapse::new(
+                    SynapseId(id),
+                    NeuronId(from),
+                    NeuronId(to),
+                    Weight::new(1.1).unwrap(),
+                    10,
+                    true,
+                )
+                .unwrap(),
+            )
+            .unwrap();
+    }
+    let mut runtime = Simulation::with_utility_rule(
+        network,
+        NoPlasticity,
+        Box::new(ExcitatoryCausalUtility::new()),
+        RuntimeConfig::default(),
+        1.0,
+    )
+    .unwrap()
+    .with_utility_dynamics(UtilityDynamicsConfig {
+        utility_tau_us: 2_000.0,
+        eta: 0.3,
+        eligibility_tau_us: 1.0,
+    })
+    .unwrap()
+    .with_utility_consolidation(UtilityConsolidationConfig {
+        threshold: 0.35,
+        slow_tau_us: 8_000.0,
+    })
+    .unwrap();
+    for (time, source) in [(100, 0), (100, 1), (200, 1), (300, 1)] {
+        runtime
+            .schedule_external_input(SimTime(time), NeuronId(source), 1.1)
+            .unwrap();
+    }
+    runtime.run_until(SimTime(110)).unwrap();
+    for edge in runtime.network().synapses() {
+        assert!(edge.utility() > 0.35);
+        assert_eq!(edge.utility_time_constant(2_000.0), 2_000.0);
+    }
+    runtime.run().unwrap();
+    assert_eq!(
+        runtime
+            .network()
+            .synapse(SynapseId(1))
+            .unwrap()
+            .utility_time_constant(2_000.0),
+        8_000.0,
+    );
+    let mut pruning = PruningController::new(PruningConfig {
+        pruning_threshold: 0.05,
+        min_below_duration_us: 100,
+        ..Default::default()
+    })
+    .unwrap();
+    for (time, expected) in [
+        (6_000, vec![SynapseId(0)]),
+        (30_000, vec![SynapseId(0), SynapseId(1)]),
+    ] {
+        runtime
+            .schedule_external_input(SimTime(time), NeuronId(0), 0.0)
+            .unwrap();
+        runtime.run().unwrap();
+        pruning.observe(&runtime).unwrap();
+        assert_eq!(
+            pruning
+                .candidates(&runtime)
+                .unwrap()
+                .iter()
+                .map(|candidate| candidate.synapse_id)
+                .collect::<Vec<_>>(),
+            expected,
+        );
+    }
 }

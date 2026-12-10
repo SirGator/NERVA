@@ -101,6 +101,26 @@ impl Default for UtilityDynamicsConfig {
     }
 }
 
+/// Opt-in local retention of repeatedly useful excitatory or inhibitory
+/// connections, using whichever evidence the installed utility rule emits.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct UtilityConsolidationConfig {
+    /// The updated utility must reach this gate on a confirming sample.
+    pub threshold: f32,
+    /// Slower decay after consolidation, in microseconds.
+    pub slow_tau_us: f32,
+}
+
+impl UtilityConsolidationConfig {
+    pub(crate) fn apply(&self, synapse: &mut Synapse, prior_positive: bool, sample: f32) {
+        if prior_positive && sample > 0.0 && synapse.utility() >= self.threshold {
+            synapse.set_consolidated_utility_tau(Some(self.slow_tau_us));
+        } else if sample <= 0.0 && synapse.utility() < self.threshold {
+            synapse.set_consolidated_utility_tau(None);
+        }
+    }
+}
+
 /// What kind of runtime event triggered a utility evidence evaluation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UtilityTrigger {
