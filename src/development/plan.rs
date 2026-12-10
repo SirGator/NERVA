@@ -10,11 +10,16 @@
 //! 2. All formations and prunings are applied in one atomic commit. If any
 //!    step fails, the network is unchanged.
 
-use std::{collections::BTreeSet, error::Error, fmt};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    error::Error,
+    fmt,
+};
 
 use crate::{
     core::{NetworkError, Neuron, NeuronId, Synapse, SynapseError, SynapseId},
     learning::PlasticityRule,
+    primitives::Weight,
     runtime::{Simulation, SimulationError},
 };
 
@@ -205,6 +210,21 @@ impl DevelopmentPlan {
         formation_config: &FormationConfig,
         first_synapse_id: SynapseId,
     ) -> Result<Vec<CreatedSynapse>, DevelopmentPlanError> {
+        self.commit_with_weights(
+            simulation,
+            formation_config,
+            first_synapse_id,
+            &BTreeMap::new(),
+        )
+    }
+
+    pub(crate) fn commit_with_weights<R: PlasticityRule>(
+        &self,
+        simulation: &mut Simulation<R>,
+        formation_config: &FormationConfig,
+        first_synapse_id: SynapseId,
+        weights: &BTreeMap<(NeuronId, NeuronId), Weight>,
+    ) -> Result<Vec<CreatedSynapse>, DevelopmentPlanError> {
         formation_config.validate()?;
         self.validate(simulation)?;
 
@@ -225,7 +245,10 @@ impl DevelopmentPlan {
                     synapse_id,
                     formation.source,
                     formation.target,
-                    formation_config.initial_weight,
+                    weights
+                        .get(&(formation.target, formation.source))
+                        .copied()
+                        .unwrap_or(formation_config.initial_weight),
                     formation_config.delay_us,
                     formation_config.plastic,
                 )

@@ -170,6 +170,87 @@ fn continual_formation_waits_for_the_inclusive_boundary_and_rejects_partials() {
 }
 
 #[test]
+fn saturated_replacement_requires_repeated_unambiguous_evidence() {
+    let mut network = Network::new();
+    for cell in 0..7 {
+        network
+            .add_neuron(neuron(cell, Polarity::Excitatory))
+            .unwrap();
+    }
+    for (offset, (source, target)) in [(0, 5), (1, 5), (2, 6), (3, 6)].into_iter().enumerate() {
+        network
+            .add_synapse(
+                Synapse::new(
+                    SynapseId(100 + offset as u64),
+                    NeuronId(source),
+                    NeuronId(target),
+                    Weight::new(0.75).unwrap(),
+                    10,
+                    true,
+                )
+                .unwrap(),
+            )
+            .unwrap();
+    }
+    network
+        .neuron_mut(NeuronId(5))
+        .unwrap()
+        .set_structural_drive_clamped(1.0, 0.0, 2.0)
+        .unwrap();
+    let mut configuration = config(None);
+    let growth = &mut configuration.pools[0];
+    growth.recruitment.match_rule = RecruitmentMatch::ContinualPoolCover;
+    growth.recruitment.members = vec![NeuronId(5), NeuronId(6)];
+    growth.sources = (0..5).map(NeuronId).collect();
+    let mut runtime = simulation(network, NoPlasticity)
+        .with_recruitment_window(vec![growth.recruitment.clone()], 10)
+        .unwrap()
+        .with_coincident_development(configuration)
+        .unwrap()
+        .with_coincident_pool_replacement(std::num::NonZeroUsize::new(3).unwrap())
+        .unwrap();
+    runtime.set_development_auditing(true);
+    for (at, pair) in [
+        (50, [0, 2]),
+        (100, [0, 2]),
+        (150, [0, 2]),
+        (200, [0, 4]),
+        (250, [0, 1]),
+        (300, [0, 4]),
+        (350, [0, 4]),
+        (400, [0, 4]),
+    ] {
+        for source in pair {
+            runtime
+                .schedule_external_input(SimTime(at), NeuronId(source), 1.1)
+                .unwrap();
+        }
+    }
+    runtime.run_until(SimTime(399)).unwrap();
+    assert!(runtime.drain_development_changes().is_empty());
+    runtime.run().unwrap();
+    let changes = runtime.drain_development_changes();
+    assert_eq!(changes.len(), 1);
+    assert_eq!(changes[0].time, SimTime(405));
+    let [retired] = changes[0].removals.as_slice() else {
+        panic!("expected one retirement")
+    };
+    let [created] = changes[0].additions.as_slice() else {
+        panic!("expected one acquisition")
+    };
+    assert_eq!(retired.id, SynapseId(101));
+    assert_eq!(created.weight, retired.weight);
+    assert_eq!(created.source, NeuronId(4));
+    assert_eq!(created.target, retired.target);
+    assert_eq!(runtime.network().synapse_count(), 4);
+    assert!(
+        [100, 102, 103]
+            .iter()
+            .all(|&id| runtime.network().synapse(SynapseId(id)).is_some())
+    );
+}
+
+#[test]
 fn native_pruning_checks_the_deadline_and_development_target_scope() {
     let mut network = cells();
     for (id, target) in [(0, 2), (1, 3)] {

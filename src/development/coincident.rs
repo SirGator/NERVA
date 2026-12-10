@@ -1,10 +1,12 @@
 //! Spike-driven formation of coincident afferents and optional utility pruning.
 
+mod replacement;
+
 use std::{
     collections::{BTreeMap, BTreeSet},
     error::Error,
     fmt,
-    num::NonZeroU64,
+    num::{NonZeroU64, NonZeroUsize},
 };
 
 use crate::{
@@ -18,6 +20,7 @@ use super::{
     DevelopmentPlan, DevelopmentPlanError, FormationConfig, IncomingGrowthDrive, PlannedFormation,
     PruningConfig, PruningController, PruningError, local_candidates_in,
 };
+use replacement::{Replacement, Request};
 
 /// One local population competing for input from the given candidate sources.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -247,6 +250,7 @@ pub(crate) struct CoincidentDevelopment {
     next_pruning: Option<SimTime>,
     next_synapse: SynapseId,
     open: BTreeMap<usize, GrowthWindow>,
+    replacement: Option<Replacement>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -327,17 +331,43 @@ impl CoincidentDevelopment {
             pruning,
             next_synapse: SynapseId(0),
             open: BTreeMap::new(),
+            replacement: None,
         })
+    }
+
+    pub(crate) fn enable_replacement(
+        &mut self,
+        observations: NonZeroUsize,
+    ) -> Result<(), CoincidentDevelopmentError> {
+        if self.replacement.is_some()
+            || !self.config.formation.plastic
+            || !self.config.pools.iter().any(|pool| {
+                pool.recruitment.match_rule == RecruitmentMatch::ContinualPoolCover
+                    && pool.recruitment.minimum_sources >= 2
+            })
+        {
+            return Err(CoincidentDevelopmentError::InvalidConfig(
+                "replacement requires plastic formation in a continual pool of at least two sources",
+            ));
+        }
+        self.replacement = Some(Replacement::new(observations));
+        Ok(())
     }
 
     pub(crate) fn forget_synapse(&mut self, id: SynapseId) {
         if let Some(pruning) = &mut self.pruning {
             pruning.forget(id);
         }
+        if let Some(replacement) = &mut self.replacement {
+            replacement.forget(id);
+        }
     }
 
     pub(crate) fn clear_windows(&mut self) {
         self.open.clear();
+        if let Some(replacement) = &mut self.replacement {
+            replacement.clear();
+        }
     }
 
     fn plan_formations<R: PlasticityRule>(
@@ -345,6 +375,7 @@ impl CoincidentDevelopment {
         simulation: &mut Simulation<R>,
         batch: BatchReport,
         plan: &mut DevelopmentPlan,
+        replacements: &mut Vec<Request>,
     ) -> Result<(), CoincidentDevelopmentError> {
         use CoincidentDevelopmentError::{InvalidConfig, Plan, Schedule};
         let mut new_boundary = None;
@@ -415,6 +446,19 @@ impl CoincidentDevelopment {
                     )
                     .map_err(Plan)?;
                 }
+                if let Some(replacement) = &mut self.replacement
+                    && let Some(request) = replacement
+                        .observe(
+                            pool,
+                            network,
+                            batch.time,
+                            &self.config.formation,
+                            &window.sources,
+                        )
+                        .map_err(Plan)?
+                {
+                    replacements.push(request);
+                }
             }
         }
         if let Some(at) = new_boundary {
@@ -433,7 +477,8 @@ impl CoincidentDevelopment {
     ) -> Result<Option<DevelopmentChange>, CoincidentDevelopmentError> {
         use CoincidentDevelopmentError::{Plan, Pruning};
         let mut plan = DevelopmentPlan::default();
-        self.plan_formations(simulation, batch, &mut plan)?;
+        let mut replacements = Vec::new();
+        self.plan_formations(simulation, batch, &mut plan, &mut replacements)?;
         if let (Some(pruning), Some(schedule), Some(due)) =
             (&mut self.pruning, self.config.pruning, self.next_pruning)
             && batch.time >= due
@@ -446,6 +491,22 @@ impl CoincidentDevelopment {
                 .map_err(Pruning)?;
             let period = schedule.interval_us.get();
             self.next_pruning = batch.time.checked_add_us(period - batch.time.0 % period);
+        }
+        let mut weights = BTreeMap::new();
+        for request in replacements {
+            if plan
+                .prunings
+                .iter()
+                .any(|step| step.target == request.removal.target)
+            {
+                continue;
+            }
+            weights.insert(
+                (request.addition.target, request.addition.source),
+                request.weight,
+            );
+            plan.formations.push(request.addition);
+            plan.prunings.push(request.removal);
         }
         if plan.is_empty() {
             return Ok(None);
@@ -466,10 +527,20 @@ impl CoincidentDevelopment {
             .transpose()
             .map_err(Plan)?;
         let created = plan
-            .commit(simulation, &self.config.formation, self.next_synapse)
+            .commit_with_weights(
+                simulation,
+                &self.config.formation,
+                self.next_synapse,
+                &weights,
+            )
             .map_err(Plan)?;
         if let Some(pruning) = &mut self.pruning {
             pruning.forget_plan(&plan);
+        }
+        if let Some(replacement) = &mut self.replacement {
+            for step in &plan.prunings {
+                replacement.forget(step.synapse_id);
+            }
         }
         if let Some(last) = created.last() {
             // The plan reserves the successor before creating each synapse.

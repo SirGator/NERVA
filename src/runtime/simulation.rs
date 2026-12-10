@@ -742,6 +742,34 @@ impl<R: PlasticityRule> Simulation<R> {
         Ok(self)
     }
 
+    /// Allow a saturated continual pool to replace one absent plastic input
+    /// after repeated closed windows agree on a unique candidate. The new
+    /// afferent inherits the departing weight. Install coincident development
+    /// before opting in.
+    #[cfg(feature = "development")]
+    pub fn with_coincident_pool_replacement(
+        mut self,
+        observations: std::num::NonZeroUsize,
+    ) -> Result<Self, SimulationError> {
+        self.ensure_not_poisoned()?;
+        if self.scheduler.has_processed_batch() {
+            return Err(SimulationError::Development(Box::new(
+                CoincidentDevelopmentError::InvalidConfig(
+                    "pool replacement must be configured before execution",
+                ),
+            )));
+        }
+        let development = self.development.as_mut().ok_or_else(|| {
+            SimulationError::Development(Box::new(CoincidentDevelopmentError::InvalidConfig(
+                "install coincident development before enabling pool replacement",
+            )))
+        })?;
+        development
+            .enable_replacement(observations)
+            .map_err(|error| SimulationError::Development(Box::new(error)))?;
+        Ok(self)
+    }
+
     /// Enable or disable collection of committed structural changes. Set
     /// once before running and drain periodically to bound diagnostic memory.
     #[cfg(feature = "development")]
