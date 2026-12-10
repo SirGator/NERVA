@@ -41,6 +41,8 @@ pub enum EventKind {
         /// Index of the pool within the runtime's fixed local pool list.
         pool: usize,
     },
+    /// End of a local coincidence window over potential afferent sources.
+    DevelopmentWindowClose,
     /// Local maintenance of one neuron's own input/output estimates and slow
     /// cellular or structural state.
     Homeostasis {

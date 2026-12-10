@@ -1380,7 +1380,9 @@ impl<R: PlasticityRule> Simulation<R> {
         }
         self.scheduler.cancel_matching(|event| match event {
             EventKind::ChemicalRelease { source, .. } => *source == neuron_id,
-            EventKind::ChemicalUpdate | EventKind::RecruitmentWindowClose { .. } => false,
+            EventKind::ChemicalUpdate
+            | EventKind::RecruitmentWindowClose { .. }
+            | EventKind::DevelopmentWindowClose => false,
             EventKind::ExternalInput { target, .. } | EventKind::SynapticArrival { target, .. } => {
                 *target == neuron_id
             }
@@ -1535,6 +1537,12 @@ impl<R: PlasticityRule> Simulation<R> {
             #[cfg(feature = "development")]
             if let Some(growth) = &mut self.confirmed_growth {
                 growth.clear_history();
+            }
+            #[cfg(feature = "development")]
+            if let Some(development) = &mut self.development {
+                development.clear_windows();
+                self.scheduler
+                    .cancel_matching(|event| matches!(event, EventKind::DevelopmentWindowClose));
             }
         }
         self.learning_enabled = enabled;
@@ -1761,6 +1769,16 @@ impl<R: PlasticityRule> Simulation<R> {
         Ok(())
     }
 
+    #[cfg(feature = "development")]
+    pub(crate) fn schedule_development_window(
+        &mut self,
+        at: SimTime,
+    ) -> Result<(), SchedulerError> {
+        self.scheduler
+            .schedule(at, EventKind::DevelopmentWindowClose)?;
+        Ok(())
+    }
+
     /// Runs a finite event stream until no event remains.
     ///
     /// Recurring local maintenance or autonomous intrinsic firing have no
@@ -1866,6 +1884,7 @@ impl<R: PlasticityRule> Simulation<R> {
                     ))
                 }
             }
+            EventKind::DevelopmentWindowClose => Ok(()),
         }
     }
 
@@ -2201,7 +2220,8 @@ impl<R: PlasticityRule> Simulation<R> {
             match scheduled.payload {
                 EventKind::ChemicalRelease { .. }
                 | EventKind::ChemicalUpdate
-                | EventKind::RecruitmentWindowClose { .. } => {}
+                | EventKind::RecruitmentWindowClose { .. }
+                | EventKind::DevelopmentWindowClose => {}
                 EventKind::ExternalInput { target, .. }
                 | EventKind::SynapticArrival { target, .. } => {
                     affected_neurons.insert(target);
@@ -2334,6 +2354,7 @@ impl<R: PlasticityRule> Simulation<R> {
                 EventKind::Homeostasis { .. }
                 | EventKind::IntrinsicSpike { .. }
                 | EventKind::RecruitmentWindowClose { .. }
+                | EventKind::DevelopmentWindowClose
                 | EventKind::ChemicalRelease { .. }
                 | EventKind::ChemicalUpdate => {}
             }

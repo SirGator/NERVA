@@ -110,6 +110,66 @@ fn native_coincident_formation_follows_completed_spikes_and_forks_exactly() {
 }
 
 #[test]
+fn continual_formation_waits_for_the_inclusive_boundary_and_rejects_partials() {
+    let mut network = cells();
+    network
+        .neuron_mut(NeuronId(2))
+        .unwrap()
+        .set_structural_drive_clamped(1.0, 0.0, 2.0)
+        .unwrap();
+    let mut configuration = config(None);
+    let growth_pool = &mut configuration.pools[0];
+    growth_pool.recruitment.match_rule = RecruitmentMatch::ContinualPoolCover;
+    growth_pool.sources.push(NeuronId(3));
+    let recruitment = growth_pool.recruitment.clone();
+    let rule = PairStdp::new(&LearningConfig {
+        a_plus: 1.0,
+        a_minus: 0.0,
+        stdp_window_us: 300,
+        ..Default::default()
+    });
+    let mut runtime = simulation(network, rule)
+        .with_recruitment_window(vec![recruitment], 10)
+        .unwrap()
+        .with_coincident_development(configuration)
+        .unwrap();
+    runtime.set_development_auditing(true);
+    for (time, source) in [
+        (50, 0),
+        (51, 1),
+        (55, 3),
+        (100, 0),
+        (103, 1),
+        (150, 0),
+        (152, 1),
+        (200, 0),
+    ] {
+        runtime
+            .schedule_external_input(SimTime(time), NeuronId(source), 1.1)
+            .unwrap();
+    }
+    runtime.run_until(SimTime(104)).unwrap();
+    assert_eq!(runtime.network().synapse_count(), 0);
+    let mut replay = runtime.diagnostic_fork().unwrap();
+    runtime.run().unwrap();
+    replay.run().unwrap();
+    assert!(runtime.same_replay_state(&replay));
+    let changes = runtime.drain_development_changes();
+    assert_eq!(changes.len(), 1);
+    assert_eq!(changes[0].time, SimTime(105));
+    assert_eq!(changes[0].additions.len(), 2);
+    assert!(
+        runtime
+            .network()
+            .synapses()
+            .all(|edge| edge.weight() > Weight::ZERO)
+    );
+    let target = runtime.network().neuron(NeuronId(2)).unwrap();
+    assert_eq!(target.spike_count(), 1);
+    assert_eq!(target.last_spike(), Some(SimTime(170)));
+}
+
+#[test]
 fn native_pruning_checks_the_deadline_and_development_target_scope() {
     let mut network = cells();
     for (id, target) in [(0, 2), (1, 3)] {

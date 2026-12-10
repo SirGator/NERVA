@@ -32,6 +32,10 @@ pub enum RecruitmentMatch {
     /// Like `UniquePoolCover`, with complete supports required in frozen
     /// recall even for volleys at or below the recruitment minimum.
     CompletePoolCover,
+    /// Require complete learned supports also while learning. A volley of
+    /// exactly the recruitment size can still activate a vacant cell when
+    /// no established cover exists.
+    ContinualPoolCover,
 }
 
 impl RecruitmentMatch {
@@ -43,6 +47,7 @@ impl RecruitmentMatch {
                 | Self::RecombinedPoolCovered
                 | Self::UniquePoolCover
                 | Self::CompletePoolCover
+                | Self::ContinualPoolCover
         )
     }
 
@@ -53,6 +58,7 @@ impl RecruitmentMatch {
                 | Self::RecombinedPoolCovered
                 | Self::UniquePoolCover
                 | Self::CompletePoolCover
+                | Self::ContinualPoolCover
         )
     }
 }
@@ -108,18 +114,27 @@ impl Decisions {
             RecruitmentMatch::RecombinedPoolCovered
                 | RecruitmentMatch::UniquePoolCover
                 | RecruitmentMatch::CompletePoolCover
+                | RecruitmentMatch::ContinualPoolCover
         ) && let Some(sources) = &pool_sources
             && (sources.len() > pool.minimum_sources
+                || pool.match_rule == RecruitmentMatch::ContinualPoolCover
                 || (pool.match_rule == RecruitmentMatch::CompletePoolCover && !learning_enabled))
         {
-            let candidates = complete_supports(pool, network, time, arrivals);
+            let candidates = complete_supports(pool, network, time, &arrivals);
+            let has_candidate = !candidates.is_empty();
             let selected = if pool.match_rule == RecruitmentMatch::RecombinedPoolCovered {
                 disjoint_cover(candidates, sources)
             } else {
                 unique_cover(candidates, sources)
             };
-            self.winners.extend(selected);
-            return;
+            if has_candidate
+                || pool.match_rule != RecruitmentMatch::ContinualPoolCover
+                || !learning_enabled
+                || sources.len() != pool.minimum_sources
+            {
+                self.winners.extend(selected);
+                return;
+            }
         }
         self.winners.extend(winner(
             pool,
@@ -323,6 +338,7 @@ fn winner(
             }
             let matched = match pool.match_rule {
                 RecruitmentMatch::Overlap => edges().any(formed),
+                RecruitmentMatch::ContinualPoolCover => false,
                 RecruitmentMatch::Covered
                 | RecruitmentMatch::EstablishedCovered
                 | RecruitmentMatch::EstablishedPoolCovered
@@ -384,7 +400,7 @@ fn complete_supports(
     pool: &RecruitmentPool,
     network: &Network,
     time: SimTime,
-    mut arrivals: Arrivals,
+    arrivals: &Arrivals,
 ) -> Vec<Candidate> {
     let mut candidates = Vec::new();
     for (rank, &id) in pool.members.iter().enumerate() {
@@ -394,14 +410,18 @@ fn complete_supports(
         {
             continue;
         }
-        let Some(mut active) = arrivals.remove(&id) else {
+        let Some(active) = arrivals.get(&id) else {
             continue;
         };
-        active.retain(|&edge| {
-            network.synapse(edge).is_some_and(|synapse| {
-                synapse.post() == id && excitatory_afferent(network, synapse) && formed(synapse)
+        let active = active
+            .iter()
+            .copied()
+            .filter(|&edge| {
+                network.synapse(edge).is_some_and(|synapse| {
+                    synapse.post() == id && excitatory_afferent(network, synapse) && formed(synapse)
+                })
             })
-        });
+            .collect::<BTreeSet<_>>();
         let mut support_by_source = BTreeMap::<NeuronId, SimTime>::new();
         for synapse in active.iter().filter_map(|&edge| network.synapse(edge)) {
             let since = synapse.recruitment_support_since().unwrap_or(SimTime::ZERO);

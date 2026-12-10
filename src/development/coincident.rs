@@ -1,12 +1,17 @@
 //! Spike-driven formation of coincident afferents and optional utility pruning.
 
-use std::{collections::BTreeSet, error::Error, fmt, num::NonZeroU64};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    error::Error,
+    fmt,
+    num::NonZeroU64,
+};
 
 use crate::{
     core::{Network, NeuronId, Polarity, SimTime, Synapse, SynapseId},
     learning::PlasticityRule,
     primitives::Weight,
-    runtime::{BatchReport, RecruitmentPool, Simulation},
+    runtime::{BatchReport, RecruitmentMatch, RecruitmentPool, SchedulerError, Simulation},
 };
 
 use super::{
@@ -59,7 +64,18 @@ impl CoincidentGrowthPool {
         if active.len() < self.recruitment.minimum_sources {
             return Ok(());
         }
+        self.append_active_formations(plan, network, now, formation, &active, false)
+    }
 
+    fn append_active_formations(
+        &self,
+        plan: &mut DevelopmentPlan,
+        network: &Network,
+        now: SimTime,
+        formation: &FormationConfig,
+        active: &BTreeSet<NeuronId>,
+        vacant_only: bool,
+    ) -> Result<(), DevelopmentPlanError> {
         let mut represented = false;
         let mut reservation = None;
         for &target in self.recruitment.members.iter().rev() {
@@ -85,8 +101,7 @@ impl CoincidentGrowthPool {
                 && incoming
                     .iter()
                     .all(|edge| edge.is_enabled() && active.contains(&edge.pre()));
-            let observes_part = !positive.is_disjoint(&active);
-            if !observes_part && !vacant {
+            if !vacant && (vacant_only || positive.is_disjoint(active)) {
                 continue;
             }
             let present = incoming
@@ -207,6 +222,8 @@ pub enum CoincidentDevelopmentError {
     Plan(DevelopmentPlanError),
     /// The utility-based pruning criterion failed.
     Pruning(PruningError),
+    /// Scheduling the end of a formation window failed.
+    Schedule(SchedulerError),
 }
 
 impl fmt::Display for CoincidentDevelopmentError {
@@ -215,6 +232,7 @@ impl fmt::Display for CoincidentDevelopmentError {
             Self::InvalidConfig(reason) => out.write_str(reason),
             Self::Plan(error) => error.fmt(out),
             Self::Pruning(error) => error.fmt(out),
+            Self::Schedule(error) => error.fmt(out),
         }
     }
 }
@@ -228,6 +246,13 @@ pub(crate) struct CoincidentDevelopment {
     pruning: Option<PruningController>,
     next_pruning: Option<SimTime>,
     next_synapse: SynapseId,
+    open: BTreeMap<usize, GrowthWindow>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct GrowthWindow {
+    closes_at: SimTime,
+    sources: BTreeSet<NeuronId>,
 }
 
 impl CoincidentDevelopment {
@@ -253,6 +278,13 @@ impl CoincidentDevelopment {
         }
         let mut targets = BTreeSet::new();
         for pool in &config.pools {
+            if pool.recruitment.match_rule == RecruitmentMatch::ContinualPoolCover
+                && config.coincidence_window_us > config.source_age_us
+            {
+                return Err(InvalidConfig(
+                    "formation window exceeds the source age limit",
+                ));
+            }
             if !installed_pools.contains(&pool.recruitment)
                 || pool
                     .recruitment
@@ -294,6 +326,7 @@ impl CoincidentDevelopment {
             targets,
             pruning,
             next_synapse: SynapseId(0),
+            open: BTreeMap::new(),
         })
     }
 
@@ -301,6 +334,95 @@ impl CoincidentDevelopment {
         if let Some(pruning) = &mut self.pruning {
             pruning.forget(id);
         }
+    }
+
+    pub(crate) fn clear_windows(&mut self) {
+        self.open.clear();
+    }
+
+    fn plan_formations<R: PlasticityRule>(
+        &mut self,
+        simulation: &mut Simulation<R>,
+        batch: BatchReport,
+        plan: &mut DevelopmentPlan,
+    ) -> Result<(), CoincidentDevelopmentError> {
+        use CoincidentDevelopmentError::{InvalidConfig, Plan, Schedule};
+        let mut new_boundary = None;
+        let network = simulation.network();
+        for (index, pool) in self.config.pools.iter().enumerate() {
+            if pool.recruitment.match_rule != RecruitmentMatch::ContinualPoolCover {
+                if batch.spikes_emitted != 0 {
+                    pool.append_formations(
+                        plan,
+                        network,
+                        batch.time,
+                        &self.config.formation,
+                        self.config.source_age_us,
+                        self.config.coincidence_window_us,
+                    )
+                    .map_err(Plan)?;
+                }
+                continue;
+            }
+            if !simulation.learning_enabled() {
+                continue;
+            }
+            if batch.spikes_emitted != 0 {
+                for &source in &pool.sources {
+                    if network.neuron(source).is_some_and(|cell| {
+                        cell.polarity() == Polarity::Excitatory
+                            && cell.last_spike() == Some(batch.time)
+                    }) {
+                        let window = match self.open.entry(index) {
+                            std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+                            std::collections::btree_map::Entry::Vacant(entry) => {
+                                let closes_at = batch
+                                    .time
+                                    .checked_add_us(self.config.coincidence_window_us)
+                                    .ok_or(InvalidConfig("formation window time overflow"))?;
+                                if closes_at > batch.time {
+                                    new_boundary = Some(closes_at);
+                                }
+                                entry.insert(GrowthWindow {
+                                    closes_at,
+                                    sources: BTreeSet::new(),
+                                })
+                            }
+                        };
+                        window.sources.insert(source);
+                    }
+                }
+            }
+            if self
+                .open
+                .get(&index)
+                .is_some_and(|window| window.closes_at == batch.time)
+            {
+                let mut window = self.open.remove(&index).expect("due formation window");
+                window.sources.retain(|&source| {
+                    network
+                        .neuron(source)
+                        .is_some_and(|cell| cell.polarity() == Polarity::Excitatory)
+                });
+                if window.sources.len() == pool.recruitment.minimum_sources {
+                    pool.append_active_formations(
+                        plan,
+                        network,
+                        batch.time,
+                        &self.config.formation,
+                        &window.sources,
+                        true,
+                    )
+                    .map_err(Plan)?;
+                }
+            }
+        }
+        if let Some(at) = new_boundary {
+            simulation
+                .schedule_development_window(at)
+                .map_err(Schedule)?;
+        }
+        Ok(())
     }
 
     pub(crate) fn after_batch<R: PlasticityRule>(
@@ -311,19 +433,7 @@ impl CoincidentDevelopment {
     ) -> Result<Option<DevelopmentChange>, CoincidentDevelopmentError> {
         use CoincidentDevelopmentError::{Plan, Pruning};
         let mut plan = DevelopmentPlan::default();
-        if batch.spikes_emitted != 0 {
-            for pool in &self.config.pools {
-                pool.append_formations(
-                    &mut plan,
-                    simulation.network(),
-                    batch.time,
-                    &self.config.formation,
-                    self.config.source_age_us,
-                    self.config.coincidence_window_us,
-                )
-                .map_err(Plan)?;
-            }
-        }
+        self.plan_formations(simulation, batch, &mut plan)?;
         if let (Some(pruning), Some(schedule), Some(due)) =
             (&mut self.pruning, self.config.pruning, self.next_pruning)
             && batch.time >= due
