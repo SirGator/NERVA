@@ -111,6 +111,13 @@ impl Replacement {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ConfirmedRouteMode {
+    Exclusive,
+    Exchange,
+    RankedExchange,
+}
+
 #[derive(Default)]
 pub(crate) struct ConfirmedChanges {
     pub(crate) additions: Vec<Synapse>,
@@ -233,14 +240,14 @@ impl ConfirmedGrowth {
     pub(crate) fn enable_exclusive_routes(
         &mut self,
         observations: NonZeroUsize,
-        exchanges: bool,
+        mode: ConfirmedRouteMode,
     ) -> Result<(), SimulationError> {
         if self.replacement.is_some() || self.exclusive.is_some() {
             return Err(SimulationError::ConfirmedGrowth(
                 "exclusive source routes must be configured once without target-slot replacement",
             ));
         }
-        self.exclusive = Some(ExclusiveRoutes::new(observations, exchanges));
+        self.exclusive = Some(ExclusiveRoutes::new(observations, mode));
         Ok(())
     }
 

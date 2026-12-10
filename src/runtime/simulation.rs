@@ -28,8 +28,9 @@ use crate::{
 #[cfg(feature = "development")]
 use crate::development::{
     CoincidentDevelopmentConfig, CoincidentDevelopmentError, ConfirmedGrowthConfig,
-    DevelopmentChange, DevelopmentEdge, coincident::CoincidentDevelopment,
-    confirmed::ConfirmedGrowth,
+    DevelopmentChange, DevelopmentEdge,
+    coincident::CoincidentDevelopment,
+    confirmed::{ConfirmedGrowth, ConfirmedRouteMode},
 };
 
 use super::{
@@ -565,7 +566,7 @@ impl Simulation<PairStdp> {
         self,
         observations: std::num::NonZeroUsize,
     ) -> Result<Self, SimulationError> {
-        self.configure_exclusive_confirmed_routes(observations, false)
+        self.configure_exclusive_confirmed_routes(observations, ConfirmedRouteMode::Exclusive)
     }
 
     /// Keep confirmed moves waiting for a full destination until all moves
@@ -576,7 +577,20 @@ impl Simulation<PairStdp> {
         self,
         observations: std::num::NonZeroUsize,
     ) -> Result<Self, SimulationError> {
-        self.configure_exclusive_confirmed_routes(observations, true)
+        self.configure_exclusive_confirmed_routes(observations, ConfirmedRouteMode::Exchange)
+    }
+
+    /// When confirmed moves contend for a target, prefer those with more
+    /// matching unambiguous observation windows. A tied group that straddles
+    /// the available capacity waits in full. An open window for an already
+    /// qualified contender defers admissions to its current proposed target.
+    /// Tentative releases are still revoked when their moves cannot fit.
+    #[cfg(feature = "development")]
+    pub fn with_ranked_confirmed_route_exchanges(
+        self,
+        observations: std::num::NonZeroUsize,
+    ) -> Result<Self, SimulationError> {
+        self.configure_exclusive_confirmed_routes(observations, ConfirmedRouteMode::RankedExchange)
     }
 
     /// Suppress depression of an exclusive route when two or more other
@@ -604,7 +618,7 @@ impl Simulation<PairStdp> {
     fn configure_exclusive_confirmed_routes(
         mut self,
         observations: std::num::NonZeroUsize,
-        exchanges: bool,
+        mode: ConfirmedRouteMode,
     ) -> Result<Self, SimulationError> {
         self.ensure_not_poisoned()?;
         if self.scheduler.has_processed_batch() {
@@ -618,7 +632,7 @@ impl Simulation<PairStdp> {
             .ok_or(SimulationError::ConfirmedGrowth(
                 "install confirmed growth before enabling exclusive routes",
             ))?;
-        growth.enable_exclusive_routes(observations, exchanges)?;
+        growth.enable_exclusive_routes(observations, mode)?;
         Ok(self)
     }
 }

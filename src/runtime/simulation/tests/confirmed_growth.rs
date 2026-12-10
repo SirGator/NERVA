@@ -749,8 +749,19 @@ fn blocked_exchange_chain_does_not_prevent_a_disjoint_cycle() {
     assert_eq!(runtime.network().synapse_count(), 10);
 }
 
-#[test]
-fn shared_departure_cannot_fund_two_cycles_and_a_revoked_branch_releases_the_other() {
+fn schedule_shared_slot_observation(
+    sim: &mut Simulation<PairStdp>,
+    frame: u64,
+    source: u64,
+    target: u64,
+) {
+    for (offset, cell) in [(20, source), (80, 8 + target)] {
+        sim.schedule_external_input(SimTime(frame + offset), NeuronId(cell), 1.1)
+            .unwrap();
+    }
+}
+
+fn shared_slot_cycle_after_tie(ranked: bool) -> (Simulation<PairStdp>, Vec<SynapseId>) {
     let mut network = Network::new();
     for cell in 0..16 {
         network
@@ -772,7 +783,7 @@ fn shared_departure_cannot_fund_two_cycles_and_a_revoked_branch_releases_the_oth
             )
             .unwrap();
     }
-    let mut runtime = simulation(network, PairStdp::new(&LearningConfig::default()))
+    let runtime = simulation(network, PairStdp::new(&LearningConfig::default()))
         .with_confirmed_growth(ConfirmedGrowthConfig {
             delays_us: vec![50],
             window_us: 40,
@@ -784,18 +795,17 @@ fn shared_departure_cannot_fund_two_cycles_and_a_revoked_branch_releases_the_oth
                 observations: (0..4).map(SynapseId).collect(),
             }],
         })
-        .unwrap()
-        .with_confirmed_route_exchanges(std::num::NonZeroUsize::new(3).unwrap())
         .unwrap();
+    let confirmations = std::num::NonZeroUsize::new(3).unwrap();
+    let mut runtime = if ranked {
+        runtime.with_ranked_confirmed_route_exchanges(confirmations)
+    } else {
+        runtime.with_confirmed_route_exchanges(confirmations)
+    }
+    .unwrap();
     runtime.set_development_auditing(true);
-    let schedule = |sim: &mut Simulation<PairStdp>, frame, source, target| {
-        for (offset, cell) in [(20, source), (80, 8 + target)] {
-            sim.schedule_external_input(SimTime(frame + offset), NeuronId(cell), 1.1)
-                .unwrap();
-        }
-    };
     for source in 0..8 {
-        schedule(&mut runtime, 1_000 * source, source, source / 2);
+        schedule_shared_slot_observation(&mut runtime, 1_000 * source, source, source / 2);
     }
     runtime.run_until(SimTime(8_000)).unwrap();
     let mut initial = runtime
@@ -812,7 +822,7 @@ fn shared_departure_cannot_fund_two_cycles_and_a_revoked_branch_releases_the_oth
         .enumerate()
     {
         for round in 0..3 {
-            schedule(
+            schedule_shared_slot_observation(
                 &mut runtime,
                 8_000 + 1_000 * (3 * index as u64 + round),
                 source,
@@ -823,43 +833,86 @@ fn shared_departure_cannot_fund_two_cycles_and_a_revoked_branch_releases_the_oth
     runtime.run_until(SimTime(23_000)).unwrap();
     assert!(runtime.drain_development_changes().is_empty());
 
+    (runtime, initial.into_iter().map(|edge| edge.id).collect())
+}
+
+fn assert_shared_slot_exchange(
+    branch: &mut Simulation<PairStdp>,
+    initial: &[SynapseId],
+    time: SimTime,
+    moves: [(u64, u64); 3],
+) {
+    let changes = branch.drain_development_changes();
+    assert_eq!(changes.len(), 1);
+    assert_eq!(changes[0].time, time);
+    let mut additions = changes[0]
+        .additions
+        .iter()
+        .map(|edge| {
+            assert_eq!(edge.weight, Weight::ZERO);
+            (edge.source.0, edge.target.0 - 12)
+        })
+        .collect::<Vec<_>>();
+    additions.sort_unstable();
+    assert_eq!(additions, moves);
+    for (source_index, &id) in initial.iter().enumerate() {
+        let removed = moves
+            .iter()
+            .any(|&(source, _)| source == source_index as u64);
+        assert_eq!(branch.network().synapse(id).is_none(), removed);
+    }
+    for slot in 0..4 {
+        let occupied = branch
+            .network()
+            .incoming_synapses(NeuronId(12 + slot))
+            .unwrap()
+            .filter(|edge| edge.is_plastic())
+            .count();
+        assert_eq!(occupied, 2);
+    }
+}
+
+#[test]
+fn shared_departure_cannot_fund_two_cycles_and_a_revoked_branch_releases_the_other() {
+    let (mut runtime, initial) = shared_slot_cycle_after_tie(false);
     for (source, incumbent, moves) in [
         (4, 2, [(0, 1), (3, 3), (6, 0)]),
         (6, 3, [(0, 1), (2, 2), (4, 0)]),
     ] {
         let mut branch = runtime.diagnostic_fork().unwrap();
-        schedule(&mut branch, 23_000, source, incumbent);
+        schedule_shared_slot_observation(&mut branch, 23_000, source, incumbent);
         branch.run().unwrap();
-        let changes = branch.drain_development_changes();
-        assert_eq!(changes.len(), 1);
-        assert_eq!(changes[0].time, SimTime(23_109));
-        let mut additions = changes[0]
-            .additions
-            .iter()
-            .map(|edge| {
-                assert_eq!(edge.weight, Weight::ZERO);
-                (edge.source.0, edge.target.0 - 12)
-            })
-            .collect::<Vec<_>>();
-        additions.sort_unstable();
-        assert_eq!(additions, moves);
-        for edge in &initial {
-            let removed = moves.iter().any(|&(source, _)| source == edge.source.0);
-            assert_eq!(branch.network().synapse(edge.id).is_none(), removed);
-        }
-        for slot in 0..4 {
-            let occupied = branch
-                .network()
-                .incoming_synapses(NeuronId(12 + slot))
-                .unwrap()
-                .filter(|edge| edge.is_plastic())
-                .count();
-            assert_eq!(occupied, 2);
-        }
+        assert_shared_slot_exchange(&mut branch, &initial, SimTime(23_109), moves);
     }
-    schedule(&mut runtime, 23_000, 4, 0);
+    schedule_shared_slot_observation(&mut runtime, 23_000, 4, 0);
     runtime.run().unwrap();
     assert!(runtime.drain_development_changes().is_empty());
+}
+
+#[test]
+fn shared_slot_exchange_waits_for_both_live_windows_then_prefers_strict_evidence() {
+    for (first, second) in [(4, 6), (6, 4)] {
+        let (mut runtime, initial) = shared_slot_cycle_after_tie(true);
+        for (time, cell) in [(23_020, first), (23_032, second), (23_090, 8)] {
+            runtime
+                .schedule_external_input(SimTime(time), NeuronId(cell), 1.1)
+                .unwrap();
+        }
+
+        // At the first close one route has four confirmations. The other
+        // still has a live window and can reach four at its own close.
+        for time in [23_109, 23_121] {
+            runtime.run_until(SimTime(time)).unwrap();
+            assert!(runtime.drain_development_changes().is_empty());
+        }
+
+        for (source, moves) in [(4, [(0, 1), (2, 2), (4, 0)]), (6, [(0, 1), (3, 3), (6, 0)])] {
+            let mut branch = runtime.diagnostic_fork().unwrap();
+            schedule_shared_slot_observation(&mut branch, 24_000, source, 0);
+            branch.run().unwrap();
+            assert_shared_slot_exchange(&mut branch, &initial, SimTime(24_109), moves);
+        }
+    }
 }
 
 #[test]

@@ -1,4 +1,5 @@
 use std::{
+    cmp::Reverse,
     collections::{BTreeMap, BTreeSet, btree_map::Entry},
     num::NonZeroUsize,
 };
@@ -8,7 +9,7 @@ use crate::{
     runtime::SimulationError,
 };
 
-use super::{ConfirmedChanges, Site, new_candidate};
+use super::{ConfirmedChanges, ConfirmedRouteMode, Site, new_candidate};
 
 type RouteKey = (NeuronId, u64);
 type Slot = (NeuronId, u64);
@@ -37,7 +38,7 @@ struct Owner {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct ExclusiveRoutes {
     threshold: NonZeroUsize,
-    exchanges: bool,
+    mode: ConfirmedRouteMode,
     hold_ambiguous_weights: bool,
     waiting: BTreeMap<SimTime, BTreeMap<usize, LocalObservations>>,
     ready: BTreeMap<usize, BTreeMap<RouteKey, SynapseId>>,
@@ -46,10 +47,10 @@ pub(super) struct ExclusiveRoutes {
 }
 
 impl ExclusiveRoutes {
-    pub(super) fn new(threshold: NonZeroUsize, exchanges: bool) -> Self {
+    pub(super) fn new(threshold: NonZeroUsize, mode: ConfirmedRouteMode) -> Self {
         Self {
             threshold,
-            exchanges,
+            mode,
             hold_ambiguous_weights: false,
             waiting: BTreeMap::new(),
             ready: BTreeMap::new(),
@@ -178,7 +179,10 @@ impl ExclusiveRoutes {
         let Some(waiting) = self.waiting.remove(&time) else {
             return Ok(());
         };
+        let rank_by_evidence = self.mode == ConfirmedRouteMode::RankedExchange;
+        let exchanges = self.mode != ConfirmedRouteMode::Exclusive;
         let mut proposals = BTreeMap::<Slot, Requests>::new();
+        let mut open_destinations = BTreeSet::new();
         for (domain, observations) in waiting {
             let mut ready = self.ready.remove(&domain).unwrap_or_default();
             for (key, observations) in observations {
@@ -203,7 +207,7 @@ impl ExclusiveRoutes {
                     changes.ambiguous_arrivals.push((owner.synapse, arrival));
                 }
                 let destination = self.destination(key, &targets);
-                if self.exchanges && self.owners.contains_key(&key) {
+                if exchanges && self.owners.contains_key(&key) {
                     ready.remove(&key);
                     if let Some((_, observation)) = destination {
                         ready.insert(key, observation);
@@ -225,6 +229,9 @@ impl ExclusiveRoutes {
                 if let Some(closes) = newer_window_end(network, key, time, window) {
                     // A silent window may have no observation to schedule its close.
                     self.local_window(time, closes, domain, &mut changes.boundaries);
+                    if rank_by_evidence {
+                        open_destinations.insert((site.target, key.1));
+                    }
                     continue;
                 }
                 request(&mut proposals, key, site.target, observation);
@@ -232,6 +239,9 @@ impl ExclusiveRoutes {
             if !ready.is_empty() {
                 self.ready.insert(domain, ready);
             }
+        }
+        if !open_destinations.is_empty() {
+            proposals.retain(|slot, _| !open_destinations.contains(slot));
         }
         for (&(target, delay), requests) in &mut proposals {
             let existing = network
@@ -248,8 +258,14 @@ impl ExclusiveRoutes {
                 .retain(|(source, _)| !existing.contains(source));
             requests.occupied = existing.len();
         }
-        if self.exchanges {
-            discard_overbooked(&mut proposals, network, &self.owners, capacity);
+        if exchanges {
+            discard_overbooked(
+                &mut proposals,
+                network,
+                &self.owners,
+                capacity,
+                rank_by_evidence,
+            );
         } else {
             proposals.retain(|_, requests| {
                 requests.routes.len() <= capacity.saturating_sub(requests.occupied)
@@ -310,13 +326,33 @@ fn newer_window_end(
     (closes > time).then_some(closes)
 }
 
-// Reject all arrivals at an overbooked slot and revoke their tentative releases.
+fn ranked_admission_limit(
+    routes: &mut [RouteKey],
+    free: usize,
+    owners: &BTreeMap<RouteKey, Owner>,
+) -> usize {
+    if free == 0 {
+        return 0;
+    }
+    let evidence = |key: &RouteKey| {
+        owners
+            .get(key)
+            .and_then(|owner| owner.challenge)
+            .map_or(1, |challenge| challenge.count)
+    };
+    routes.sort_by_cached_key(|key| Reverse(evidence(key)));
+    let cutoff = evidence(&routes[free]);
+    routes[..free].partition_point(|key| evidence(key) > cutoff)
+}
+
+// Revoke tentative releases promptly whenever a proposed move no longer fits.
 // A shared release may support either cycle on its own without supporting their union.
 fn discard_overbooked(
     proposals: &mut BTreeMap<Slot, Requests>,
     network: &Network,
     owners: &BTreeMap<RouteKey, Owner>,
     capacity: usize,
+    rank_by_evidence: bool,
 ) {
     let mut releases = BTreeMap::new();
     let mut released_by = BTreeMap::new();
@@ -342,8 +378,11 @@ fn discard_overbooked(
             }
         }
     }
+    let remaining_capacity = |requests: &Requests, departing: usize| {
+        capacity.saturating_sub(requests.occupied.saturating_sub(departing))
+    };
     let overbooked = |requests: &Requests, departing: usize| {
-        requests.routes.len() > capacity.saturating_sub(requests.occupied.saturating_sub(departing))
+        requests.routes.len() > remaining_capacity(requests, departing)
     };
     let mut rejected = proposals
         .iter()
@@ -352,10 +391,24 @@ fn discard_overbooked(
         })
         .collect::<BTreeSet<_>>();
     while let Some(slot) = rejected.pop_first() {
-        let Some(requests) = proposals.remove(&slot) else {
+        let Some(requests) = proposals.get_mut(&slot) else {
             continue;
         };
-        for key in requests.routes {
+        let free = remaining_capacity(requests, releases.get(&slot).copied().unwrap_or(0));
+        if requests.routes.len() <= free {
+            continue;
+        }
+        let admitted = if rank_by_evidence {
+            ranked_admission_limit(&mut requests.routes, free, owners)
+        } else {
+            0
+        };
+        let denied = if admitted == 0 {
+            proposals.remove(&slot).expect("processed requests").routes
+        } else {
+            requests.routes.split_off(admitted)
+        };
+        for key in denied {
             if let Some(from) = released_by.get(&key)
                 && let Some(source_slot) = proposals.get(from)
             {
@@ -364,6 +417,47 @@ fn discard_overbooked(
                 if overbooked(source_slot, *departing) {
                     rejected.insert(*from);
                 }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ranking_admits_only_complete_evidence_groups() {
+        let routes = [
+            (NeuronId(0), 50),
+            (NeuronId(1), 50),
+            (NeuronId(2), 50),
+            (NeuronId(3), 50),
+        ];
+        let owners = routes
+            .into_iter()
+            .zip([4, 2, 6, 4])
+            .map(|(key, count)| {
+                let owner = Owner {
+                    synapse: SynapseId(key.0.0),
+                    target: NeuronId(4),
+                    domain: 0,
+                    challenge: Some(Challenge {
+                        target: NeuronId(5),
+                        count,
+                    }),
+                };
+                (key, owner)
+            })
+            .collect();
+        for (free, admitted) in [(0, 0), (1, 1), (2, 1), (3, 3)] {
+            let mut candidates = routes;
+            assert_eq!(
+                ranked_admission_limit(&mut candidates, free, &owners),
+                admitted
+            );
+            if admitted > 0 {
+                assert_eq!(candidates[0], routes[2]);
             }
         }
     }
