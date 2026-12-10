@@ -41,6 +41,76 @@ fn one_neuron_network() -> Network {
 }
 
 #[test]
+fn pool_coverage_accepts_partial_recall_and_rejects_uncovered_sources() {
+    let mut network = Network::new();
+    for cell in 0..6 {
+        network
+            .add_neuron(neuron(cell, Polarity::Excitatory))
+            .unwrap();
+    }
+    for (id, (source, target, weight)) in [
+        (0, 3, 1.0),
+        (0, 3, 1.0),
+        (1, 3, 1.0),
+        (2, 4, 1.0),
+        (0, 5, 0.0),
+        (2, 5, 0.0),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        network
+            .add_synapse(
+                Synapse::new(
+                    SynapseId(id as u64),
+                    NeuronId(source),
+                    NeuronId(target),
+                    Weight::new(weight).unwrap(),
+                    10,
+                    true,
+                )
+                .unwrap(),
+            )
+            .unwrap();
+    }
+    let mut sim = simulation(network, NoPlasticity)
+        .with_recruitment_window(
+            vec![RecruitmentPool {
+                members: vec![NeuronId(3), NeuronId(4), NeuronId(5)],
+                minimum_sources: 2,
+                match_rule: crate::runtime::RecruitmentMatch::EstablishedPoolCovered,
+            }],
+            20,
+        )
+        .unwrap();
+    sim.freeze_learning();
+    for (at, cue) in [(100, &[0, 1][..]), (200, &[0][..]), (300, &[0, 2][..])] {
+        for &source in cue {
+            sim.schedule_external_input(SimTime(at), NeuronId(source), 1.1)
+                .unwrap();
+        }
+    }
+    sim.run().unwrap();
+    let outputs = sim
+        .event_log()
+        .iter()
+        .filter_map(|event| match event {
+            ObservationEvent::SpikeEmitted(spike) if spike.neuron_id.0 >= 3 => Some(*spike),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    // Two copies of source zero cannot cover source two. The vacant cell
+    // sees both but cannot substitute for an established memory in a probe.
+    assert_eq!(
+        outputs,
+        [
+            Spike::new(NeuronId(3), SimTime(130)),
+            Spike::new(NeuronId(3), SimTime(230)),
+        ]
+    );
+}
+
+#[test]
 fn recruitment_counts_silent_distinct_sources_and_uses_local_priority() {
     use crate::runtime::RecruitmentMatch;
 

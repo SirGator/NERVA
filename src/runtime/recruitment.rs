@@ -19,6 +19,19 @@ pub enum RecruitmentMatch {
     /// Require covered arrivals. Prefer more distinct formed sources and then
     /// the older positive support. Fixed priority breaks a remaining tie.
     EstablishedCovered,
+    /// Also require an arriving afferent from every distinct source visible
+    /// to this pool in the same window. A vacant cell can win only while
+    /// learning is enabled.
+    EstablishedPoolCovered,
+}
+
+impl RecruitmentMatch {
+    fn tracks_support(self) -> bool {
+        matches!(
+            self,
+            Self::EstablishedCovered | Self::EstablishedPoolCovered
+        )
+    }
 }
 
 /// A local pool of input-driven cells. Members are ordered by increasing
@@ -97,9 +110,9 @@ impl Recruitment {
     }
 
     pub(super) fn tracks_support(&self, id: NeuronId) -> bool {
-        self.members.get(&id).is_some_and(|&index| {
-            self.pools[index].match_rule == RecruitmentMatch::EstablishedCovered
-        })
+        self.members
+            .get(&id)
+            .is_some_and(|&index| self.pools[index].match_rule.tracks_support())
     }
 
     pub(super) fn uses_window(&self) -> bool {
@@ -130,6 +143,7 @@ impl Recruitment {
         scheduler: &mut EventScheduler<EventKind>,
         time: SimTime,
         events: &[ScheduledEvent<EventKind>],
+        learning_enabled: bool,
     ) -> Result<Decisions, SimulationError> {
         let mut arrivals = BTreeMap::<usize, Arrivals>::new();
         for event in events {
@@ -156,6 +170,7 @@ impl Recruitment {
                     network,
                     time,
                     arrivals,
+                    learning_enabled,
                     &mut decisions.vetoes,
                 ));
             }
@@ -203,6 +218,7 @@ impl Recruitment {
                     network,
                     time,
                     window.arrivals,
+                    learning_enabled,
                     &mut decisions.vetoes,
                 ));
             }
@@ -216,8 +232,18 @@ fn winner(
     network: &Network,
     time: SimTime,
     mut arrivals: Arrivals,
+    learning_enabled: bool,
     vetoes: &mut BTreeSet<SynapseId>,
 ) -> Option<(NeuronId, BTreeSet<SynapseId>)> {
+    let pool_sources = (pool.match_rule == RecruitmentMatch::EstablishedPoolCovered).then(|| {
+        arrivals
+            .values()
+            .flatten()
+            .filter_map(|&id| network.synapse(id))
+            .filter(|edge| excitatory_afferent(network, edge))
+            .map(Synapse::pre)
+            .collect::<BTreeSet<_>>()
+    });
     pool.members
         .iter()
         .enumerate()
@@ -235,9 +261,16 @@ fn winner(
                 return None;
             }
             let edges = || active.iter().filter_map(|&edge| network.synapse(edge));
+            if pool_sources.as_ref().is_some_and(|sources| {
+                edges().map(Synapse::pre).collect::<BTreeSet<_>>() != *sources
+            }) {
+                return None;
+            }
             let matched = match pool.match_rule {
                 RecruitmentMatch::Overlap => edges().any(formed),
-                RecruitmentMatch::Covered | RecruitmentMatch::EstablishedCovered => {
+                RecruitmentMatch::Covered
+                | RecruitmentMatch::EstablishedCovered
+                | RecruitmentMatch::EstablishedPoolCovered => {
                     let covered = edges().all(formed);
                     if !covered && edges().any(formed) {
                         vetoes.extend(edges().filter(|edge| !formed(edge)).map(Synapse::id));
@@ -246,6 +279,9 @@ fn winner(
                 }
             };
             if !matched {
+                if pool_sources.is_some() && !learning_enabled {
+                    return None;
+                }
                 let occupied = network
                     .incoming_synapses(id)
                     .ok()?
@@ -257,23 +293,22 @@ fn winner(
                     return None;
                 }
             }
-            let (support, since) =
-                if matched && pool.match_rule == RecruitmentMatch::EstablishedCovered {
-                    let mut first_support = BTreeMap::new();
-                    for edge in edges() {
-                        let since = edge.recruitment_support_since().unwrap_or(SimTime::ZERO);
-                        first_support
-                            .entry(edge.pre())
-                            .and_modify(|earliest: &mut SimTime| *earliest = (*earliest).min(since))
-                            .or_insert(since);
-                    }
-                    (
-                        first_support.len(),
-                        first_support.into_values().max().unwrap_or(SimTime::ZERO),
-                    )
-                } else {
-                    (0, SimTime::ZERO)
-                };
+            let (support, since) = if matched && pool.match_rule.tracks_support() {
+                let mut first_support = BTreeMap::new();
+                for edge in edges() {
+                    let since = edge.recruitment_support_since().unwrap_or(SimTime::ZERO);
+                    first_support
+                        .entry(edge.pre())
+                        .and_modify(|earliest: &mut SimTime| *earliest = (*earliest).min(since))
+                        .or_insert(since);
+                }
+                (
+                    first_support.len(),
+                    first_support.into_values().max().unwrap_or(SimTime::ZERO),
+                )
+            } else {
+                (0, SimTime::ZERO)
+            };
             Some(((matched, support, Reverse(since), rank), (id, active)))
         })
         .max_by_key(|(priority, _)| *priority)

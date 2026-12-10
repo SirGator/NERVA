@@ -71,6 +71,14 @@ before the window closes, its latest arrival replaces the earlier trace.
 Pausing learning clears pending confirmations. Other afferents continue
 using their configured timing rule.
 
+`RecruitmentMatch::EstablishedPoolCovered` optionally asks each candidate
+in a recruitment pool to account for every distinct excitatory source
+with an arrival in that pool's current window. An established candidate
+must have a positive arriving afferent from each such source. Duplicate
+arrivals from one source do not supply coverage for another source.
+Unoccupied candidates can compete only while learning is enabled. The
+rule observes sources through afferents that actually reach the pool.
+
 ## Local chemistry and heterogeneous tissue
 
 The opt-in [synapse-local weight accumulator](docs/weight-accumulation.md)

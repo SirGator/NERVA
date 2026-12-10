@@ -1888,8 +1888,13 @@ impl<R: PlasticityRule> Simulation<R> {
         let decisions = if self.recruitment.is_empty() {
             Decisions::default()
         } else {
-            self.recruitment
-                .decide(&self.network, &mut self.scheduler, time, &events)?
+            self.recruitment.decide(
+                &self.network,
+                &mut self.scheduler,
+                time,
+                &events,
+                self.learning_enabled,
+            )?
         };
         let winners = decisions.winners;
         let mut neurons = self.collect_batch_neurons(time, &events);
