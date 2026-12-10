@@ -292,6 +292,21 @@ impl PairStdp {
         Ok(self)
     }
 
+    #[cfg(feature = "development")]
+    pub(crate) fn configure_growing_confirmation(
+        &mut self,
+        config: ArrivalConfirmationConfig,
+    ) -> Result<(), PairStdpError> {
+        if self.arrival_confirmation.is_some() {
+            return Err(PairStdpError::InvalidArrivalConfirmation);
+        }
+        self.arrival_confirmation = Some(
+            ArrivalConfirmation::growing(config)
+                .ok_or(PairStdpError::InvalidArrivalConfirmation)?,
+        );
+        Ok(())
+    }
+
     /// Explicit diagnostic intervention in the third factor only. Neuron state,
     /// concentrations, excitability and transmission modulation remain untouched.
     /// Absent by default; never inferred from reward or task labels.
@@ -589,6 +604,13 @@ impl PlasticityRule for PairStdp {
         }
         if let Some(state) = &mut self.rate_correction {
             state.pre.remove(&synapse_id);
+        }
+    }
+
+    #[cfg(feature = "development")]
+    fn on_confirmed_afferent_formed(&mut self, synapse: &Synapse) {
+        if let Some(state) = &mut self.arrival_confirmation {
+            state.register_candidate(synapse);
         }
     }
 

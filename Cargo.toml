@@ -17,3 +17,7 @@ cudarc = { version = "=0.19.9", optional = true, default-features = false, featu
 [[example]]
 name = "self_organisation_profile"
 required-features = ["development"]
+
+[[example]]
+name = "confirmed_growth_profile"
+required-features = ["development"]

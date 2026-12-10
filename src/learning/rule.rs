@@ -84,6 +84,10 @@ pub trait PlasticityRule {
     /// Drops local state after the runtime commits removal of a synapse.
     fn on_synapse_removed(&mut self, _synapse_id: SynapseId) {}
 
+    /// Registers an afferent formed at a configured local observation site.
+    #[cfg(feature = "development")]
+    fn on_confirmed_afferent_formed(&mut self, _synapse: &Synapse) {}
+
     /// Drops local state after the runtime commits removal of an isolated neuron.
     fn on_neuron_removed(&mut self, _neuron_id: NeuronId) {}
 }

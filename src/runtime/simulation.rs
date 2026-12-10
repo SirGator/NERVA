@@ -27,8 +27,9 @@ use crate::{
 
 #[cfg(feature = "development")]
 use crate::development::{
-    CoincidentDevelopmentConfig, CoincidentDevelopmentError, DevelopmentChange,
-    coincident::CoincidentDevelopment,
+    CoincidentDevelopmentConfig, CoincidentDevelopmentError, ConfirmedGrowthConfig,
+    DevelopmentChange, DevelopmentEdge, coincident::CoincidentDevelopment,
+    confirmed::ConfirmedGrowth,
 };
 
 use super::{
@@ -221,6 +222,9 @@ pub enum SimulationError {
     /// Spike-driven local development failed.
     #[cfg(feature = "development")]
     Development(Box<CoincidentDevelopmentError>),
+    /// An observation-driven growth configuration is invalid.
+    #[cfg(feature = "development")]
+    ConfirmedGrowth(&'static str),
     /// A local maintenance deadline could not be represented in simulation time.
     HomeostasisTimeOverflow {
         /// Last successfully processed maintenance timestamp.
@@ -305,6 +309,8 @@ impl fmt::Display for SimulationError {
             Self::Recruitment(reason) => write!(formatter, "recruitment error: {reason}"),
             #[cfg(feature = "development")]
             Self::Development(error) => write!(formatter, "local development error: {error}"),
+            #[cfg(feature = "development")]
+            Self::ConfirmedGrowth(reason) => write!(formatter, "confirmed growth error: {reason}"),
             Self::RunRequiresDeadline => formatter.write_str(
                 "local clocks or autonomous firing are active; use run_until with an explicit horizon",
             ),
@@ -457,6 +463,8 @@ pub struct Simulation<R: PlasticityRule> {
     #[cfg(feature = "development")]
     development: Option<CoincidentDevelopment>,
     #[cfg(feature = "development")]
+    confirmed_growth: Option<ConfirmedGrowth>,
+    #[cfg(feature = "development")]
     development_changes: Option<Vec<DevelopmentChange>>,
     utility_rule: Box<dyn UtilityRule>,
     homeostasis: LocalHomeostasis,
@@ -488,6 +496,40 @@ impl Simulation<PairStdp> {
         tau_us: Option<f32>,
     ) -> Result<(), PairStdpError> {
         self.plasticity_rule.set_rate_correction(tau_us)
+    }
+
+    /// Installs sparse afferent formation and local arrival confirmation.
+    ///
+    /// A fixed observation afferent opens a formation opportunity for recent
+    /// local sources whose configured propagation delay would have delivered
+    /// their spike within the strict confirmation window. New edges start at
+    /// zero; only subsequent actual arrivals can change their weights.
+    #[cfg(feature = "development")]
+    pub fn with_confirmed_growth(
+        mut self,
+        config: ConfirmedGrowthConfig,
+    ) -> Result<Self, SimulationError> {
+        self.ensure_not_poisoned()?;
+        if self.scheduler.has_processed_batch() || self.confirmed_growth.is_some() {
+            return Err(SimulationError::ConfirmedGrowth(
+                "growth must be installed once before execution",
+            ));
+        }
+        let growth = ConfirmedGrowth::new(&config, &self.network)?;
+        self.plasticity_rule
+            .configure_growing_confirmation(crate::learning::ArrivalConfirmationConfig {
+                window_us: config.window_us,
+                potentiation: config.potentiation,
+                depression: config.depression,
+                sites: growth.confirmation_sites().collect(),
+            })
+            .map_err(|_| {
+                SimulationError::ConfirmedGrowth(
+                    "invalid or already configured arrival confirmation",
+                )
+            })?;
+        self.confirmed_growth = Some(growth);
+        Ok(self)
     }
 }
 
@@ -524,6 +566,8 @@ impl<R: PlasticityRule> Simulation<R> {
             recruitment: self.recruitment.clone(),
             #[cfg(feature = "development")]
             development: self.development.clone(),
+            #[cfg(feature = "development")]
+            confirmed_growth: self.confirmed_growth.clone(),
             #[cfg(feature = "development")]
             development_changes: self.development_changes.clone(),
             utility_rule,
@@ -595,6 +639,8 @@ impl<R: PlasticityRule> Simulation<R> {
             recruitment: Recruitment::default(),
             #[cfg(feature = "development")]
             development: None,
+            #[cfg(feature = "development")]
+            confirmed_growth: None,
             #[cfg(feature = "development")]
             development_changes: None,
             utility_rule,
@@ -1025,6 +1071,10 @@ impl<R: PlasticityRule> Simulation<R> {
             Ok(removed)
         })?;
         self.plasticity_rule.on_neuron_removed(neuron_id);
+        #[cfg(feature = "development")]
+        if let Some(growth) = &mut self.confirmed_growth {
+            growth.forget_neuron(neuron_id);
+        }
         Ok(removed)
     }
 
@@ -1107,6 +1157,10 @@ impl<R: PlasticityRule> Simulation<R> {
         #[cfg(feature = "development")]
         if let Some(development) = &mut self.development {
             development.forget_synapse(synapse_id);
+        }
+        #[cfg(feature = "development")]
+        if let Some(growth) = &mut self.confirmed_growth {
+            growth.forget_synapse(synapse_id);
         }
     }
 
@@ -1343,7 +1397,8 @@ impl<R: PlasticityRule> Simulation<R> {
         R: PartialEq,
     {
         #[cfg(feature = "development")]
-        if self.development != other.development {
+        if self.development != other.development || self.confirmed_growth != other.confirmed_growth
+        {
             return false;
         }
         self.poisoned.is_none()
@@ -1448,6 +1503,10 @@ impl<R: PlasticityRule> Simulation<R> {
     pub fn set_learning_enabled(&mut self, enabled: bool) {
         if self.learning_enabled && !enabled {
             self.plasticity_rule.on_learning_disabled();
+            #[cfg(feature = "development")]
+            if let Some(growth) = &mut self.confirmed_growth {
+                growth.clear_history();
+            }
         }
         self.learning_enabled = enabled;
     }
@@ -1970,6 +2029,8 @@ impl<R: PlasticityRule> Simulation<R> {
         let spikes = self.integrate_batch_neurons(time, neurons.due_intrinsic, inputs)?;
         self.record_batch_spikes(time, &spikes)?;
         self.apply_batch_learning(&spikes, &winners)?;
+        #[cfg(feature = "development")]
+        self.grow_confirmed_afferents(time, &events, &spikes)?;
         if self.learning_enabled && self.utility_rule.uses_recruitment_veto() {
             for synapse_id in decisions.vetoes {
                 self.apply_synapse_utility(synapse_id, time, UtilityTrigger::RecruitmentVeto)?;
@@ -2026,6 +2087,51 @@ impl<R: PlasticityRule> Simulation<R> {
             events_processed: events.len(),
             spikes_emitted: spikes.len(),
         })
+    }
+
+    #[cfg(feature = "development")]
+    fn grow_confirmed_afferents(
+        &mut self,
+        time: SimTime,
+        events: &[ScheduledEvent<EventKind>],
+        spikes: &[Spike],
+    ) -> Result<(), SimulationError> {
+        let Some(growth) = self
+            .confirmed_growth
+            .as_mut()
+            .filter(|_| self.learning_enabled)
+        else {
+            return Ok(());
+        };
+        let additions = growth.form(&self.network, time, events)?;
+        growth.record_spikes(time, spikes);
+        if additions.is_empty() {
+            return Ok(());
+        }
+        let mut audit = self
+            .development_changes
+            .as_ref()
+            .map(|_| DevelopmentChange {
+                time,
+                additions: Vec::new(),
+                removals: Vec::new(),
+            });
+        for edge in additions {
+            let id = edge.id();
+            self.add_synapse_inner(edge)?;
+            let edge = self
+                .network
+                .synapse(id)
+                .expect("just published a growth afferent");
+            self.plasticity_rule.on_confirmed_afferent_formed(edge);
+            if let Some(change) = &mut audit {
+                change.additions.push(DevelopmentEdge::from(edge));
+            }
+        }
+        if let (Some(audit), Some(log)) = (audit, &mut self.development_changes) {
+            log.push(audit);
+        }
+        Ok(())
     }
 
     fn validate_batch(&self, events: &[ScheduledEvent<EventKind>]) -> Result<(), SimulationError> {

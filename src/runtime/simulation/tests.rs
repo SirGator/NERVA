@@ -9,6 +9,8 @@ use super::*;
 
 #[cfg(feature = "development")]
 mod coincident_development;
+#[cfg(feature = "development")]
+mod confirmed_growth;
 
 fn neuron_params() -> NeuronConfig {
     NeuronConfig {

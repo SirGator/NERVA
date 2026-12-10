@@ -35,6 +35,8 @@
 pub mod candidate_search;
 /// Formation of locally coincident afferents after native spike batches.
 pub mod coincident;
+/// Sparse growth of delay-aligned prediction afferents.
+pub mod confirmed;
 /// Forms one selected local connection through the live runtime boundary.
 pub mod formation;
 /// Atomic plan-then-commit topology changes for development steps.
@@ -51,6 +53,7 @@ pub use coincident::{
     CoincidentDevelopmentConfig, CoincidentDevelopmentError, CoincidentGrowthPool,
     DevelopmentChange, DevelopmentEdge, DevelopmentPruning,
 };
+pub use confirmed::{ConfirmedGrowthConfig, ConfirmedGrowthDomain};
 pub use formation::{CreatedSynapse, FormationConfig, FormationError};
 pub use plan::{DevelopmentPlan, DevelopmentPlanError, PlannedFormation, PlannedPruning};
 pub use pruning::{PruningConfig, PruningController, PruningError};

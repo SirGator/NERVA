@@ -58,6 +58,15 @@ pub(super) enum ArrivalUpdate {
 
 impl ArrivalConfirmation {
     pub(super) fn from_config(config: ArrivalConfirmationConfig) -> Option<Self> {
+        Self::with_sites(config, false)
+    }
+
+    #[cfg(feature = "development")]
+    pub(super) fn growing(config: ArrivalConfirmationConfig) -> Option<Self> {
+        Self::with_sites(config, true)
+    }
+
+    fn with_sites(config: ArrivalConfirmationConfig, allow_empty_candidates: bool) -> Option<Self> {
         let valid_step = |step: f32| step.is_finite() && step >= 0.0;
         if config.window_us == 0
             || !valid_step(config.potentiation)
@@ -70,7 +79,7 @@ impl ArrivalConfirmation {
         let mut edges = BTreeSet::new();
         let mut sites = BTreeMap::new();
         for site in config.sites {
-            if site.candidates.is_empty()
+            if (!allow_empty_candidates && site.candidates.is_empty())
                 || !edges.insert(site.observation)
                 || !site.candidates.iter().all(|edge| edges.insert(*edge))
                 || sites.contains_key(&site.target)
@@ -92,6 +101,13 @@ impl ArrivalConfirmation {
             depression: config.depression,
             sites,
         })
+    }
+
+    #[cfg(feature = "development")]
+    pub(super) fn register_candidate(&mut self, synapse: &Synapse) {
+        if let Some(site) = self.sites.get_mut(&synapse.post()) {
+            site.candidates.insert(synapse.id());
+        }
     }
 
     pub(super) fn handles(&self, synapse: &Synapse) -> bool {

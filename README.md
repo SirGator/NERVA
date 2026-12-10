@@ -71,6 +71,15 @@ before the window closes, its latest arrival replaces the earlier trace.
 Pausing learning clears pending confirmations. Other afferents continue
 using their configured timing rule.
 
+`Simulation::with_confirmed_growth` with the `development` feature forms
+sparse candidates for arrival confirmation. A fixed observation afferent
+selects recent sources from its local domain. A source qualifies if one of
+the configured conduction delays places its arrival strictly before the
+observation and inside the confirmation window. Each target has a separate
+budget for each delay. Formed edges start at weight zero. Subsequent
+actual arrivals provide the evidence that changes their weights. Freezing
+learning also clears the growth history.
+
 `RecruitmentMatch::EstablishedPoolCovered` optionally asks each candidate
 in a recruitment pool to account for every distinct excitatory source
 with an arrival in that pool's current window. An established candidate
