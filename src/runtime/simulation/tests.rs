@@ -38,6 +38,238 @@ fn one_neuron_network() -> Network {
 }
 
 #[test]
+fn recruitment_counts_silent_distinct_sources_and_uses_local_priority() {
+    use crate::runtime::RecruitmentMatch;
+
+    let mut network = Network::new();
+    for id in 0..4 {
+        network
+            .add_neuron(neuron(id, Polarity::Excitatory))
+            .unwrap();
+    }
+    let pool = RecruitmentPool {
+        members: vec![NeuronId(3), NeuronId(2)],
+        minimum_sources: 2,
+        match_rule: RecruitmentMatch::Covered,
+    };
+    for (id, (source, target)) in [(0, 2), (0, 3), (0, 2), (0, 3), (1, 2), (1, 3)]
+        .into_iter()
+        .enumerate()
+    {
+        network
+            .add_synapse(
+                Synapse::new(
+                    SynapseId(id as u64),
+                    NeuronId(source),
+                    NeuronId(target),
+                    Weight::ZERO,
+                    10,
+                    true,
+                )
+                .unwrap(),
+            )
+            .unwrap();
+    }
+    let mut simulation = simulation(network, NoPlasticity)
+        .with_recruitment_pools(vec![pool])
+        .unwrap();
+    simulation
+        .schedule_external_input(SimTime(0), NeuronId(0), 1.1)
+        .unwrap();
+    simulation
+        .schedule_external_input(SimTime(100), NeuronId(0), 1.1)
+        .unwrap();
+    simulation
+        .schedule_external_input(SimTime(100), NeuronId(1), 1.1)
+        .unwrap();
+    simulation.run().unwrap();
+    let pool_spikes: Vec<_> = simulation
+        .event_log()
+        .iter()
+        .filter_map(|event| match event {
+            ObservationEvent::SpikeEmitted(spike) if spike.neuron_id.0 >= 2 => Some(*spike),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(pool_spikes, [Spike::new(NeuronId(2), SimTime(110))]);
+    assert!(
+        simulation
+            .network()
+            .synapses()
+            .all(|edge| edge.weight() == Weight::ZERO)
+    );
+}
+
+#[test]
+fn recruitment_rejects_installation_after_a_zero_time_batch() {
+    use crate::runtime::RecruitmentMatch;
+
+    let mut simulation = simulation(one_neuron_network(), NoPlasticity);
+    simulation
+        .schedule_external_input(SimTime::ZERO, NeuronId(1), 1.0)
+        .unwrap();
+    simulation.step().unwrap();
+    assert!(matches!(
+        simulation.with_recruitment_pools(vec![RecruitmentPool {
+            members: vec![NeuronId(1)],
+            minimum_sources: 1,
+            match_rule: RecruitmentMatch::Covered,
+        }]),
+        Err(SimulationError::Recruitment(_))
+    ));
+}
+
+#[test]
+fn recruitment_window_includes_boundary_and_limits_ltp_to_its_own_afferents() {
+    use crate::{config::LearningConfig, runtime::RecruitmentMatch};
+
+    let mut network = Network::new();
+    for id in 0..4 {
+        network
+            .add_neuron(neuron(id, Polarity::Excitatory))
+            .unwrap();
+    }
+    for (id, delay) in [(0, 10), (1, 17), (2, 10)] {
+        network
+            .add_synapse(
+                Synapse::new(
+                    SynapseId(id),
+                    NeuronId(id),
+                    NeuronId(3),
+                    Weight::ZERO,
+                    delay,
+                    true,
+                )
+                .unwrap(),
+            )
+            .unwrap();
+    }
+    let rule = PairStdp::new(&LearningConfig {
+        a_plus: 1.0,
+        a_minus: 0.0,
+        stdp_window_us: 1000,
+        ..Default::default()
+    });
+    let mut runtime = simulation(network, rule)
+        .with_recruitment_window(
+            vec![RecruitmentPool {
+                members: vec![NeuronId(3)],
+                minimum_sources: 2,
+                match_rule: RecruitmentMatch::Covered,
+            }],
+            20,
+        )
+        .unwrap();
+    // The earlier single spike is within STDP range of the winning spike but
+    // was processed in its own failed window. The delayed partner of the next
+    // volley arrives exactly at the next window's closing timestamp because
+    // its axon takes 17 time units, rather than the leader's 10.
+    runtime
+        .schedule_external_input(SimTime(0), NeuronId(2), 1.1)
+        .unwrap();
+    runtime
+        .schedule_external_input(SimTime(21), NeuronId(0), 1.1)
+        .unwrap();
+    runtime
+        .schedule_external_input(SimTime(34), NeuronId(1), 1.1)
+        .unwrap();
+    runtime.run_until(SimTime(50)).unwrap();
+    assert_eq!(
+        runtime.network().neuron(NeuronId(3)).unwrap().spike_count(),
+        0
+    );
+    let mut fork = runtime.diagnostic_fork().unwrap();
+    runtime.run().unwrap();
+    fork.run().unwrap();
+    assert!(runtime.same_replay_state(&fork));
+    assert_eq!(
+        runtime.network().neuron(NeuronId(3)).unwrap().last_spike(),
+        Some(SimTime(51))
+    );
+    assert!(runtime.network().synapse(SynapseId(0)).unwrap().weight() > Weight::ZERO);
+    assert!(runtime.network().synapse(SynapseId(1)).unwrap().weight() > Weight::ZERO);
+    assert_eq!(
+        runtime.network().synapse(SynapseId(2)).unwrap().weight(),
+        Weight::ZERO
+    );
+}
+
+#[test]
+fn recruitment_veto_credits_only_the_arriving_silent_afferent() {
+    use crate::{
+        learning::{ExcitatoryCausalUtility, ExcitatoryRecruitmentUtility},
+        runtime::RecruitmentMatch,
+    };
+
+    let mut network = Network::new();
+    for id in 0..4 {
+        network
+            .add_neuron(neuron(id, Polarity::Excitatory))
+            .unwrap();
+    }
+    for (id, weight) in [(0, 1.0), (1, 0.0), (2, 0.0)] {
+        network
+            .add_synapse(
+                Synapse::new(
+                    SynapseId(id),
+                    NeuronId(id),
+                    NeuronId(3),
+                    Weight::new(weight).unwrap(),
+                    10,
+                    true,
+                )
+                .unwrap(),
+            )
+            .unwrap();
+    }
+    let run = |utility_rule: Box<dyn UtilityRule>| {
+        let mut sim = Simulation::with_utility_rule(
+            network.clone(),
+            NoPlasticity,
+            utility_rule,
+            RuntimeConfig::default(),
+            1.0,
+        )
+        .unwrap()
+        .with_recruitment_window(
+            vec![RecruitmentPool {
+                members: vec![NeuronId(3)],
+                minimum_sources: 2,
+                match_rule: RecruitmentMatch::Covered,
+            }],
+            100,
+        )
+        .unwrap();
+        sim.schedule_external_input(SimTime(0), NeuronId(0), 1.1)
+            .unwrap();
+        sim.schedule_external_input(SimTime(60), NeuronId(1), 1.1)
+            .unwrap();
+        sim.run().unwrap();
+        assert_eq!(sim.network().neuron(NeuronId(3)).unwrap().spike_count(), 0);
+        sim
+    };
+    let credited = run(Box::new(ExcitatoryRecruitmentUtility));
+    let control = run(Box::new(ExcitatoryCausalUtility));
+    assert_eq!(
+        credited.network().synapse(SynapseId(1)).unwrap().weight(),
+        Weight::ZERO
+    );
+    assert!(credited.network().synapse(SynapseId(1)).unwrap().utility() > 0.0);
+    for id in [0, 2] {
+        assert_eq!(
+            credited.network().synapse(SynapseId(id)).unwrap().utility(),
+            0.0
+        );
+    }
+    assert!(
+        control
+            .network()
+            .synapses()
+            .all(|edge| edge.utility() == 0.0)
+    );
+}
+
+#[test]
 fn diagnostic_fork_rejects_unsupported_opaque_implementations_and_poisoning() {
     struct UnsupportedUtility;
     impl crate::learning::UtilityRule for UnsupportedUtility {
@@ -350,7 +582,7 @@ fn post_learning_validates_all_staged_synapses_before_publishing_any() {
         let mut simulation = simulation(network, CorruptPost(corruption));
         assert!(
             simulation
-                .apply_post_spike_learning(Spike::new(NeuronId(2), SimTime::ZERO))
+                .apply_post_spike_learning(Spike::new(NeuronId(2), SimTime::ZERO), None)
                 .is_err()
         );
         assert_eq!(simulation.network(), &original);

@@ -72,15 +72,47 @@ impl UtilityRule for ExcitatoryCausalUtility {
         if context.trigger != UtilityTrigger::PostSpike {
             return None;
         }
-        if context.presynaptic_polarity != Polarity::Excitatory {
-            return None;
-        }
-        let e_ij = context.eligibility;
-        if !e_ij.is_finite() || e_ij <= 0.0 {
-            return None;
-        }
-        Some(1.0 - (-e_ij).exp())
+        excitatory_evidence(context)
     }
+}
+
+/// Local excitatory evidence that also credits silent afferents when their
+/// arrivals prevent a partially matching recruitment cell from firing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ExcitatoryRecruitmentUtility;
+
+impl UtilityRule for ExcitatoryRecruitmentUtility {
+    fn uses_recruitment_veto(&self) -> bool {
+        true
+    }
+
+    fn diagnostic_fork(&self) -> Option<Box<dyn UtilityRule>> {
+        Some(Box::new(*self))
+    }
+
+    fn supports(&self, polarity: Polarity) -> bool {
+        polarity == Polarity::Excitatory
+    }
+
+    fn evidence(&self, context: &UtilityContext<'_>) -> Option<f32> {
+        match context.trigger {
+            UtilityTrigger::PostSpike => excitatory_evidence(context),
+            UtilityTrigger::RecruitmentVeto
+                if context.synapse.weight() == crate::primitives::Weight::ZERO =>
+            {
+                excitatory_evidence(context)
+            }
+            _ => None,
+        }
+    }
+}
+
+fn excitatory_evidence(context: &UtilityContext<'_>) -> Option<f32> {
+    let eligibility = context.eligibility;
+    (context.presynaptic_polarity == Polarity::Excitatory
+        && eligibility.is_finite()
+        && eligibility > 0.0)
+        .then(|| 1.0 - (-eligibility).exp())
 }
 
 #[cfg(test)]

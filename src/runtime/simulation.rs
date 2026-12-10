@@ -33,6 +33,7 @@ use super::{
     },
     profile::{ProfilePhase, RuntimeProfile},
     propagation::{PropagationError, plan_spike_propagation_into},
+    recruitment::{Decisions, Recruitment, RecruitmentPool},
     scheduler::{EventScheduler, SchedulerError},
 };
 
@@ -208,6 +209,8 @@ pub enum SimulationError {
     RunRequiresDeadline,
     /// Fixed incoming-weight competition rejected its state.
     Competition(CompetitionError),
+    /// An operation is incompatible with the local recruitment pools.
+    Recruitment(&'static str),
     /// A local maintenance deadline could not be represented in simulation time.
     HomeostasisTimeOverflow {
         /// Last successfully processed maintenance timestamp.
@@ -289,6 +292,7 @@ impl fmt::Display for SimulationError {
             Self::Compute(error) => write!(formatter, "compute error: {error}"),
             Self::Homeostasis(error) => write!(formatter, "homeostasis error: {error:?}"),
             Self::Competition(error) => write!(formatter, "competition error: {error}"),
+            Self::Recruitment(reason) => write!(formatter, "recruitment error: {reason}"),
             Self::RunRequiresDeadline => formatter.write_str(
                 "local clocks or autonomous firing are active; use run_until with an explicit horizon",
             ),
@@ -437,6 +441,7 @@ pub struct Simulation<R: PlasticityRule> {
     competition: Option<IncomingCompetition>,
     competition_events: Vec<CompetitionEvent>,
     competition_auditing: bool,
+    recruitment: Recruitment,
     utility_rule: Box<dyn UtilityRule>,
     homeostasis: LocalHomeostasis,
     /// None preserves the default: every neuron receives local maintenance.
@@ -499,6 +504,7 @@ impl<R: PlasticityRule> Simulation<R> {
             competition: self.competition.clone(),
             competition_events: self.competition_events.clone(),
             competition_auditing: self.competition_auditing,
+            recruitment: self.recruitment.clone(),
             utility_rule,
             homeostasis: self.homeostasis.clone(),
             homeostasis_population: self.homeostasis_population.clone(),
@@ -564,6 +570,7 @@ impl<R: PlasticityRule> Simulation<R> {
             competition: None,
             competition_events: Vec::new(),
             competition_auditing: true,
+            recruitment: Recruitment::default(),
             utility_rule,
             homeostasis: LocalHomeostasis::new(&HomeostasisConfig::default()),
             homeostasis_population: None,
@@ -579,6 +586,40 @@ impl<R: PlasticityRule> Simulation<R> {
         };
         simulation.refresh_all_intrinsic_spikes()?;
         Ok(simulation)
+    }
+
+    /// Installs a fixed set of input-driven lateral pools before execution.
+    /// Pool members fire only from the local excitatory arrival rule. The
+    /// winning member receives a dendritic drive to threshold, and the other
+    /// members' membrane inputs are suppressed for the batch. Arrivals still
+    /// reach the ordinary local learning hooks, including at zero weight.
+    pub fn with_recruitment_pools(
+        self,
+        pools: Vec<RecruitmentPool>,
+    ) -> Result<Self, SimulationError> {
+        self.with_recruitment_window(pools, 0)
+    }
+
+    /// Installs input-driven pools with an inclusive coincidence window.
+    /// A positive window starts at the pool's first excitatory arrival. The
+    /// pool waits for the full width before selecting one winner. Only that
+    /// winner's afferents observed in the window enter postsynaptic plasticity.
+    /// Zero uses exact-timestamp recruitment and the ordinary post-spike hook.
+    pub fn with_recruitment_window(
+        mut self,
+        pools: Vec<RecruitmentPool>,
+        window_us: u64,
+    ) -> Result<Self, SimulationError> {
+        self.ensure_not_poisoned()?;
+        if self.scheduler.has_processed_batch() || !self.recruitment.is_empty() {
+            return Err(SimulationError::Recruitment(
+                "pools must be installed once before execution",
+            ));
+        }
+        self.recruitment = Recruitment::new(&self.network, pools, window_us)
+            .map_err(SimulationError::Recruitment)?;
+        self.refresh_all_intrinsic_spikes()?;
+        Ok(self)
     }
 
     /// Installs fixed-budget competition before execution, without changing weights.
@@ -859,6 +900,9 @@ impl<R: PlasticityRule> Simulation<R> {
     /// supported way to remove a neuron from a live simulation.
     pub fn remove_neuron(&mut self, neuron_id: NeuronId) -> Result<Neuron, SimulationError> {
         self.ensure_not_poisoned()?;
+        if self.recruitment.contains(neuron_id) {
+            return Err(SimulationError::Recruitment("pool membership is fixed"));
+        }
         let removed = self.transaction(|simulation| {
             // Remove from the authoritative graph first. If this is rejected
             // because a caller has not explicitly disconnected the cell, the
@@ -943,6 +987,7 @@ impl<R: PlasticityRule> Simulation<R> {
             .remove_synapse(synapse_id)
             .map_err(SimulationError::InvalidNetwork)?;
         self.cancel_synaptic_arrivals(synapse_id);
+        self.recruitment.remove_afferent(removed.post(), synapse_id);
         Ok(removed)
     }
 
@@ -1081,6 +1126,7 @@ impl<R: PlasticityRule> Simulation<R> {
         let scheduler = self.scheduler.clone();
         let homeostasis_bookings = self.homeostasis_bookings.clone();
         let intrinsic_bookings = self.intrinsic_bookings.clone();
+        let recruitment = self.recruitment.clone();
         match operation(self) {
             Ok(value) => Ok(value),
             Err(error) => {
@@ -1090,6 +1136,7 @@ impl<R: PlasticityRule> Simulation<R> {
                 self.scheduler = scheduler;
                 self.homeostasis_bookings = homeostasis_bookings;
                 self.intrinsic_bookings = intrinsic_bookings;
+                self.recruitment = recruitment;
                 Err(error)
             }
         }
@@ -1130,7 +1177,7 @@ impl<R: PlasticityRule> Simulation<R> {
         }
         self.scheduler.cancel_matching(|event| match event {
             EventKind::ChemicalRelease { source, .. } => *source == neuron_id,
-            EventKind::ChemicalUpdate => false,
+            EventKind::ChemicalUpdate | EventKind::RecruitmentWindowClose { .. } => false,
             EventKind::ExternalInput { target, .. } | EventKind::SynapticArrival { target, .. } => {
                 *target == neuron_id
             }
@@ -1162,6 +1209,11 @@ impl<R: PlasticityRule> Simulation<R> {
         self.scheduler.len()
     }
 
+    /// Timestamp of the next complete batch, without advancing the simulation.
+    pub fn next_event_time(&self) -> Option<SimTime> {
+        self.scheduler.next_time()
+    }
+
     /// Read-only comparison of runtime-owned replay state, including pending
     /// events, local clocks and rule-owned STDP traces. Opaque compute backends
     /// and utility-rule objects are excluded: callers must ensure identical,
@@ -1178,6 +1230,7 @@ impl<R: PlasticityRule> Simulation<R> {
             && self.scheduler == other.scheduler
             && self.plasticity_rule == other.plasticity_rule
             && self.competition == other.competition
+            && self.recruitment == other.recruitment
             && self.homeostasis == other.homeostasis
             && self.homeostasis_population == other.homeostasis_population
             && self.homeostasis_bookings == other.homeostasis_bookings
@@ -1569,6 +1622,15 @@ impl<R: PlasticityRule> Simulation<R> {
             EventKind::Homeostasis { neuron_id } | EventKind::IntrinsicSpike { neuron_id } => {
                 self.require_neuron(neuron_id)
             }
+            EventKind::RecruitmentWindowClose { pool } => {
+                if self.recruitment.has_open_window(pool) {
+                    Ok(())
+                } else {
+                    Err(SimulationError::Recruitment(
+                        "unbooked coincidence window boundary",
+                    ))
+                }
+            }
         }
     }
 
@@ -1627,10 +1689,12 @@ impl<R: PlasticityRule> Simulation<R> {
                 .network
                 .neuron(neuron_id)
                 .ok_or(SimulationError::UnknownNeuron(neuron_id))?;
-            (
-                self.intrinsic_bookings.get(neuron_id),
-                neuron.predicted_intrinsic_spike_at(now),
-            )
+            let predicted = if self.recruitment.contains(neuron_id) {
+                None
+            } else {
+                neuron.predicted_intrinsic_spike_at(now)
+            };
+            (self.intrinsic_bookings.get(neuron_id), predicted)
         };
         if current.map(|booking| booking.time) == predicted {
             return Ok(());
@@ -1674,10 +1738,18 @@ impl<R: PlasticityRule> Simulation<R> {
         }
         self.advance_delayed_learning(time)?;
         let changed = self.process_chemical_events(time, &events)?;
+        let decisions = if self.recruitment.is_empty() {
+            Decisions::default()
+        } else {
+            self.recruitment
+                .decide(&self.network, &mut self.scheduler, time, &events)?
+        };
+        let winners = decisions.winners;
         let mut neurons = self.collect_batch_neurons(time, &events);
-        if !changed.is_empty() {
+        if !changed.is_empty() || !winners.is_empty() {
             neurons.due_intrinsic.extend(changed.iter().copied());
             neurons.affected.extend(changed);
+            neurons.affected.extend(winners.keys().copied());
             neurons.affected.sort_unstable();
             neurons.affected.dedup();
         }
@@ -1713,12 +1785,44 @@ impl<R: PlasticityRule> Simulation<R> {
                 });
             }
         }
-        let inputs = self.measure(ProfilePhase::Arrivals, |simulation| {
+        let recruitment_inputs: Vec<_> = winners
+            .keys()
+            .map(|&id| {
+                let winner = self
+                    .network
+                    .neuron(id)
+                    .ok_or(SimulationError::UnknownNeuron(id))?;
+                let deficit = (f64::from(winner.threshold())
+                    - f64::from(winner.membrane_potential()))
+                .max(0.);
+                let drive = deficit as f32;
+                let drive = if f64::from(drive) < deficit {
+                    drive.next_up()
+                } else {
+                    drive
+                };
+                validate_input(winner.id(), drive)?;
+                Ok((winner.id(), vec![drive]))
+            })
+            .collect::<Result<_, SimulationError>>()?;
+        let mut inputs = self.measure(ProfilePhase::Arrivals, |simulation| {
             simulation.process_arrivals(time, &events)
         })?;
+        if !self.recruitment.is_empty() {
+            inputs.retain(|&id, _| !self.recruitment.contains(id));
+            neurons
+                .due_intrinsic
+                .retain(|&id| !self.recruitment.contains(id));
+            inputs.extend(recruitment_inputs);
+        }
         let spikes = self.integrate_batch_neurons(time, neurons.due_intrinsic, inputs)?;
         self.record_batch_spikes(time, &spikes)?;
-        self.apply_batch_learning(&spikes)?;
+        self.apply_batch_learning(&spikes, &winners)?;
+        if self.learning_enabled && self.utility_rule.uses_recruitment_veto() {
+            for synapse_id in decisions.vetoes {
+                self.apply_synapse_utility(synapse_id, time, UtilityTrigger::RecruitmentVeto)?;
+            }
+        }
         self.release_spike_chemistry(&spikes)?;
         if self.learning_enabled
             && let Some(competition) = &mut self.competition
@@ -1790,7 +1894,9 @@ impl<R: PlasticityRule> Simulation<R> {
         let mut due_intrinsic_neurons = BTreeSet::new();
         for scheduled in events {
             match scheduled.payload {
-                EventKind::ChemicalRelease { .. } | EventKind::ChemicalUpdate => {}
+                EventKind::ChemicalRelease { .. }
+                | EventKind::ChemicalUpdate
+                | EventKind::RecruitmentWindowClose { .. } => {}
                 EventKind::ExternalInput { target, .. }
                 | EventKind::SynapticArrival { target, .. } => {
                     affected_neurons.insert(target);
@@ -1922,6 +2028,7 @@ impl<R: PlasticityRule> Simulation<R> {
                 }
                 EventKind::Homeostasis { .. }
                 | EventKind::IntrinsicSpike { .. }
+                | EventKind::RecruitmentWindowClose { .. }
                 | EventKind::ChemicalRelease { .. }
                 | EventKind::ChemicalUpdate => {}
             }
@@ -2030,11 +2137,20 @@ impl<R: PlasticityRule> Simulation<R> {
         Ok(())
     }
 
-    fn apply_batch_learning(&mut self, spikes: &[Spike]) -> Result<(), SimulationError> {
+    fn apply_batch_learning(
+        &mut self,
+        spikes: &[Spike],
+        winners: &BTreeMap<NeuronId, BTreeSet<SynapseId>>,
+    ) -> Result<(), SimulationError> {
         if self.learning_enabled {
             self.measure(ProfilePhase::PostStdp, |simulation| {
                 for &spike in spikes {
-                    simulation.apply_post_spike_learning(spike)?;
+                    let eligible = simulation
+                        .recruitment
+                        .uses_window()
+                        .then(|| winners.get(&spike.neuron_id))
+                        .flatten();
+                    simulation.apply_post_spike_learning(spike, eligible)?;
                 }
                 Ok::<_, SimulationError>(())
             })?;
@@ -2157,7 +2273,11 @@ impl<R: PlasticityRule> Simulation<R> {
         Ok(())
     }
 
-    fn apply_post_spike_learning(&mut self, spike: Spike) -> Result<(), SimulationError> {
+    fn apply_post_spike_learning(
+        &mut self,
+        spike: Spike,
+        eligible: Option<&BTreeSet<SynapseId>>,
+    ) -> Result<(), SimulationError> {
         let neuron = self
             .network
             .neuron(spike.neuron_id)
@@ -2165,6 +2285,9 @@ impl<R: PlasticityRule> Simulation<R> {
         let mut originals = Vec::new();
         let mut incoming = Vec::new();
         for &synapse_id in self.network.incoming_synapse_ids(spike.neuron_id) {
+            if eligible.is_some_and(|edges| !edges.contains(&synapse_id)) {
+                continue;
+            }
             let synapse = self
                 .network
                 .synapse(synapse_id)
@@ -2229,58 +2352,52 @@ impl<R: PlasticityRule> Simulation<R> {
     /// separate concern from STDP and must not depend on which connections the
     /// weight-learning rule chooses to update.
     fn apply_post_spike_utility(&mut self, spike: Spike) -> Result<(), SimulationError> {
-        let post_neuron = self
+        for id in self.network.incoming_synapse_ids(spike.neuron_id).to_vec() {
+            self.apply_synapse_utility(id, spike.time, UtilityTrigger::PostSpike)?;
+        }
+        Ok(())
+    }
+
+    fn apply_synapse_utility(
+        &mut self,
+        synapse_id: SynapseId,
+        time: SimTime,
+        trigger: UtilityTrigger,
+    ) -> Result<(), SimulationError> {
+        let synapse = self
             .network
-            .neuron(spike.neuron_id)
-            .ok_or(SimulationError::UnknownNeuron(spike.neuron_id))?
-            .clone();
-        let incoming_ids = self.network.incoming_synapse_ids(spike.neuron_id).to_vec();
-        let eligibility_tau = self.utility_dynamics.eligibility_tau_us;
-        let eta = self.utility_dynamics.eta;
-        let utility_tau = self.utility_dynamics.utility_tau_us;
-
-        for synapse_id in incoming_ids {
-            let synapse = self
-                .network
-                .synapse(synapse_id)
-                .ok_or(SimulationError::UnknownSynapse(synapse_id))?;
-            let polarity = self
-                .network
-                .neuron(synapse.pre())
-                .ok_or(SimulationError::UnknownNeuron(spike.neuron_id))?
-                .polarity();
-
-            // Skip synapses the active utility rule cannot judge: their
-            // memory must stay untouched so "unknown" is not conflated
-            // with "bad".
-            if !self.utility_rule.supports(polarity) {
-                continue;
-            }
-
-            let sample = {
-                // Compute the decayed eligibility with the canonical τ_e so
-                // the rule does not need its own copy.
-                let eligibility = synapse
-                    .utility_eligibility_at(spike.time, eligibility_tau)
-                    .map_err(SimulationError::InvalidNetworkMutation)?;
-                let context = UtilityContext {
-                    synapse,
-                    post_neuron: &post_neuron,
-                    presynaptic_polarity: polarity,
-                    now: spike.time,
-                    trigger: UtilityTrigger::PostSpike,
-                    eligibility,
-                };
-                self.utility_rule.evidence(&context)
-            };
-
-            if let Some(sample) = sample {
-                self.network
-                    .synapse_mut(synapse_id)
-                    .ok_or(SimulationError::UnknownSynapse(synapse_id))?
-                    .update_utility(sample, eta, spike.time, utility_tau)
-                    .map_err(SimulationError::InvalidNetworkMutation)?;
-            }
+            .synapse(synapse_id)
+            .ok_or(SimulationError::UnknownSynapse(synapse_id))?;
+        let polarity = self
+            .network
+            .neuron(synapse.pre())
+            .ok_or(SimulationError::UnknownNeuron(synapse.pre()))?
+            .polarity();
+        if !self.utility_rule.supports(polarity) {
+            return Ok(());
+        }
+        let post = self
+            .network
+            .neuron(synapse.post())
+            .ok_or(SimulationError::UnknownNeuron(synapse.post()))?;
+        let dynamics = self.utility_dynamics;
+        let eligibility = synapse
+            .utility_eligibility_at(time, dynamics.eligibility_tau_us)
+            .map_err(SimulationError::InvalidNetworkMutation)?;
+        let context = UtilityContext {
+            synapse,
+            post_neuron: post,
+            presynaptic_polarity: polarity,
+            now: time,
+            trigger,
+            eligibility,
+        };
+        if let Some(sample) = self.utility_rule.evidence(&context) {
+            self.network
+                .synapse_mut(synapse_id)
+                .ok_or(SimulationError::UnknownSynapse(synapse_id))?
+                .update_utility(sample, dynamics.eta, time, dynamics.utility_tau_us)
+                .map_err(SimulationError::InvalidNetworkMutation)?;
         }
         Ok(())
     }

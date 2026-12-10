@@ -104,6 +104,10 @@ impl<E> EventScheduler<E> {
         self.current_time
     }
 
+    pub(super) fn has_processed_batch(&self) -> bool {
+        self.last_processed_time.is_some()
+    }
+
     /// Timestamp of the next due batch without removing it.
     pub fn next_time(&self) -> Option<SimTime> {
         self.events.first_key_value().map(|((time, _), _)| *time)

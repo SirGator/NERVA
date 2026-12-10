@@ -1,0 +1,252 @@
+//! Optional local coincidence and ranked lateral inhibition in a cell pool.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use crate::core::{EventKind, Network, NeuronId, Polarity, SimTime, Synapse, SynapseId};
+
+use super::{EventScheduler, ScheduledEvent, SimulationError};
+
+/// How a cell with formed excitatory afferents recognizes a spike volley.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RecruitmentMatch {
+    /// At least one arriving afferent has a positive weight.
+    Overlap,
+    /// At least one afferent arrives and every arriving afferent has a positive weight.
+    Covered,
+}
+
+/// A local pool of input-driven cells. Members are ordered by increasing
+/// priority, independent of which afferents happen to be active.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RecruitmentPool {
+    /// Unique members of this lateral inhibition pool.
+    pub members: Vec<NeuronId>,
+    /// Minimum distinct coincident excitatory sources to recruit a vacant cell.
+    pub minimum_sources: usize,
+    /// Match criterion for an occupied cell.
+    pub match_rule: RecruitmentMatch,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct Recruitment {
+    pools: Vec<RecruitmentPool>,
+    members: BTreeMap<NeuronId, usize>,
+    window_us: u64,
+    open: BTreeMap<usize, Window>,
+}
+
+type Arrivals = BTreeMap<NeuronId, BTreeSet<SynapseId>>;
+
+#[derive(Default)]
+pub(super) struct Decisions {
+    pub(super) winners: Arrivals,
+    pub(super) vetoes: BTreeSet<SynapseId>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct Window {
+    closes_at: SimTime,
+    arrivals: Arrivals,
+}
+
+impl Recruitment {
+    pub(super) fn new(
+        network: &Network,
+        pools: Vec<RecruitmentPool>,
+        window_us: u64,
+    ) -> Result<Self, &'static str> {
+        if pools.is_empty() {
+            return Err("at least one recruitment pool is required");
+        }
+        let mut members = BTreeMap::new();
+        for (index, pool) in pools.iter().enumerate() {
+            if pool.members.is_empty() || pool.minimum_sources == 0 {
+                return Err("a recruitment pool needs cells and a positive coincidence minimum");
+            }
+            for &id in &pool.members {
+                if network.neuron(id).is_none() || members.insert(id, index).is_some() {
+                    return Err("unknown or duplicate recruitment pool member");
+                }
+            }
+        }
+        Ok(Self {
+            pools,
+            members,
+            window_us,
+            open: BTreeMap::new(),
+        })
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.pools.is_empty()
+    }
+
+    pub(super) fn contains(&self, id: NeuronId) -> bool {
+        self.members.contains_key(&id)
+    }
+
+    pub(super) fn uses_window(&self) -> bool {
+        self.window_us != 0
+    }
+
+    pub(super) fn has_open_window(&self, pool: usize) -> bool {
+        self.open.contains_key(&pool)
+    }
+
+    pub(super) fn remove_afferent(&mut self, target: NeuronId, edge: SynapseId) {
+        if let Some(window) = self
+            .members
+            .get(&target)
+            .and_then(|pool| self.open.get_mut(pool))
+            && let Some(arrivals) = window.arrivals.get_mut(&target)
+        {
+            arrivals.remove(&edge);
+        }
+    }
+
+    /// Both boundary timestamps are included. A pool's first arrival starts
+    /// its own clock. Closing decisions run after every arrival in that batch
+    /// has joined its window, independently of queue insertion order.
+    pub(super) fn decide(
+        &mut self,
+        network: &Network,
+        scheduler: &mut EventScheduler<EventKind>,
+        time: SimTime,
+        events: &[ScheduledEvent<EventKind>],
+    ) -> Result<Decisions, SimulationError> {
+        let mut arrivals = BTreeMap::<usize, Arrivals>::new();
+        for event in events {
+            if let EventKind::SynapticArrival {
+                synapse_id, target, ..
+            } = event.payload
+                && let Some(&pool) = self.members.get(&target)
+                && let Some(synapse) = network.synapse(synapse_id)
+                && excitatory_afferent(network, synapse)
+            {
+                arrivals
+                    .entry(pool)
+                    .or_default()
+                    .entry(target)
+                    .or_default()
+                    .insert(synapse_id);
+            }
+        }
+        let mut decisions = Decisions::default();
+        if !self.uses_window() {
+            for (pool, arrivals) in arrivals {
+                decisions.winners.extend(winner(
+                    &self.pools[pool],
+                    network,
+                    time,
+                    arrivals,
+                    &mut decisions.vetoes,
+                ));
+            }
+            return Ok(decisions);
+        }
+
+        for (pool, arrivals) in arrivals {
+            match self.open.entry(pool) {
+                std::collections::btree_map::Entry::Occupied(mut entry) => {
+                    for (id, edges) in arrivals {
+                        entry
+                            .get_mut()
+                            .arrivals
+                            .entry(id)
+                            .or_default()
+                            .extend(edges);
+                    }
+                }
+                std::collections::btree_map::Entry::Vacant(entry) => {
+                    let closes_at =
+                        time.checked_add_us(self.window_us)
+                            .ok_or(SimulationError::Recruitment(
+                                "coincidence window time overflow",
+                            ))?;
+                    scheduler.schedule(closes_at, EventKind::RecruitmentWindowClose { pool })?;
+                    entry.insert(Window {
+                        closes_at,
+                        arrivals,
+                    });
+                }
+            }
+        }
+
+        for event in events {
+            if let EventKind::RecruitmentWindowClose { pool } = event.payload {
+                let window = self
+                    .open
+                    .remove(&pool)
+                    .filter(|window| window.closes_at == time)
+                    .ok_or(SimulationError::Recruitment(
+                        "unbooked coincidence window boundary",
+                    ))?;
+                decisions.winners.extend(winner(
+                    &self.pools[pool],
+                    network,
+                    time,
+                    window.arrivals,
+                    &mut decisions.vetoes,
+                ));
+            }
+        }
+        Ok(decisions)
+    }
+}
+
+fn winner(
+    pool: &RecruitmentPool,
+    network: &Network,
+    time: SimTime,
+    mut arrivals: Arrivals,
+    vetoes: &mut BTreeSet<SynapseId>,
+) -> Option<(NeuronId, BTreeSet<SynapseId>)> {
+    pool.members
+        .iter()
+        .enumerate()
+        .filter_map(|(rank, &id)| {
+            if network.neuron(id)?.is_refractory_at(time) {
+                return None;
+            }
+            let mut active = arrivals.remove(&id)?;
+            active.retain(|&edge| {
+                network.synapse(edge).is_some_and(|synapse| {
+                    synapse.post() == id && excitatory_afferent(network, synapse)
+                })
+            });
+            if active.is_empty() {
+                return None;
+            }
+            let edges = || active.iter().filter_map(|&edge| network.synapse(edge));
+            let matched = match pool.match_rule {
+                RecruitmentMatch::Overlap => edges().any(formed),
+                RecruitmentMatch::Covered => {
+                    let covered = edges().all(formed);
+                    if !covered && edges().any(formed) {
+                        vetoes.extend(edges().filter(|edge| !formed(edge)).map(Synapse::id));
+                    }
+                    covered
+                }
+            };
+            let vacant = !network
+                .incoming_synapses(id)
+                .ok()?
+                .any(|edge| excitatory_afferent(network, edge) && formed(edge));
+            let recruits = vacant
+                && edges().map(Synapse::pre).collect::<BTreeSet<_>>().len() >= pool.minimum_sources;
+            (matched || recruits).then_some(((matched, rank), (id, active)))
+        })
+        .max_by_key(|(priority, _)| *priority)
+        .map(|(_, winner)| winner)
+}
+
+fn formed(synapse: &Synapse) -> bool {
+    synapse.weight().get() > 0.0
+}
+
+fn excitatory_afferent(network: &Network, synapse: &Synapse) -> bool {
+    synapse.is_enabled()
+        && network
+            .neuron(synapse.pre())
+            .is_some_and(|source| source.polarity() == Polarity::Excitatory)
+}

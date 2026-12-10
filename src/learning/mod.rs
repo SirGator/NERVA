@@ -25,7 +25,7 @@ pub mod weight_update;
 
 pub use bounds::{WeightBounds, WeightBoundsError};
 pub use competition::{CompetitionError, CompetitionEvent, CompetitionPool, IncomingCompetition};
-pub use excitatory_utility::ExcitatoryCausalUtility;
+pub use excitatory_utility::{ExcitatoryCausalUtility, ExcitatoryRecruitmentUtility};
 pub use homeostasis::{HomeostasisError, HomeostaticChange, LocalHomeostasis};
 pub use pair_stdp::{PairStdp, PairStdpError, ThreeFactorConfig};
 pub use rule::{DelayedLearningUpdate, NoPlasticity, PlasticityRule};

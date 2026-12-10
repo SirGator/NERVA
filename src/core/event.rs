@@ -36,6 +36,11 @@ pub enum EventKind {
         /// Signed, distance-attenuated contribution captured for this arrival.
         amplitude: f32,
     },
+    /// End of an input-driven lateral pool's current coincidence window.
+    RecruitmentWindowClose {
+        /// Index of the pool within the runtime's fixed local pool list.
+        pool: usize,
+    },
     /// Local maintenance of one neuron's own input/output estimates and slow
     /// cellular or structural state.
     Homeostasis {

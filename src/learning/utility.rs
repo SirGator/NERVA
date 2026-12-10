@@ -108,6 +108,8 @@ pub enum UtilityTrigger {
     PreArrival,
     /// The postsynaptic neuron just emitted a spike.
     PostSpike,
+    /// A silent afferent reported an arrival that rejected a partial match.
+    RecruitmentVeto,
     /// A local maintenance event touched the postsynaptic neuron.
     Maintenance,
 }
@@ -170,6 +172,11 @@ pub struct UtilityContext<'a> {
 /// context. There is deliberately no access to the global network, so a
 /// utility rule cannot base its judgement on population statistics.
 pub trait UtilityRule {
+    /// Opts in to evidence from a silent afferent that vetoed recruitment.
+    fn uses_recruitment_veto(&self) -> bool {
+        false
+    }
+
     /// Independent exact diagnostic copy; unsupported rules return `None`.
     fn diagnostic_fork(&self) -> Option<Box<dyn UtilityRule>> {
         None

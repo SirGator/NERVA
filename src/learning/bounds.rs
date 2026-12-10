@@ -69,9 +69,8 @@ impl WeightBounds {
     ///
     /// The step is **soft**: instead of clipping every step beyond a bound
     /// onto the same value, the step is damped continuously towards the bound.
-    /// Two different learning pressures therefore remain distinguishable, the
-    /// response has no jump at the bound, and a bound is approached only
-    /// asymptotically.
+    /// The real-valued response approaches each bound asymptotically. Publication
+    /// can reach the bound when the remaining distance is unrepresentable.
     pub fn apply_delta(self, weight: Weight, delta: f32) -> Weight {
         debug_assert!(delta.is_finite(), "weight delta must be finite");
         self.soft_update(weight, delta)
@@ -92,11 +91,20 @@ impl WeightBounds {
                 current + soft_step(room, delta)
             }
         } else {
-            let room = current - self.min.get();
+            let minimum = self.min.get();
+            let room = current - minimum;
             if room <= 0.0 {
-                self.min.get()
+                minimum
             } else {
-                current - soft_step(room, -delta)
+                let stepped = current - soft_step(room, -delta);
+                if stepped <= minimum {
+                    // Cancellation can erase a still-representable residue.
+                    // Compute the distance to the lower bound directly.
+                    let room = f64::from(current) - f64::from(minimum);
+                    (f64::from(minimum) + room * (f64::from(delta) / room).exp()) as f32
+                } else {
+                    stepped
+                }
             }
         };
         // The rounding of the soft step may leave the result a fraction below
@@ -107,7 +115,7 @@ impl WeightBounds {
 
 /// Damps a step of `magnitude` towards the remaining `room`.
 ///
-/// The result lies in `[0, room)` and grows strictly with the magnitude.
+/// The real-valued result lies in `[0, room)` and grows with the magnitude.
 fn soft_step(room: f32, magnitude: f32) -> f32 {
     room * -(-(magnitude / room)).exp_m1()
 }
@@ -177,6 +185,17 @@ mod tests {
             assert!(next > previous);
             previous = next;
         }
+    }
+
+    #[test]
+    fn depression_preserves_a_representable_weight_near_zero() {
+        let bounds = bounds(0.0, 2.0).unwrap();
+        let initial = Weight::new(0.25).unwrap();
+        let residue = (0.25_f64 * (-20.0_f64).exp()) as f32;
+
+        assert_eq!(bounds.apply_delta(initial, -5.0).get(), residue);
+        assert!(residue > 0.0);
+        assert_eq!(bounds.apply_delta(initial, -1000.0), Weight::ZERO);
     }
 
     #[test]
