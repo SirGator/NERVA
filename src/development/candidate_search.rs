@@ -134,7 +134,7 @@ pub fn local_candidates_in(
     rank_candidates(network, target_id, now, config, sources?.into_iter())
 }
 
-fn rank_candidates<'a>(
+pub(super) fn rank_candidates<'a>(
     network: &Network,
     target_id: NeuronId,
     now: SimTime,

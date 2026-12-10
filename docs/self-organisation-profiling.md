@@ -65,6 +65,19 @@ um ein kontrolliertes Aktivitätsmodell.
 
 ## Wiederholte Laufzeiten
 
+Für einzelne Lastfälle nimmt das Profiling-Beispiel Zellzahl, Seed und
+Topologiemodus als Argumente an. Dieser Aufruf ermöglicht die Messung der
+Speicherspitze eines einzigen instrumentierten Durchlaufs.
+
+```bash
+cargo build --locked --offline --release --features development --example self_organisation_profile
+/usr/bin/time -v target/release/examples/self_organisation_profile --case 300000 42 developing
+```
+
+Der Modus `fixed-topology` nutzt dieselben Reize und dieselbe
+Gewichtspaarregel ohne Strukturanpassung. Der Aufruf ohne Argumente führt
+die ursprüngliche Reihe mit paarweisen Replayvergleichen aus.
+
 Release-Build, Rust 1.98.1, AMD Ryzen 9 7900X unter
 WSL2/Linux 6.6.87.2, logische CPU 2. Je Fall ein Aufwärmlauf und sieben
 uninstrumentierte Messungen, danach ein instrumentierter Lauf. Die beiden

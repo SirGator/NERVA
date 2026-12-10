@@ -5,7 +5,7 @@ use std::{
     collections::BTreeSet,
     error::Error,
     fs::File,
-    io::{BufWriter, Write},
+    io::{BufWriter, Error as IoError, ErrorKind, Write},
     path::Path,
     time::{Duration, Instant},
 };
@@ -545,6 +545,10 @@ fn print_profile(case: Case, run: &Run) {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    if !args.is_empty() {
+        return single_case(&args);
+    }
     let replay_directory = std::env::var_os("NERVA_REPLAY_DIR").map(std::path::PathBuf::from);
     if let Some(directory) = &replay_directory {
         std::fs::create_dir_all(directory)?;
@@ -601,6 +605,42 @@ fn main() -> Result<(), Box<dyn Error>> {
             eprintln!("completed {neurons} neurons, seed {seed}, both modes with exact replay");
         }
     }
+    Ok(())
+}
+
+fn single_case(args: &[String]) -> Result<(), Box<dyn Error>> {
+    let invalid = || {
+        IoError::new(
+            ErrorKind::InvalidInput,
+            "usage: self_organisation_profile [--case NEURONS SEED fixed-topology|developing]",
+        )
+    };
+    let [flag, size, seed, mode] = args else {
+        return Err(invalid().into());
+    };
+    if flag != "--case" {
+        return Err(invalid().into());
+    }
+    let neurons: usize = size.parse()?;
+    let seed: u64 = seed.parse()?;
+    if neurons < 64 || neurons > (usize::MAX - 100) / (FANOUT * 7) {
+        return Err(IoError::new(ErrorKind::InvalidInput, "invalid neuron count").into());
+    }
+    let development = match mode.as_str() {
+        "developing" => true,
+        "fixed-topology" => false,
+        _ => return Err(invalid().into()),
+    };
+    let case = Case {
+        neurons,
+        seed,
+        development,
+    };
+    let input_windows = inputs(case);
+    println!("kind,neurons,seed,mode,sample,metric,value,unit");
+    let measured = run(case, &input_windows, true)?;
+    print_profile(case, &measured);
+    eprintln!("completed {neurons} neurons, seed {seed}, {mode}");
     Ok(())
 }
 

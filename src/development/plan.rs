@@ -10,18 +10,37 @@
 //! 2. All formations and prunings are applied in one atomic commit. If any
 //!    step fails, the network is unchanged.
 
-use std::{error::Error, fmt};
+use std::{collections::BTreeSet, error::Error, fmt};
 
 use crate::{
-    core::{NetworkError, NeuronId, Synapse, SynapseError, SynapseId},
+    core::{NetworkError, Neuron, NeuronId, Synapse, SynapseError, SynapseId},
     learning::PlasticityRule,
     runtime::{Simulation, SimulationError},
 };
 
 use super::{
     CandidateSearchError, FormationConfig, FormationError, StructuralDriveError,
-    formation::CreatedSynapse, local_candidates, structural_drive::IncomingGrowthDrive,
+    candidate_search::rank_candidates, formation::CreatedSynapse,
+    structural_drive::IncomingGrowthDrive,
 };
+
+fn sources_in_x_range<'a>(sorted: &'a [&Neuron], x: f32, radius: f32) -> &'a [&'a Neuron] {
+    let within = |source_x: f32| {
+        let dx = x - source_x;
+        dx.mul_add(dx, 0.0).sqrt() <= radius
+    };
+    // This one-dimensional distance is a lower bound using the same f32
+    // arithmetic as the full metric, including at a rounded radius boundary.
+    let first = sorted.partition_point(|source| {
+        let source_x = source.position().x;
+        source_x < x && !within(source_x)
+    });
+    let end = sorted[first..].partition_point(|source| {
+        let source_x = source.position().x;
+        source_x <= x || within(source_x)
+    });
+    &sorted[first..first + end]
+}
 
 /// One planned incoming synapse formation, ready for atomic commit.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -69,20 +88,25 @@ impl DevelopmentPlan {
         formation_config.validate()?;
         let now = simulation.current_time();
         let network = simulation.network();
-        let target_ids: Vec<_> = network.neuron_ids().collect();
+        let mut sources_sorted_by_x = None;
         let mut formations = Vec::new();
 
-        for target_id in target_ids {
-            let target_neuron = network
-                .neuron(target_id)
-                .expect("neuron ID came from the authoritative network");
+        for target_neuron in network.neurons() {
             if IncomingGrowthDrive::from_neuron(target_neuron)?.demand
                 <= formation_config.growth_threshold
             {
                 continue;
             }
+            let sources = sources_sorted_by_x.get_or_insert_with(|| {
+                let mut sources: Vec<_> = network.neurons().collect();
+                sources.sort_unstable_by(|a, b| a.position().x.total_cmp(&b.position().x));
+                sources
+            });
+            let target_id = target_neuron.id();
+            let config = &formation_config.candidate_search;
+            let nearby = sources_in_x_range(sources, target_neuron.position().x, config.radius);
             let Some(candidate) =
-                local_candidates(network, target_id, now, &formation_config.candidate_search)?
+                rank_candidates(network, target_id, now, config, nearby.iter().copied())?
                     .into_iter()
                     .next()
             else {
@@ -122,7 +146,7 @@ impl DevelopmentPlan {
     ) -> Result<(), DevelopmentPlanError> {
         let network = simulation.network();
 
-        let mut planned_formations: Vec<(NeuronId, NeuronId)> = Vec::new();
+        let mut planned_formations = BTreeSet::new();
         for formation in &self.formations {
             if network.neuron(formation.target).is_none() {
                 return Err(DevelopmentPlanError::UnknownTarget(formation.target));
@@ -148,24 +172,22 @@ impl DevelopmentPlan {
                 });
             }
             let key = (formation.target, formation.source);
-            if planned_formations.contains(&key) {
+            if !planned_formations.insert(key) {
                 return Err(DevelopmentPlanError::DuplicateFormation {
                     source: formation.source,
                     target: formation.target,
                 });
             }
-            planned_formations.push(key);
         }
 
-        let mut planned_prunings: Vec<SynapseId> = Vec::new();
+        let mut planned_prunings = BTreeSet::new();
         for pruning in &self.prunings {
             if network.synapse(pruning.synapse_id).is_none() {
                 return Err(DevelopmentPlanError::UnknownSynapse(pruning.synapse_id));
             }
-            if planned_prunings.contains(&pruning.synapse_id) {
+            if !planned_prunings.insert(pruning.synapse_id) {
                 return Err(DevelopmentPlanError::DuplicatePruning(pruning.synapse_id));
             }
-            planned_prunings.push(pruning.synapse_id);
         }
 
         Ok(())
@@ -439,6 +461,64 @@ mod tests {
         assert_eq!(plan.formations.len(), 1);
         assert_eq!(plan.formations[0].target, NeuronId(1));
         assert_eq!(plan.formations[0].source, NeuronId(2));
+    }
+
+    #[test]
+    fn projected_search_matches_exhaustive_plans_at_f32_boundaries() {
+        let mut network = Network::new();
+        for (index, x) in [
+            f32::MAX,
+            1.0,
+            -1.0,
+            0.0,
+            f32::MIN_POSITIVE,
+            -f32::MIN_POSITIVE,
+            1.0_f32.next_up(),
+            -f32::MAX,
+            0.0,
+            0.125,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            network.add_neuron(neuron(index as u64, x, 2.0)).unwrap();
+        }
+        let sim = Simulation::new(network, NoPlasticity, RuntimeConfig::default(), 1.0).unwrap();
+        for radius in [0.0, f32::MIN_POSITIVE, 0.125, 1.0, f32::MAX] {
+            let config = FormationConfig {
+                candidate_search: CandidateSearchConfig {
+                    radius,
+                    min_candidate_score: 0.0,
+                    distance_weight: 0.0,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            let expected: Vec<_> = sim
+                .network()
+                .neuron_ids()
+                .filter_map(|target| {
+                    crate::development::local_candidates(
+                        sim.network(),
+                        target,
+                        sim.current_time(),
+                        &config.candidate_search,
+                    )
+                    .unwrap()
+                    .into_iter()
+                    .next()
+                    .map(|candidate| PlannedFormation {
+                        target,
+                        source: candidate.source,
+                        score: candidate.score,
+                    })
+                })
+                .collect();
+            assert_eq!(
+                DevelopmentPlan::build(&sim, &config).unwrap().formations,
+                expected
+            );
+        }
     }
 
     #[test]
