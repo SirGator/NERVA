@@ -924,12 +924,7 @@ impl<R: PlasticityRule> Simulation<R> {
     /// future structural-plasticity rules cannot bypass adjacency invariants.
     pub fn add_synapse(&mut self, synapse: Synapse) -> Result<(), SimulationError> {
         self.ensure_not_poisoned()?;
-        self.transaction(|simulation| {
-            simulation
-                .network
-                .add_synapse(synapse)
-                .map_err(SimulationError::InvalidNetwork)
-        })
+        self.transaction(|simulation| simulation.add_synapse_inner(synapse))
     }
 
     /// Removes one synapse and eagerly cancels every in-flight arrival that
@@ -967,8 +962,13 @@ impl<R: PlasticityRule> Simulation<R> {
     ///
     /// Used by the development plan commit so all mutations share one outer
     /// transaction. Caller must already hold an outer transaction.
-    #[cfg(feature = "development")]
-    pub(crate) fn add_synapse_inner(&mut self, synapse: Synapse) -> Result<(), SimulationError> {
+    pub(crate) fn add_synapse_inner(
+        &mut self,
+        mut synapse: Synapse,
+    ) -> Result<(), SimulationError> {
+        if self.recruitment.tracks_support(synapse.post()) {
+            synapse.track_recruitment_support(Weight::ZERO, self.current_time());
+        }
         self.network
             .add_synapse(synapse)
             .map_err(SimulationError::InvalidNetwork)
@@ -1027,11 +1027,17 @@ impl<R: PlasticityRule> Simulation<R> {
     ) -> Result<(), SimulationError> {
         self.ensure_not_poisoned()?;
         self.transaction(|simulation| {
+            let now = simulation.current_time();
             let synapse = simulation
                 .network
                 .synapse_mut(synapse_id)
                 .ok_or(SimulationError::UnknownSynapse(synapse_id))?;
+            let previous = synapse.weight();
             operation(synapse).map_err(SimulationError::InvalidNetworkMutation)?;
+            if simulation.learning_enabled && simulation.recruitment.tracks_support(synapse.post())
+            {
+                synapse.track_recruitment_support(previous, now);
+            }
             synapse.validate().map_err(|error| {
                 SimulationError::InvalidNetwork(NetworkError::InvalidSynapse(error))
             })
@@ -1843,10 +1849,12 @@ impl<R: PlasticityRule> Simulation<R> {
                 {
                     for ((&id, &old), &new) in pool.synapses.iter().zip(before).zip(after) {
                         if old != new {
+                            let old_weight = Weight::new(old).unwrap();
+                            self.track_recruitment_support(time, id, old_weight);
                             self.event_log.push(ObservationEvent::WeightChanged {
                                 time,
                                 synapse_id: id,
-                                old_weight: Weight::new(old).unwrap(),
+                                old_weight,
                                 new_weight: Weight::new(new).unwrap(),
                             });
                         }
@@ -2410,6 +2418,7 @@ impl<R: PlasticityRule> Simulation<R> {
         new_weight: Weight,
     ) {
         if old_weight != new_weight {
+            self.track_recruitment_support(time, synapse_id, old_weight);
             if let Some(competition) = &mut self.competition {
                 competition.changed(synapse_id);
                 if self.competition_auditing {
@@ -2427,6 +2436,14 @@ impl<R: PlasticityRule> Simulation<R> {
                 old_weight,
                 new_weight,
             });
+        }
+    }
+
+    fn track_recruitment_support(&mut self, time: SimTime, id: SynapseId, previous: Weight) {
+        if let Some(synapse) = self.network.synapse_mut(id)
+            && self.recruitment.tracks_support(synapse.post())
+        {
+            synapse.track_recruitment_support(previous, time);
         }
     }
 }

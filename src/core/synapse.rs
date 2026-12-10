@@ -27,6 +27,9 @@ pub struct Synapse {
     pub(crate) post: NeuronId,
     /// Current non-negative connection magnitude.
     pub(crate) weight: Weight,
+    /// Start of the current positive support interval for an age-ranked
+    /// recruitment pool. Preformed connections can start with unknown age.
+    pub(crate) recruitment_support_since: Option<SimTime>,
     /// Signed unpublished learning mass; never used directly for propagation.
     pub(crate) learning_weight_residual: f64,
     /// Strictly positive propagation delay in microseconds.
@@ -114,6 +117,9 @@ impl fmt::Debug for Synapse {
         if self.learning_weight_residual != 0. {
             state.field("learning_weight_residual", &self.learning_weight_residual);
         }
+        if let Some(since) = self.recruitment_support_since {
+            state.field("recruitment_support_since", &since);
+        }
         state.finish()
     }
 }
@@ -136,6 +142,7 @@ impl Synapse {
             pre,
             post,
             weight,
+            recruitment_support_since: None,
             learning_weight_residual: 0.,
             delay_us,
             plastic,
@@ -171,6 +178,20 @@ impl Synapse {
     /// Current non-negative connection magnitude.
     pub const fn weight(&self) -> Weight {
         self.weight
+    }
+
+    /// Onset of the current positive weight interval when tracked by
+    /// age-ranked recruitment. A preformed connection can have no timestamp.
+    pub const fn recruitment_support_since(&self) -> Option<SimTime> {
+        self.recruitment_support_since
+    }
+
+    pub(crate) fn track_recruitment_support(&mut self, previous: Weight, time: SimTime) {
+        if self.weight == Weight::ZERO {
+            self.recruitment_support_since = None;
+        } else if previous == Weight::ZERO {
+            self.recruitment_support_since = Some(time);
+        }
     }
 
     /// Synapse-local f64 mass awaiting a representable f32 weight change.
@@ -313,6 +334,9 @@ impl Synapse {
     pub fn set_weight(&mut self, weight: Weight) -> Result<(), SynapseError> {
         validate_weight(weight)?;
         self.weight = weight;
+        if weight == Weight::ZERO {
+            self.recruitment_support_since = None;
+        }
         self.learning_weight_residual = 0.;
         Ok(())
     }
@@ -366,6 +390,9 @@ impl Synapse {
 
         let clamped = proposed.clamp_to(min_weight, max_weight);
         self.weight = clamped;
+        if clamped == Weight::ZERO {
+            self.recruitment_support_since = None;
+        }
         self.learning_weight_residual = 0.;
         Ok(clamped)
     }

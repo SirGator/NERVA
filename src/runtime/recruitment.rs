@@ -1,6 +1,9 @@
 //! Optional local coincidence and ranked lateral inhibition in a cell pool.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    cmp::Reverse,
+    collections::{BTreeMap, BTreeSet},
+};
 
 use crate::core::{EventKind, Network, NeuronId, Polarity, SimTime, Synapse, SynapseId};
 
@@ -13,6 +16,9 @@ pub enum RecruitmentMatch {
     Overlap,
     /// At least one afferent arrives and every arriving afferent has a positive weight.
     Covered,
+    /// Require covered arrivals. Prefer more distinct formed sources and then
+    /// the older positive support. Fixed priority breaks a remaining tie.
+    EstablishedCovered,
 }
 
 /// A local pool of input-driven cells. Members are ordered by increasing
@@ -83,6 +89,12 @@ impl Recruitment {
 
     pub(super) fn contains(&self, id: NeuronId) -> bool {
         self.members.contains_key(&id)
+    }
+
+    pub(super) fn tracks_support(&self, id: NeuronId) -> bool {
+        self.members.get(&id).is_some_and(|&index| {
+            self.pools[index].match_rule == RecruitmentMatch::EstablishedCovered
+        })
     }
 
     pub(super) fn uses_window(&self) -> bool {
@@ -220,7 +232,7 @@ fn winner(
             let edges = || active.iter().filter_map(|&edge| network.synapse(edge));
             let matched = match pool.match_rule {
                 RecruitmentMatch::Overlap => edges().any(formed),
-                RecruitmentMatch::Covered => {
+                RecruitmentMatch::Covered | RecruitmentMatch::EstablishedCovered => {
                     let covered = edges().all(formed);
                     if !covered && edges().any(formed) {
                         vetoes.extend(edges().filter(|edge| !formed(edge)).map(Synapse::id));
@@ -228,13 +240,36 @@ fn winner(
                     covered
                 }
             };
-            let vacant = !network
-                .incoming_synapses(id)
-                .ok()?
-                .any(|edge| excitatory_afferent(network, edge) && formed(edge));
-            let recruits = vacant
-                && edges().map(Synapse::pre).collect::<BTreeSet<_>>().len() >= pool.minimum_sources;
-            (matched || recruits).then_some(((matched, rank), (id, active)))
+            if !matched {
+                let occupied = network
+                    .incoming_synapses(id)
+                    .ok()?
+                    .any(|edge| excitatory_afferent(network, edge) && formed(edge));
+                if occupied
+                    || edges().map(Synapse::pre).collect::<BTreeSet<_>>().len()
+                        < pool.minimum_sources
+                {
+                    return None;
+                }
+            }
+            let (support, since) =
+                if matched && pool.match_rule == RecruitmentMatch::EstablishedCovered {
+                    let mut first_support = BTreeMap::new();
+                    for edge in edges() {
+                        let since = edge.recruitment_support_since().unwrap_or(SimTime::ZERO);
+                        first_support
+                            .entry(edge.pre())
+                            .and_modify(|earliest: &mut SimTime| *earliest = (*earliest).min(since))
+                            .or_insert(since);
+                    }
+                    (
+                        first_support.len(),
+                        first_support.into_values().max().unwrap_or(SimTime::ZERO),
+                    )
+                } else {
+                    (0, SimTime::ZERO)
+                };
+            Some(((matched, support, Reverse(since), rank), (id, active)))
         })
         .max_by_key(|(priority, _)| *priority)
         .map(|(_, winner)| winner)

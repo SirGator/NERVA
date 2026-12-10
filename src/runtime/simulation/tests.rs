@@ -195,6 +195,104 @@ fn recruitment_window_includes_boundary_and_limits_ltp_to_its_own_afferents() {
 }
 
 #[test]
+fn established_recruitment_preserves_a_shared_cue_and_prefers_complete_evidence() {
+    use crate::{config::LearningConfig, runtime::RecruitmentMatch};
+
+    let mut network = Network::new();
+    for id in 0..5 {
+        network
+            .add_neuron(neuron(id, Polarity::Excitatory))
+            .unwrap();
+    }
+    for (id, (source, target)) in [(0, 3), (1, 3), (2, 3), (0, 4), (2, 4)]
+        .into_iter()
+        .enumerate()
+    {
+        network
+            .add_synapse(
+                Synapse::new(
+                    SynapseId(id as u64),
+                    NeuronId(source),
+                    NeuronId(target),
+                    Weight::ZERO,
+                    10,
+                    true,
+                )
+                .unwrap(),
+            )
+            .unwrap();
+    }
+    let pool = RecruitmentPool {
+        members: vec![NeuronId(3), NeuronId(4)],
+        minimum_sources: 2,
+        match_rule: RecruitmentMatch::EstablishedCovered,
+    };
+    let mut trained = simulation(
+        network,
+        PairStdp::new(&LearningConfig {
+            a_plus: 1.0,
+            a_minus: 0.0,
+            stdp_window_us: 1000,
+            ..Default::default()
+        }),
+    )
+    .with_recruitment_window(vec![pool.clone()], 20)
+    .unwrap();
+    for (time, cue) in [(10, [0, 1]), (200, [0, 2]), (300, [0, 2])] {
+        for id in cue {
+            trained
+                .schedule_external_input(SimTime(time), NeuronId(id), 1.1)
+                .unwrap();
+        }
+    }
+    trained.run().unwrap();
+    let support_since = |id| {
+        trained
+            .network()
+            .synapse(SynapseId(id))
+            .unwrap()
+            .recruitment_support_since()
+    };
+    assert_eq!(support_since(0), Some(SimTime(40)));
+    assert_eq!(support_since(1), Some(SimTime(40)));
+    assert_eq!(support_since(2), None);
+    assert_eq!(support_since(3), Some(SimTime(230)));
+    assert_eq!(support_since(4), Some(SimTime(230)));
+
+    // Both cells recognize source 0. Remove the old cell's silent veto to
+    // also make it eligible when the full younger pair is presented.
+    let mut frozen = trained.network().clone();
+    frozen.remove_synapse(SynapseId(2)).unwrap();
+    let mut recalled = simulation(frozen, NoPlasticity)
+        .with_recruitment_window(vec![pool], 20)
+        .unwrap();
+    recalled.set_learning_enabled(false);
+    for (time, cue) in [(400, &[0][..]), (600, &[0, 2][..])] {
+        for &id in cue {
+            recalled
+                .schedule_external_input(SimTime(time), NeuronId(id), 1.1)
+                .unwrap();
+        }
+    }
+    recalled.run().unwrap();
+    let pool_spikes: Vec<_> = recalled
+        .event_log()
+        .iter()
+        .filter_map(|event| match event {
+            ObservationEvent::SpikeEmitted(spike) if spike.neuron_id.0 >= 3 => Some(*spike),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        pool_spikes,
+        [
+            Spike::new(NeuronId(3), SimTime(430)),
+            Spike::new(NeuronId(4), SimTime(630))
+        ]
+    );
+}
+
+#[test]
 fn recruitment_veto_credits_only_the_arriving_silent_afferent() {
     use crate::{
         learning::{ExcitatoryCausalUtility, ExcitatoryRecruitmentUtility},
