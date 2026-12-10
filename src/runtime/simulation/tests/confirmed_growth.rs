@@ -90,6 +90,84 @@ fn confirmed_growth_uses_strict_local_timing_and_learns_after_formation() {
 }
 
 #[test]
+fn subthreshold_observation_learns_a_route_that_fires_before_the_payload() {
+    let mut network = Network::new();
+    for id in 0..5 {
+        network
+            .add_neuron(neuron(id, Polarity::Excitatory))
+            .unwrap();
+    }
+    for (id, source, target) in [(0, 1, 3), (1, 2, 4)] {
+        network
+            .add_synapse(
+                Synapse::new(
+                    SynapseId(id),
+                    NeuronId(source),
+                    NeuronId(target),
+                    Weight::new(0.1).unwrap(),
+                    5,
+                    false,
+                )
+                .unwrap(),
+            )
+            .unwrap();
+    }
+    let rule = PairStdp::new(&LearningConfig {
+        min_weight: 0.0,
+        max_weight: 2.0,
+        ..Default::default()
+    });
+    let mut sim = simulation(network, rule)
+        .with_confirmed_growth(ConfirmedGrowthConfig {
+            delays_us: vec![50, 150],
+            window_us: 40,
+            candidates_per_delay: 1,
+            potentiation: 0.6,
+            depression: 0.1,
+            domains: vec![ConfirmedGrowthDomain {
+                sources: (0..3).map(NeuronId).collect(),
+                observations: vec![SynapseId(0), SynapseId(1)],
+            }],
+        })
+        .unwrap();
+    for frame in [0, 1_000, 2_000, 3_000] {
+        for (offset, source) in [(20, 0), (60, 2), (85, 1)] {
+            sim.schedule_external_input(SimTime(frame + offset), NeuronId(source), 1.1)
+                .unwrap();
+        }
+    }
+    sim.run().unwrap();
+    let contacts = sim
+        .network()
+        .synapses()
+        .filter(|edge| edge.is_plastic())
+        .collect::<Vec<_>>();
+    let [learned] = contacts.as_slice() else {
+        panic!("expected exactly one learned route")
+    };
+    assert_eq!(
+        (learned.pre(), learned.post(), learned.delay_us()),
+        (NeuronId(0), NeuronId(3), 50)
+    );
+    assert!(learned.weight().get() >= 1.0);
+    assert_eq!(sim.network().neuron(NeuronId(3)).unwrap().spike_count(), 0);
+    sim.freeze_learning();
+    sim.drain_event_log();
+    sim.schedule_external_input(SimTime(4_000), NeuronId(0), 1.1)
+        .unwrap();
+    sim.run().unwrap();
+    let outputs = sim
+        .event_log()
+        .iter()
+        .filter_map(|event| match event {
+            ObservationEvent::SpikeEmitted(spike) if spike.neuron_id.0 >= 3 => Some(*spike),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(outputs, [Spike::new(NeuronId(3), SimTime(4_050))]);
+}
+
+#[test]
 fn full_slot_replaces_only_after_repeated_local_evidence_and_cancels_stale_arrivals() {
     let mut network = Network::new();
     for id in 0..5 {
