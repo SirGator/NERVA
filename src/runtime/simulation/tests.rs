@@ -254,6 +254,69 @@ fn unique_cover_shares_sources_and_rejects_ambiguous_or_incomplete_volleys() {
 }
 
 #[test]
+fn complete_cover_does_not_read_an_incomplete_support_in_a_frozen_probe() {
+    let mut network = Network::new();
+    for cell in 0..3 {
+        network
+            .add_neuron(neuron(cell, Polarity::Excitatory))
+            .unwrap();
+    }
+    for id in 0..2 {
+        network
+            .add_synapse(
+                Synapse::new(
+                    SynapseId(id),
+                    NeuronId(id),
+                    NeuronId(2),
+                    Weight::new(1.0).unwrap(),
+                    10,
+                    true,
+                )
+                .unwrap(),
+            )
+            .unwrap();
+    }
+    for (match_rule, expected) in [
+        (
+            crate::runtime::RecruitmentMatch::UniquePoolCover,
+            vec![130, 230],
+        ),
+        (
+            crate::runtime::RecruitmentMatch::CompletePoolCover,
+            vec![230],
+        ),
+    ] {
+        let mut sim = simulation(network.clone(), NoPlasticity)
+            .with_recruitment_window(
+                vec![RecruitmentPool {
+                    members: vec![NeuronId(2)],
+                    minimum_sources: 2,
+                    match_rule,
+                }],
+                20,
+            )
+            .unwrap();
+        sim.freeze_learning();
+        for (at, source) in [(100, 0), (200, 0), (201, 1)] {
+            sim.schedule_external_input(SimTime(at), NeuronId(source), 1.1)
+                .unwrap();
+        }
+        sim.run().unwrap();
+        let spikes = sim
+            .event_log()
+            .iter()
+            .filter_map(|event| match event {
+                ObservationEvent::SpikeEmitted(spike) if spike.neuron_id == NeuronId(2) => {
+                    Some(spike.time.0)
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(spikes, expected);
+    }
+}
+
+#[test]
 fn recruitment_counts_silent_distinct_sources_and_uses_local_priority() {
     use crate::runtime::RecruitmentMatch;
 

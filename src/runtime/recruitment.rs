@@ -29,6 +29,9 @@ pub enum RecruitmentMatch {
     /// For larger volleys, select the unique irredundant cover by complete
     /// learned supports. Distinct selected cells may share observed sources.
     UniquePoolCover,
+    /// Like `UniquePoolCover`, with complete supports required in frozen
+    /// recall even for volleys at or below the recruitment minimum.
+    CompletePoolCover,
 }
 
 impl RecruitmentMatch {
@@ -39,13 +42,17 @@ impl RecruitmentMatch {
                 | Self::EstablishedPoolCovered
                 | Self::RecombinedPoolCovered
                 | Self::UniquePoolCover
+                | Self::CompletePoolCover
         )
     }
 
     fn covers_pool(self) -> bool {
         matches!(
             self,
-            Self::EstablishedPoolCovered | Self::RecombinedPoolCovered | Self::UniquePoolCover
+            Self::EstablishedPoolCovered
+                | Self::RecombinedPoolCovered
+                | Self::UniquePoolCover
+                | Self::CompletePoolCover
         )
     }
 }
@@ -98,15 +105,18 @@ impl Decisions {
         });
         if matches!(
             pool.match_rule,
-            RecruitmentMatch::RecombinedPoolCovered | RecruitmentMatch::UniquePoolCover
+            RecruitmentMatch::RecombinedPoolCovered
+                | RecruitmentMatch::UniquePoolCover
+                | RecruitmentMatch::CompletePoolCover
         ) && let Some(sources) = &pool_sources
-            && sources.len() > pool.minimum_sources
+            && (sources.len() > pool.minimum_sources
+                || (pool.match_rule == RecruitmentMatch::CompletePoolCover && !learning_enabled))
         {
             let candidates = complete_supports(pool, network, time, arrivals);
-            let selected = if pool.match_rule == RecruitmentMatch::UniquePoolCover {
-                unique_cover(candidates, sources)
-            } else {
+            let selected = if pool.match_rule == RecruitmentMatch::RecombinedPoolCovered {
                 disjoint_cover(candidates, sources)
+            } else {
+                unique_cover(candidates, sources)
             };
             self.winners.extend(selected);
             return;
@@ -317,7 +327,8 @@ fn winner(
                 | RecruitmentMatch::EstablishedCovered
                 | RecruitmentMatch::EstablishedPoolCovered
                 | RecruitmentMatch::RecombinedPoolCovered
-                | RecruitmentMatch::UniquePoolCover => {
+                | RecruitmentMatch::UniquePoolCover
+                | RecruitmentMatch::CompletePoolCover => {
                     let covered = edges().all(formed);
                     if !covered && edges().any(formed) {
                         vetoes.extend(edges().filter(|edge| !formed(edge)).map(Synapse::id));
