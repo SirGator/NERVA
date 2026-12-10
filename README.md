@@ -40,11 +40,21 @@ Optional Cargo features expose additional library modules:
 
 - `diagnostics`: read-only event inspection, snapshots, and metrics
 - `visualization`: CSV and JSON exports
-- `development`: local structural-drive, candidate search, and M1.3 synapse formation
+- `development`: local growth, candidate search, coincident formation, and utility pruning
 - `cuda`: experimental CUDA neuron backend using the optional `cudarc` dependency
 
 The default build uses no external crate dependencies. The public API is in
 early development and may change between releases.
+
+With the `development` feature, install recruitment pools with
+`Simulation::with_recruitment_window`, then attach a
+`CoincidentDevelopmentConfig` with `Simulation::with_coincident_development`.
+The runtime forms silent afferents after completed spike batches, using local
+source spikes, candidate geometry, incoming drive, and each target's degree
+limit. Optional pruning checks utility on completed batches at or beyond its
+deadlines. Active homeostasis supplies maintenance batches during silence.
+Use `set_development_auditing` and `drain_development_changes` to observe
+committed topology changes for an experiment.
 
 ## Local chemistry and heterogeneous tissue
 

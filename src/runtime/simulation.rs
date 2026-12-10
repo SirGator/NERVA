@@ -24,6 +24,12 @@ use crate::{
     primitives::Weight,
 };
 
+#[cfg(feature = "development")]
+use crate::development::{
+    CoincidentDevelopmentConfig, CoincidentDevelopmentError, DevelopmentChange,
+    coincident::CoincidentDevelopment,
+};
+
 use super::{
     event_batch::{EventBatch, ScheduledEvent},
     homeostasis_booking::{HomeostasisBooking, HomeostasisBookings},
@@ -211,6 +217,9 @@ pub enum SimulationError {
     Competition(CompetitionError),
     /// An operation is incompatible with the local recruitment pools.
     Recruitment(&'static str),
+    /// Spike-driven local development failed.
+    #[cfg(feature = "development")]
+    Development(Box<CoincidentDevelopmentError>),
     /// A local maintenance deadline could not be represented in simulation time.
     HomeostasisTimeOverflow {
         /// Last successfully processed maintenance timestamp.
@@ -293,6 +302,8 @@ impl fmt::Display for SimulationError {
             Self::Homeostasis(error) => write!(formatter, "homeostasis error: {error:?}"),
             Self::Competition(error) => write!(formatter, "competition error: {error}"),
             Self::Recruitment(reason) => write!(formatter, "recruitment error: {reason}"),
+            #[cfg(feature = "development")]
+            Self::Development(error) => write!(formatter, "local development error: {error}"),
             Self::RunRequiresDeadline => formatter.write_str(
                 "local clocks or autonomous firing are active; use run_until with an explicit horizon",
             ),
@@ -442,6 +453,10 @@ pub struct Simulation<R: PlasticityRule> {
     competition_events: Vec<CompetitionEvent>,
     competition_auditing: bool,
     recruitment: Recruitment,
+    #[cfg(feature = "development")]
+    development: Option<CoincidentDevelopment>,
+    #[cfg(feature = "development")]
+    development_changes: Option<Vec<DevelopmentChange>>,
     utility_rule: Box<dyn UtilityRule>,
     homeostasis: LocalHomeostasis,
     /// None preserves the default: every neuron receives local maintenance.
@@ -505,6 +520,10 @@ impl<R: PlasticityRule> Simulation<R> {
             competition_events: self.competition_events.clone(),
             competition_auditing: self.competition_auditing,
             recruitment: self.recruitment.clone(),
+            #[cfg(feature = "development")]
+            development: self.development.clone(),
+            #[cfg(feature = "development")]
+            development_changes: self.development_changes.clone(),
             utility_rule,
             homeostasis: self.homeostasis.clone(),
             homeostasis_population: self.homeostasis_population.clone(),
@@ -571,6 +590,10 @@ impl<R: PlasticityRule> Simulation<R> {
             competition_events: Vec::new(),
             competition_auditing: true,
             recruitment: Recruitment::default(),
+            #[cfg(feature = "development")]
+            development: None,
+            #[cfg(feature = "development")]
+            development_changes: None,
             utility_rule,
             homeostasis: LocalHomeostasis::new(&HomeostasisConfig::default()),
             homeostasis_population: None,
@@ -620,6 +643,49 @@ impl<R: PlasticityRule> Simulation<R> {
             .map_err(SimulationError::Recruitment)?;
         self.refresh_all_intrinsic_spikes()?;
         Ok(self)
+    }
+
+    /// Enable local coincident formation and optional utility pruning after
+    /// completed event batches. Install recruitment pools before calling this.
+    /// Structural and weight plasticity are configured independently.
+    #[cfg(feature = "development")]
+    pub fn with_coincident_development(
+        mut self,
+        config: CoincidentDevelopmentConfig,
+    ) -> Result<Self, SimulationError> {
+        self.ensure_not_poisoned()?;
+        if self.scheduler.has_processed_batch() || self.development.is_some() {
+            return Err(SimulationError::Development(Box::new(
+                CoincidentDevelopmentError::InvalidConfig(
+                    "coincident development must be installed once before execution",
+                ),
+            )));
+        }
+        self.development = Some(
+            CoincidentDevelopment::new(config, &self.network, self.recruitment.pools())
+                .map_err(|error| SimulationError::Development(Box::new(error)))?,
+        );
+        Ok(self)
+    }
+
+    /// Enable or disable collection of committed structural changes. Set
+    /// once before running and drain periodically to bound diagnostic memory.
+    #[cfg(feature = "development")]
+    pub fn set_development_auditing(&mut self, enabled: bool) {
+        if enabled {
+            self.development_changes.get_or_insert_with(Vec::new);
+        } else {
+            self.development_changes = None;
+        }
+    }
+
+    /// Drain committed structural change observations without mutating the network.
+    #[cfg(feature = "development")]
+    pub fn drain_development_changes(&mut self) -> Vec<DevelopmentChange> {
+        self.development_changes
+            .as_mut()
+            .map(std::mem::take)
+            .unwrap_or_default()
     }
 
     /// Installs fixed-budget competition before execution, without changing weights.
@@ -994,6 +1060,10 @@ impl<R: PlasticityRule> Simulation<R> {
     /// Notifies the rule after a synapse removal transaction commits.
     pub(crate) fn notify_synapse_removed(&mut self, synapse_id: SynapseId) {
         self.plasticity_rule.on_synapse_removed(synapse_id);
+        #[cfg(feature = "development")]
+        if let Some(development) = &mut self.development {
+            development.forget_synapse(synapse_id);
+        }
     }
 
     /// Crate-internal neuron mutation without its own transaction.
@@ -1228,6 +1298,10 @@ impl<R: PlasticityRule> Simulation<R> {
     where
         R: PartialEq,
     {
+        #[cfg(feature = "development")]
+        if self.development != other.development {
+            return false;
+        }
         self.poisoned.is_none()
             && other.poisoned.is_none()
             && self.network == other.network
@@ -1516,7 +1590,10 @@ impl<R: PlasticityRule> Simulation<R> {
             );
         }
         let result = self.measure(ProfilePhase::Batch, |simulation| {
-            simulation.process_batch(batch)
+            let report = simulation.process_batch(batch)?;
+            #[cfg(feature = "development")]
+            simulation.develop_after_batch(report)?;
+            Ok(report)
         });
         if let Some(profile) = &mut self.profile {
             if let Ok(report) = &result {
@@ -1530,6 +1607,22 @@ impl<R: PlasticityRule> Simulation<R> {
             Ok(report) => Ok(Some(report)),
             Err(error) => Err(self.poison(error)),
         }
+    }
+
+    #[cfg(feature = "development")]
+    fn develop_after_batch(&mut self, report: BatchReport) -> Result<(), SimulationError> {
+        let Some(mut development) = self.development.take() else {
+            return Ok(());
+        };
+        let change = development.after_batch(self, report, self.development_changes.is_some());
+        self.development = Some(development);
+        if let Some(change) =
+            change.map_err(|error| SimulationError::Development(Box::new(error)))?
+            && let Some(changes) = &mut self.development_changes
+        {
+            changes.push(change);
+        }
+        Ok(())
     }
 
     /// Runs a finite event stream until no event remains.

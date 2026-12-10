@@ -33,6 +33,8 @@
 
 /// Finds and scores nearby, not-yet-connected local formation candidates.
 pub mod candidate_search;
+/// Formation of locally coincident afferents after native spike batches.
+pub mod coincident;
 /// Forms one selected local connection through the live runtime boundary.
 pub mod formation;
 /// Atomic plan-then-commit topology changes for development steps.
@@ -44,6 +46,10 @@ pub mod structural_drive;
 
 pub use candidate_search::{
     Candidate, CandidateSearchConfig, CandidateSearchError, local_candidates, local_candidates_in,
+};
+pub use coincident::{
+    CoincidentDevelopmentConfig, CoincidentDevelopmentError, CoincidentGrowthPool,
+    DevelopmentChange, DevelopmentEdge, DevelopmentPruning,
 };
 pub use formation::{CreatedSynapse, FormationConfig, FormationError};
 pub use plan::{DevelopmentPlan, DevelopmentPlanError, PlannedFormation, PlannedPruning};

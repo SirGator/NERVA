@@ -7,6 +7,9 @@ use crate::{
 
 use super::*;
 
+#[cfg(feature = "development")]
+mod coincident_development;
+
 fn neuron_params() -> NeuronConfig {
     NeuronConfig {
         resting_potential: 0.0,

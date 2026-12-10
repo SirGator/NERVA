@@ -87,6 +87,11 @@ impl Recruitment {
         self.pools.is_empty()
     }
 
+    #[cfg(feature = "development")]
+    pub(super) fn pools(&self) -> &[RecruitmentPool] {
+        &self.pools
+    }
+
     pub(super) fn contains(&self, id: NeuronId) -> bool {
         self.members.contains_key(&id)
     }

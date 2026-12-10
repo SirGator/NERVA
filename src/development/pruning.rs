@@ -50,7 +50,11 @@
 //! judged by its current decayed value, not the stale stored one. This keeps
 //! pruning consistent with NERVA's no-global-tick, event-driven design.
 
-use std::{collections::BTreeMap, error::Error, fmt};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    error::Error,
+    fmt,
+};
 
 use crate::{
     core::{NeuronId, SynapseError, SynapseId},
@@ -117,7 +121,7 @@ struct PruningState {
 /// out of the synapse data model and avoids re-deriving "below since" from
 /// `utility_updated_at`, which would reset on every update even when utility
 /// stays low.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct PruningController {
     config: PruningConfig,
     states: BTreeMap<SynapseId, PruningState>,
@@ -169,6 +173,22 @@ impl PruningController {
         &mut self,
         simulation: &Simulation<R>,
     ) -> Result<(), PruningError> {
+        self.observe_where(simulation, |_| true)
+    }
+
+    pub(crate) fn observe_targets<R: PlasticityRule>(
+        &mut self,
+        simulation: &Simulation<R>,
+        targets: &BTreeSet<NeuronId>,
+    ) -> Result<(), PruningError> {
+        self.observe_where(simulation, |id| targets.contains(&id))
+    }
+
+    fn observe_where<R: PlasticityRule>(
+        &mut self,
+        simulation: &Simulation<R>,
+        in_scope: impl Fn(NeuronId) -> bool,
+    ) -> Result<(), PruningError> {
         self.config.validate()?;
         let now = simulation.current_time();
         let network = simulation.network();
@@ -178,9 +198,13 @@ impl PruningController {
 
         // Use the authoritative index instead of rebuilding and scanning an
         // ID vector for every tracked timer.
-        self.states.retain(|id, _| network.synapse(*id).is_some());
+        self.states.retain(|id, _| {
+            network
+                .synapse(*id)
+                .is_some_and(|edge| in_scope(edge.post()))
+        });
 
-        for synapse in network.synapses() {
+        for synapse in network.synapses().filter(|edge| in_scope(edge.post())) {
             if !self.config.prune_non_plastic && !synapse.is_plastic() {
                 self.states.remove(&synapse.id());
                 continue;
