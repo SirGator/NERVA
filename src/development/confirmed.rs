@@ -232,13 +232,14 @@ impl ConfirmedGrowth {
     pub(crate) fn enable_exclusive_routes(
         &mut self,
         observations: NonZeroUsize,
+        exchanges: bool,
     ) -> Result<(), SimulationError> {
         if self.replacement.is_some() || self.exclusive.is_some() {
             return Err(SimulationError::ConfirmedGrowth(
                 "exclusive source routes must be configured once without target-slot replacement",
             ));
         }
-        self.exclusive = Some(ExclusiveRoutes::new(observations));
+        self.exclusive = Some(ExclusiveRoutes::new(observations, exchanges));
         Ok(())
     }
 
@@ -276,11 +277,14 @@ impl ConfirmedGrowth {
     }
 
     pub(crate) fn forget_synapse(&mut self, id: SynapseId) {
-        self.sites_by_observation.remove(&id);
+        let was_observation = self.sites_by_observation.remove(&id).is_some();
         if let Some(replacement) = &mut self.replacement {
             replacement.managed.remove(&id);
         }
         if let Some(exclusive) = &mut self.exclusive {
+            if was_observation {
+                exclusive.forget_observation(id);
+            }
             exclusive.forget_synapse(id);
         }
     }
@@ -359,6 +363,7 @@ impl ConfirmedGrowth {
                 &self.sites_by_observation,
                 network,
                 self.limit,
+                self.window,
                 &mut next_id,
                 &mut changes,
             )?;

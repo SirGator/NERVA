@@ -562,8 +562,28 @@ impl Simulation<PairStdp> {
     /// alternative and omit the incumbent. Install confirmed growth first.
     #[cfg(feature = "development")]
     pub fn with_exclusive_confirmed_routes(
+        self,
+        observations: std::num::NonZeroUsize,
+    ) -> Result<Self, SimulationError> {
+        self.configure_exclusive_confirmed_routes(observations, false)
+    }
+
+    /// Keep confirmed moves waiting for a full destination until all moves
+    /// fit together in one batch. A new observation can revoke a waiting move.
+    /// Like exclusive confirmed routes, each source and delay has one owner.
+    #[cfg(feature = "development")]
+    pub fn with_confirmed_route_exchanges(
+        self,
+        observations: std::num::NonZeroUsize,
+    ) -> Result<Self, SimulationError> {
+        self.configure_exclusive_confirmed_routes(observations, true)
+    }
+
+    #[cfg(feature = "development")]
+    fn configure_exclusive_confirmed_routes(
         mut self,
         observations: std::num::NonZeroUsize,
+        exchanges: bool,
     ) -> Result<Self, SimulationError> {
         self.ensure_not_poisoned()?;
         if self.scheduler.has_processed_batch() {
@@ -577,7 +597,7 @@ impl Simulation<PairStdp> {
             .ok_or(SimulationError::ConfirmedGrowth(
                 "install confirmed growth before enabling exclusive routes",
             ))?;
-        growth.enable_exclusive_routes(observations)?;
+        growth.enable_exclusive_routes(observations, exchanges)?;
         Ok(self)
     }
 }
