@@ -614,6 +614,13 @@ impl PlasticityRule for PairStdp {
         }
     }
 
+    #[cfg(feature = "development")]
+    fn on_confirmed_afferent_ambiguity(&mut self, synapse_id: SynapseId, arrival: SimTime) {
+        if let Some(state) = &mut self.arrival_confirmation {
+            state.mark_ambiguous(synapse_id, arrival);
+        }
+    }
+
     fn on_neuron_removed(&mut self, neuron_id: NeuronId) {
         if let Some(state) = &mut self.arrival_confirmation {
             state.remove_neuron(neuron_id);

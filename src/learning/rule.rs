@@ -88,6 +88,10 @@ pub trait PlasticityRule {
     #[cfg(feature = "development")]
     fn on_confirmed_afferent_formed(&mut self, _synapse: &Synapse) {}
 
+    /// Marks a pending arrival whose alternative targets disagree at window close.
+    #[cfg(feature = "development")]
+    fn on_confirmed_afferent_ambiguity(&mut self, _synapse_id: SynapseId, _arrival: SimTime) {}
+
     /// Drops local state after the runtime commits removal of an isolated neuron.
     fn on_neuron_removed(&mut self, _neuron_id: NeuronId) {}
 }

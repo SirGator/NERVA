@@ -462,6 +462,107 @@ fn raw_prefix_trace_gates_feedback_but_late_marker_cannot_confirm_growth() {
 }
 
 #[test]
+fn ambiguous_windows_hold_only_the_matched_weight_step_and_reset_the_challenge() {
+    let mut network = Network::new();
+    for cell in 0..7 {
+        network
+            .add_neuron(neuron(cell, Polarity::Excitatory))
+            .unwrap();
+    }
+    for (id, sensor, relay) in [(0, 1, 4), (1, 2, 5), (2, 3, 6)] {
+        network
+            .add_synapse(
+                Synapse::new(
+                    SynapseId(id),
+                    NeuronId(sensor),
+                    NeuronId(relay),
+                    Weight::new(0.1).unwrap(),
+                    5,
+                    false,
+                )
+                .unwrap(),
+            )
+            .unwrap();
+    }
+    let rule = PairStdp::new(&LearningConfig {
+        min_weight: 0.0,
+        max_weight: 2.0,
+        ..Default::default()
+    });
+    let mut runtime = simulation(network, rule)
+        .with_confirmed_growth(ConfirmedGrowthConfig {
+            delays_us: vec![50],
+            window_us: 40,
+            candidates_per_delay: 1,
+            potentiation: 0.7,
+            depression: 0.15,
+            domains: vec![ConfirmedGrowthDomain {
+                sources: (0..4).map(NeuronId).collect(),
+                observations: (0..3).map(SynapseId).collect(),
+            }],
+        })
+        .unwrap()
+        .with_confirmed_route_exchanges(std::num::NonZeroUsize::new(3).unwrap())
+        .unwrap()
+        .with_ambiguous_route_weight_hold()
+        .unwrap();
+    let schedule = |sim: &mut Simulation<PairStdp>, frame: u64, sensors: &[u64]| {
+        sim.schedule_external_input(SimTime(frame + 20), NeuronId(0), 1.1)
+            .unwrap();
+        for (index, &sensor) in sensors.iter().enumerate() {
+            sim.schedule_external_input(
+                SimTime(frame + 80 + 10 * index as u64),
+                NeuronId(sensor),
+                1.1,
+            )
+            .unwrap();
+        }
+    };
+    for frame in 0..6 {
+        schedule(&mut runtime, 1_000 * frame, &[1]);
+    }
+    for frame in 6..8 {
+        schedule(&mut runtime, 1_000 * frame, &[2]);
+    }
+    runtime.run_until(SimTime(8_000)).unwrap();
+    let owner = runtime
+        .network()
+        .outgoing_synapses(NeuronId(0))
+        .unwrap()
+        .next()
+        .unwrap()
+        .id();
+    let mut silent = runtime.diagnostic_fork().unwrap();
+    for frame in 8..20 {
+        let sensors = if frame % 2 == 0 { [2, 3] } else { [3, 2] };
+        schedule(&mut runtime, frame * 1_000, &sensors);
+        schedule(&mut silent, frame * 1_000, &[]);
+    }
+    runtime.run_until(SimTime(8_109)).unwrap();
+    let held = runtime.network().synapse(owner).unwrap().weight();
+    runtime.run().unwrap();
+    silent.run().unwrap();
+    assert_eq!(runtime.network().synapse(owner).unwrap().weight(), held);
+    assert!(held.get() > 1.0);
+    assert!(silent.network().synapse(owner).unwrap().weight().get() < 1.0);
+    for frame in 20..23 {
+        schedule(&mut runtime, frame * 1_000, &[2]);
+    }
+    runtime.run_until(SimTime(22_108)).unwrap();
+    assert!(runtime.network().synapse(owner).is_some());
+    runtime.run().unwrap();
+    assert!(runtime.network().synapse(owner).is_none());
+    let new_owner = runtime
+        .network()
+        .outgoing_synapses(NeuronId(0))
+        .unwrap()
+        .next()
+        .unwrap();
+    assert_eq!(new_owner.post(), NeuronId(5));
+    assert_eq!(new_owner.weight(), Weight::ZERO);
+}
+
+#[test]
 fn confirmed_routes_exchange_full_slots_only_after_both_moves_are_eligible() {
     let mut network = Network::new();
     for cell in 0..6 {

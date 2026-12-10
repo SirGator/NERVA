@@ -38,6 +38,7 @@ struct Owner {
 pub(super) struct ExclusiveRoutes {
     threshold: NonZeroUsize,
     exchanges: bool,
+    hold_ambiguous_weights: bool,
     waiting: BTreeMap<SimTime, BTreeMap<usize, LocalObservations>>,
     ready: BTreeMap<usize, BTreeMap<RouteKey, SynapseId>>,
     owners: BTreeMap<RouteKey, Owner>,
@@ -49,11 +50,16 @@ impl ExclusiveRoutes {
         Self {
             threshold,
             exchanges,
+            hold_ambiguous_weights: false,
             waiting: BTreeMap::new(),
             ready: BTreeMap::new(),
             owners: BTreeMap::new(),
             keys_by_synapse: BTreeMap::new(),
         }
+    }
+
+    pub(super) fn hold_ambiguous_weights(&mut self) {
+        self.hold_ambiguous_weights = true;
     }
 
     pub(super) fn clear_evidence(&mut self) {
@@ -186,6 +192,15 @@ impl ExclusiveRoutes {
                     .collect::<BTreeMap<_, _>>();
                 if targets.is_empty() {
                     continue;
+                }
+                if self.hold_ambiguous_weights
+                    && targets.len() > 1
+                    && let Some(owner) = self.owners.get(&key)
+                    && !targets.contains_key(&owner.target)
+                {
+                    // This window was created from arrival plus window minus one.
+                    let arrival = SimTime(time.0 - (window - 1));
+                    changes.ambiguous_arrivals.push((owner.synapse, arrival));
                 }
                 let destination = self.destination(key, &targets);
                 if self.exchanges && self.owners.contains_key(&key) {

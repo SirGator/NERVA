@@ -115,6 +115,7 @@ impl Replacement {
 pub(crate) struct ConfirmedChanges {
     pub(crate) additions: Vec<Synapse>,
     pub(crate) removals: Vec<SynapseId>,
+    pub(crate) ambiguous_arrivals: Vec<(SynapseId, SimTime)>,
     pub(crate) boundaries: Vec<SimTime>,
 }
 
@@ -240,6 +241,16 @@ impl ConfirmedGrowth {
             ));
         }
         self.exclusive = Some(ExclusiveRoutes::new(observations, exchanges));
+        Ok(())
+    }
+
+    pub(crate) fn hold_ambiguous_weights(&mut self) -> Result<(), SimulationError> {
+        self.exclusive
+            .as_mut()
+            .ok_or(SimulationError::ConfirmedGrowth(
+                "install exclusive routes before protecting ambiguous arrivals",
+            ))?
+            .hold_ambiguous_weights();
         Ok(())
     }
 

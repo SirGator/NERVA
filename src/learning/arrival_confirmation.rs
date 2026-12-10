@@ -29,10 +29,18 @@ pub struct ArrivalConfirmationConfig {
     pub sites: Vec<ArrivalConfirmationSite>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Evidence {
+    Unconfirmed,
+    Confirmed,
+    #[cfg(feature = "development")]
+    Ambiguous,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct PendingArrival {
     at: SimTime,
-    confirmed: bool,
+    evidence: Evidence,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -136,7 +144,7 @@ impl ArrivalConfirmation {
                     .duration_since(pending.at)
                     .is_some_and(|age| age > 0 && age < self.window_us)
                 {
-                    pending.confirmed = true;
+                    pending.evidence = Evidence::Confirmed;
                 }
             }
             return ArrivalUpdate::Recorded;
@@ -155,18 +163,31 @@ impl ArrivalConfirmation {
             edge,
             PendingArrival {
                 at: time,
-                confirmed: false,
+                evidence: Evidence::Unconfirmed,
             },
         );
         match previous {
             Some(pending) if time.duration_since(pending.at).unwrap_or(0) >= self.window_us => {
-                ArrivalUpdate::WeightDelta(if pending.confirmed {
-                    self.potentiation
-                } else {
-                    -self.depression
-                })
+                match pending.evidence {
+                    Evidence::Confirmed => ArrivalUpdate::WeightDelta(self.potentiation),
+                    Evidence::Unconfirmed => ArrivalUpdate::WeightDelta(-self.depression),
+                    #[cfg(feature = "development")]
+                    Evidence::Ambiguous => ArrivalUpdate::Recorded,
+                }
             }
             _ => ArrivalUpdate::Recorded,
+        }
+    }
+
+    #[cfg(feature = "development")]
+    pub(super) fn mark_ambiguous(&mut self, edge: SynapseId, arrival: SimTime) {
+        if let Some(target) = self.targets_by_afferent.get(&edge)
+            && let Some(site) = self.sites.get_mut(target)
+            && let Some(pending) = site.pending.get_mut(&edge)
+            && pending.at == arrival
+            && pending.evidence == Evidence::Unconfirmed
+        {
+            pending.evidence = Evidence::Ambiguous;
         }
     }
 

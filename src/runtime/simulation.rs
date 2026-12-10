@@ -579,6 +579,27 @@ impl Simulation<PairStdp> {
         self.configure_exclusive_confirmed_routes(observations, true)
     }
 
+    /// Suppress depression of an exclusive route when two or more other
+    /// destinations are observed in its completed window. A direct confirmation
+    /// still potentiates the route, and a silent window can still depress it.
+    /// Install exclusive routes or route exchanges before enabling protection.
+    #[cfg(feature = "development")]
+    pub fn with_ambiguous_route_weight_hold(mut self) -> Result<Self, SimulationError> {
+        self.ensure_not_poisoned()?;
+        if self.scheduler.has_processed_batch() {
+            return Err(SimulationError::ConfirmedGrowth(
+                "ambiguous route protection must be configured before execution",
+            ));
+        }
+        self.confirmed_growth
+            .as_mut()
+            .ok_or(SimulationError::ConfirmedGrowth(
+                "install confirmed growth before protecting ambiguous arrivals",
+            ))?
+            .hold_ambiguous_weights()?;
+        Ok(self)
+    }
+
     #[cfg(feature = "development")]
     fn configure_exclusive_confirmed_routes(
         mut self,
@@ -2249,6 +2270,10 @@ impl<R: PlasticityRule> Simulation<R> {
         for boundary in changes.boundaries {
             self.scheduler
                 .schedule(boundary, EventKind::ConfirmationWindowClose)?;
+        }
+        for (edge, arrival) in changes.ambiguous_arrivals {
+            self.plasticity_rule
+                .on_confirmed_afferent_ambiguity(edge, arrival);
         }
         if changes.additions.is_empty() {
             return Ok(());
