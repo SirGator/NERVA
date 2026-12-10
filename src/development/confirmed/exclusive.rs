@@ -310,6 +310,8 @@ fn newer_window_end(
     (closes > time).then_some(closes)
 }
 
+// Reject all arrivals at an overbooked slot and revoke their tentative releases.
+// A shared release may support either cycle on its own without supporting their union.
 fn discard_overbooked(
     proposals: &mut BTreeMap<Slot, Requests>,
     network: &Network,
