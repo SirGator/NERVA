@@ -168,6 +168,109 @@ fn subthreshold_observation_learns_a_route_that_fires_before_the_payload() {
 }
 
 #[test]
+fn exclusive_route_waits_for_the_last_observation_and_rebinds_after_three_windows() {
+    let mut network = Network::new();
+    for cell in 0..5 {
+        network
+            .add_neuron(neuron(cell, Polarity::Excitatory))
+            .unwrap();
+    }
+    for (id, input, target) in [(0, 1, 3), (1, 2, 4)] {
+        network
+            .add_synapse(
+                Synapse::new(
+                    SynapseId(id),
+                    NeuronId(input),
+                    NeuronId(target),
+                    Weight::new(0.1).unwrap(),
+                    5,
+                    false,
+                )
+                .unwrap(),
+            )
+            .unwrap();
+    }
+    let rule = PairStdp::new(&LearningConfig {
+        min_weight: 0.0,
+        max_weight: 2.0,
+        ..Default::default()
+    });
+    let mut runtime = simulation(network, rule)
+        .with_confirmed_growth(ConfirmedGrowthConfig {
+            delays_us: vec![50],
+            window_us: 40,
+            candidates_per_delay: 1,
+            potentiation: 0.7,
+            depression: 0.15,
+            domains: vec![ConfirmedGrowthDomain {
+                sources: (0..3).map(NeuronId).collect(),
+                observations: vec![SynapseId(0), SynapseId(1)],
+            }],
+        })
+        .unwrap()
+        .with_exclusive_confirmed_routes(std::num::NonZeroUsize::new(3).unwrap())
+        .unwrap();
+    runtime.set_development_auditing(true);
+
+    fn schedule(runtime: &mut Simulation<PairStdp>, at: u64, a: bool, b: bool) {
+        runtime
+            .schedule_external_input(SimTime(at + 20), NeuronId(0), 1.1)
+            .unwrap();
+        if a {
+            runtime
+                .schedule_external_input(SimTime(at + 80), NeuronId(1), 1.1)
+                .unwrap();
+        }
+        if b {
+            runtime
+                .schedule_external_input(SimTime(at + 104), NeuronId(2), 1.1)
+                .unwrap();
+        }
+    }
+
+    schedule(&mut runtime, 0, true, true);
+    runtime.run_until(SimTime(85)).unwrap();
+    assert_eq!(runtime.network().synapse_count(), 2);
+    let mut fork = runtime.diagnostic_fork().unwrap();
+    runtime.run().unwrap();
+    fork.run().unwrap();
+    assert!(runtime.same_replay_state(&fork));
+    assert!(runtime.drain_development_changes().is_empty());
+
+    schedule(&mut runtime, 1_000, true, false);
+    runtime.run_until(SimTime(1_108)).unwrap();
+    assert_eq!(runtime.network().synapse_count(), 2);
+    runtime.run_until(SimTime(1_109)).unwrap();
+    let first = runtime.drain_development_changes();
+    assert_eq!(first.len(), 1);
+    let incumbent = first[0].additions[0].id;
+    assert_eq!(first[0].additions[0].target, NeuronId(3));
+    for (at, a, b) in [
+        (2_000, true, false),
+        (3_000, true, false),
+        (4_000, true, false),
+        (5_000, false, true),
+        (6_000, true, true),
+        (7_000, false, true),
+        (8_000, false, true),
+        (9_000, false, true),
+    ] {
+        schedule(&mut runtime, at, a, b);
+    }
+    runtime.run_until(SimTime(9_108)).unwrap();
+    assert!(runtime.drain_development_changes().is_empty());
+    assert!(runtime.network().synapse(incumbent).is_some());
+    runtime.run().unwrap();
+    let shifts = runtime.drain_development_changes();
+    assert_eq!(shifts.len(), 1);
+    assert_eq!(shifts[0].time, SimTime(9_109));
+    assert_eq!(shifts[0].removals[0].id, incumbent);
+    assert_eq!(shifts[0].additions[0].target, NeuronId(4));
+    assert_eq!(shifts[0].additions[0].weight, Weight::ZERO);
+    assert_eq!(runtime.network().synapse_count(), 3);
+}
+
+#[test]
 fn full_slot_replaces_only_after_repeated_local_evidence_and_cancels_stale_arrivals() {
     let mut network = Network::new();
     for id in 0..5 {

@@ -43,6 +43,8 @@ pub enum EventKind {
     },
     /// End of a local coincidence window over potential afferent sources.
     DevelopmentWindowClose,
+    /// End of the observation window for one or more eligible source routes.
+    ConfirmationWindowClose,
     /// Local maintenance of one neuron's own input/output estimates and slow
     /// cellular or structural state.
     Homeostasis {

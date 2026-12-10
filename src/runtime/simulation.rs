@@ -552,7 +552,32 @@ impl Simulation<PairStdp> {
             .ok_or(SimulationError::ConfirmedGrowth(
                 "install confirmed growth before replacement",
             ))?;
-        growth.enable_replacement(observations);
+        growth.enable_replacement(observations)?;
+        Ok(self)
+    }
+
+    /// Let each learned source and delay bind to one destination. The runtime
+    /// waits for the full confirmation window before resolving competition.
+    /// Reassignment needs consecutive windows that contain the same sole
+    /// alternative and omit the incumbent. Install confirmed growth first.
+    #[cfg(feature = "development")]
+    pub fn with_exclusive_confirmed_routes(
+        mut self,
+        observations: std::num::NonZeroUsize,
+    ) -> Result<Self, SimulationError> {
+        self.ensure_not_poisoned()?;
+        if self.scheduler.has_processed_batch() {
+            return Err(SimulationError::ConfirmedGrowth(
+                "exclusive routes must be configured before execution",
+            ));
+        }
+        let growth = self
+            .confirmed_growth
+            .as_mut()
+            .ok_or(SimulationError::ConfirmedGrowth(
+                "install confirmed growth before enabling exclusive routes",
+            ))?;
+        growth.enable_exclusive_routes(observations)?;
         Ok(self)
     }
 }
@@ -1428,7 +1453,8 @@ impl<R: PlasticityRule> Simulation<R> {
             EventKind::ChemicalRelease { source, .. } => *source == neuron_id,
             EventKind::ChemicalUpdate
             | EventKind::RecruitmentWindowClose { .. }
-            | EventKind::DevelopmentWindowClose => false,
+            | EventKind::DevelopmentWindowClose
+            | EventKind::ConfirmationWindowClose => false,
             EventKind::ExternalInput { target, .. } | EventKind::SynapticArrival { target, .. } => {
                 *target == neuron_id
             }
@@ -1582,6 +1608,8 @@ impl<R: PlasticityRule> Simulation<R> {
             #[cfg(feature = "development")]
             if let Some(growth) = &mut self.confirmed_growth {
                 growth.clear_history();
+                self.scheduler
+                    .cancel_matching(|event| matches!(event, EventKind::ConfirmationWindowClose));
             }
             #[cfg(feature = "development")]
             if let Some(development) = &mut self.development {
@@ -1929,7 +1957,7 @@ impl<R: PlasticityRule> Simulation<R> {
                     ))
                 }
             }
-            EventKind::DevelopmentWindowClose => Ok(()),
+            EventKind::DevelopmentWindowClose | EventKind::ConfirmationWindowClose => Ok(()),
         }
     }
 
@@ -2198,6 +2226,10 @@ impl<R: PlasticityRule> Simulation<R> {
         };
         let changes = growth.form(&self.network, time, events)?;
         growth.record_spikes(time, spikes);
+        for boundary in changes.boundaries {
+            self.scheduler
+                .schedule(boundary, EventKind::ConfirmationWindowClose)?;
+        }
         if changes.additions.is_empty() {
             return Ok(());
         }
@@ -2261,7 +2293,8 @@ impl<R: PlasticityRule> Simulation<R> {
                 EventKind::ChemicalRelease { .. }
                 | EventKind::ChemicalUpdate
                 | EventKind::RecruitmentWindowClose { .. }
-                | EventKind::DevelopmentWindowClose => {}
+                | EventKind::DevelopmentWindowClose
+                | EventKind::ConfirmationWindowClose => {}
                 EventKind::ExternalInput { target, .. }
                 | EventKind::SynapticArrival { target, .. } => {
                     affected_neurons.insert(target);
@@ -2395,6 +2428,7 @@ impl<R: PlasticityRule> Simulation<R> {
                 | EventKind::IntrinsicSpike { .. }
                 | EventKind::RecruitmentWindowClose { .. }
                 | EventKind::DevelopmentWindowClose
+                | EventKind::ConfirmationWindowClose
                 | EventKind::ChemicalRelease { .. }
                 | EventKind::ChemicalUpdate => {}
             }

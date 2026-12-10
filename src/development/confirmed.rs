@@ -1,8 +1,11 @@
 //! Sparse formation from locally confirmed, delay-aligned source activity.
 
+mod exclusive;
+
 use std::{
     collections::{BTreeMap, BTreeSet},
     num::NonZeroUsize,
+    ops::RangeInclusive,
 };
 
 use crate::{
@@ -13,6 +16,7 @@ use crate::{
     primitives::Weight,
     runtime::{ScheduledEvent, SimulationError},
 };
+use exclusive::ExclusiveRoutes;
 
 /// A group of excitatory cells and the afferents that carry observations to
 /// their associated prediction cells. Groups have disjoint source sets.
@@ -48,6 +52,16 @@ struct Site {
 }
 
 type History = BTreeSet<(SimTime, NeuronId)>;
+
+fn confirmation_range(
+    time: SimTime,
+    delay: u64,
+    window: u64,
+) -> Option<RangeInclusive<(SimTime, NeuronId)>> {
+    let end = time.0.checked_sub(delay)?.checked_sub(1)?;
+    let begin = end.saturating_sub(window - 2);
+    Some((SimTime(begin), NeuronId(0))..=(SimTime(end), NeuronId(u64::MAX)))
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Challenge {
@@ -101,6 +115,7 @@ impl Replacement {
 pub(crate) struct ConfirmedChanges {
     pub(crate) additions: Vec<Synapse>,
     pub(crate) removals: Vec<SynapseId>,
+    pub(crate) boundaries: Vec<SimTime>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -114,6 +129,7 @@ pub(crate) struct ConfirmedGrowth {
     history: Vec<History>,
     next_id: u64,
     replacement: Option<Replacement>,
+    exclusive: Option<ExclusiveRoutes>,
 }
 
 impl ConfirmedGrowth {
@@ -193,14 +209,37 @@ impl ConfirmedGrowth {
             history: vec![BTreeSet::new(); config.domains.len()],
             next_id: 0,
             replacement: None,
+            exclusive: None,
         })
     }
 
-    pub(crate) fn enable_replacement(&mut self, observations: NonZeroUsize) {
+    pub(crate) fn enable_replacement(
+        &mut self,
+        observations: NonZeroUsize,
+    ) -> Result<(), SimulationError> {
+        if self.exclusive.is_some() {
+            return Err(SimulationError::ConfirmedGrowth(
+                "target-slot replacement and exclusive source routes are alternative policies",
+            ));
+        }
         self.replacement = Some(Replacement {
             observations,
             managed: BTreeMap::new(),
         });
+        Ok(())
+    }
+
+    pub(crate) fn enable_exclusive_routes(
+        &mut self,
+        observations: NonZeroUsize,
+    ) -> Result<(), SimulationError> {
+        if self.replacement.is_some() || self.exclusive.is_some() {
+            return Err(SimulationError::ConfirmedGrowth(
+                "exclusive source routes must be configured once without target-slot replacement",
+            ));
+        }
+        self.exclusive = Some(ExclusiveRoutes::new(observations));
+        Ok(())
     }
 
     pub(crate) fn confirmation_sites(&self) -> impl Iterator<Item = ArrivalConfirmationSite> + '_ {
@@ -222,11 +261,17 @@ impl ConfirmedGrowth {
                 *challenge = None;
             }
         }
+        if let Some(exclusive) = &mut self.exclusive {
+            exclusive.clear_evidence();
+        }
     }
 
     pub(crate) fn forget_neuron(&mut self, neuron: NeuronId) {
         if let Some(domain) = self.domains_by_source.remove(&neuron) {
             self.history[domain].retain(|&(_, source)| source != neuron);
+        }
+        if let Some(exclusive) = &mut self.exclusive {
+            exclusive.forget_source(neuron);
         }
     }
 
@@ -234,6 +279,9 @@ impl ConfirmedGrowth {
         self.sites_by_observation.remove(&id);
         if let Some(replacement) = &mut self.replacement {
             replacement.managed.remove(&id);
+        }
+        if let Some(exclusive) = &mut self.exclusive {
+            exclusive.forget_synapse(id);
         }
     }
 
@@ -276,6 +324,47 @@ impl ConfirmedGrowth {
             .collect::<BTreeSet<_>>();
         let mut next_id = self.next_id;
         let mut changes = ConfirmedChanges::default();
+        if let Some(exclusive) = &mut self.exclusive {
+            for observation in observations {
+                let site = self.sites_by_observation[&observation];
+                let history = &mut self.history[site.domain];
+                Self::expire(history, time, self.max_age);
+                for &delay in &self.delays {
+                    let Some(range) = confirmation_range(time, delay, self.window) else {
+                        continue;
+                    };
+                    let mut seen = BTreeSet::new();
+                    for &(emitted, source) in history.range(range).rev() {
+                        if !seen.insert(source) {
+                            continue;
+                        }
+                        let closes = emitted
+                            .checked_add_us(delay)
+                            .and_then(|arrival| arrival.checked_add_us(self.window - 1))
+                            .ok_or(SimulationError::ConfirmedGrowth(
+                                "confirmation window time overflow",
+                            ))?;
+                        exclusive.observe(
+                            time,
+                            closes,
+                            (source, delay),
+                            observation,
+                            &mut changes.boundaries,
+                        );
+                    }
+                }
+            }
+            exclusive.close(
+                time,
+                &self.sites_by_observation,
+                network,
+                self.limit,
+                &mut next_id,
+                &mut changes,
+            )?;
+            self.next_id = next_id;
+            return Ok(changes);
+        }
         for observation in observations {
             let site = self.sites_by_observation[&observation];
             let history = &mut self.history[site.domain];
@@ -287,23 +376,15 @@ impl ConfirmedGrowth {
                 .filter_map(|&id| network.synapse(id))
                 .collect::<Vec<_>>();
             for &delay in &self.delays {
-                let Some(end) = time
-                    .0
-                    .checked_sub(delay)
-                    .and_then(|upper| upper.checked_sub(1))
-                else {
+                let Some(range) = confirmation_range(time, delay, self.window) else {
                     continue;
                 };
-                let begin = end.saturating_sub(self.window - 2);
                 let delayed = existing
                     .iter()
                     .copied()
                     .filter(|edge| edge.delay_us() == delay);
                 let mut selected = delayed.clone().map(Synapse::pre).collect::<BTreeSet<_>>();
-                let sources = history
-                    .range((SimTime(begin), NeuronId(0))..=(SimTime(end), NeuronId(u64::MAX)))
-                    .rev()
-                    .map(|&(_, source)| source);
+                let sources = history.range(range).rev().map(|&(_, source)| source);
                 if selected.len() >= self.limit {
                     if let Some(replacement) = &mut self.replacement
                         && let Some((incumbent, challenger)) =
