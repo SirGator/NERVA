@@ -12,6 +12,9 @@ use nerva::{
     runtime::{ObservationEvent, Simulation},
 };
 
+#[path = "confirmed_route_cycle_profile/prefix_feedback.rs"]
+mod prefix_feedback;
+
 const CELLS: u64 = 13;
 const DOMAIN_LIMIT: u64 = 32_000;
 const PREFIX_AT: u64 = 1_500;
@@ -31,6 +34,7 @@ type Bindings = Vec<[SynapseId; 3]>;
 #[derive(Clone, Copy)]
 struct Domain {
     index: u64,
+    stride: u64,
     delay: u64,
     offset: u64,
     order: [u64; 3],
@@ -46,6 +50,7 @@ impl Domain {
         }
         Self {
             index,
+            stride: CELLS,
             delay: [2_400, 3_700, 5_100, 6_700][((rank >> 7) % 4) as usize],
             offset: (rank >> 3) % 256,
             order,
@@ -69,16 +74,13 @@ impl Domain {
     }
 
     fn cell(self, local: u64) -> NeuronId {
-        NeuronId(CELLS * self.index + local)
+        NeuronId(self.stride * self.index + local)
     }
 }
 
-fn setup(count: u64, seed: u64) -> Result<(Simulation<PairStdp>, Vec<Domain>)> {
-    let domains = (0..count)
-        .map(|id| Domain::new(id, seed))
-        .collect::<Vec<_>>();
+fn network_cells(cells: u64) -> Result<Network> {
     let mut network = Network::new();
-    for id in 0..count * CELLS {
+    for id in 0..cells {
         network.add_neuron(Neuron::new(
             NeuronId(id),
             Position3D::ORIGIN,
@@ -95,6 +97,14 @@ fn setup(count: u64, seed: u64) -> Result<(Simulation<PairStdp>, Vec<Domain>)> {
             SimTime::ZERO,
         )?)?;
     }
+    Ok(network)
+}
+
+fn setup(count: u64, seed: u64) -> Result<(Simulation<PairStdp>, Vec<Domain>)> {
+    let domains = (0..count)
+        .map(|id| Domain::new(id, seed))
+        .collect::<Vec<_>>();
+    let mut network = network_cells(count * CELLS)?;
     let mut groups = Vec::new();
     let mut fixed_id = 1 << 48;
     let weak = Weight::new(0.1)?;
@@ -131,6 +141,14 @@ fn setup(count: u64, seed: u64) -> Result<(Simulation<PairStdp>, Vec<Domain>)> {
             observations,
         });
     }
+    let simulation = relay_simulation(network, groups)?;
+    Ok((simulation, domains))
+}
+
+fn relay_simulation(
+    network: Network,
+    groups: Vec<ConfirmedGrowthDomain>,
+) -> Result<Simulation<PairStdp>> {
     let rule = PairStdp::try_from_config(&LearningConfig {
         min_weight: 0.0,
         max_weight: 2.0,
@@ -148,7 +166,31 @@ fn setup(count: u64, seed: u64) -> Result<(Simulation<PairStdp>, Vec<Domain>)> {
             domains: groups,
         })?
         .with_confirmed_route_exchanges(CONFIRMATIONS)?;
-    Ok((simulation, domains))
+    Ok(simulation)
+}
+
+fn route_ids(
+    network: &Network,
+    domain: Domain,
+    targets: [u64; 3],
+    fresh: bool,
+) -> Result<[SynapseId; 3]> {
+    let mut ids = [SynapseId(0); 3];
+    for (prefix, target) in HOME.into_iter().zip(targets) {
+        let mut outgoing = network
+            .outgoing_synapses(domain.prefix(prefix))?
+            .filter(|edge| edge.is_plastic());
+        let edge = outgoing.next().ok_or("missing confirmed route")?;
+        if outgoing.next().is_some()
+            || edge.post() != domain.relay(target)
+            || edge.delay_us() != domain.delay
+            || (fresh && edge.weight() != Weight::ZERO)
+        {
+            return Err(format!("invalid route in domain {}", domain.index).into());
+        }
+        ids[prefix as usize] = edge.id();
+    }
+    Ok(ids)
 }
 
 struct Cycle {
@@ -201,28 +243,10 @@ impl Cycle {
     }
 
     fn bindings(&self, targets: [u64; 3], fresh: bool) -> Result<Bindings> {
-        let mut states = Vec::new();
-        for &domain in &self.domains {
-            let mut ids = [SynapseId(0); 3];
-            for (prefix, target) in HOME.into_iter().zip(targets) {
-                let mut outgoing = self
-                    .simulation
-                    .network()
-                    .outgoing_synapses(domain.prefix(prefix))?;
-                let edge = outgoing.next().ok_or("missing confirmed route")?;
-                if outgoing.next().is_some()
-                    || !edge.is_plastic()
-                    || edge.post() != domain.relay(target)
-                    || edge.delay_us() != domain.delay
-                    || (fresh && edge.weight() != Weight::ZERO)
-                {
-                    return Err(format!("invalid route in domain {}", domain.index).into());
-                }
-                ids[prefix as usize] = edge.id();
-            }
-            states.push(ids);
-        }
-        Ok(states)
+        self.domains
+            .iter()
+            .map(|&domain| route_ids(self.simulation.network(), domain, targets, fresh))
+            .collect()
     }
 
     fn exchange(
@@ -311,13 +335,22 @@ impl Cycle {
 
 fn main() -> Result<()> {
     let args = env::args().skip(1).collect::<Vec<_>>();
-    let [domains, seed] = args.as_slice() else {
-        return Err("usage: confirmed_route_cycle_profile DOMAINS SEED".into());
+    let (domains, seed, prefix_mode) = match args.as_slice() {
+        [domains, seed] => (domains, seed, false),
+        [domains, seed, mode] if mode == "prefix-feedback" => (domains, seed, true),
+        _ => {
+            return Err(
+                "usage: confirmed_route_cycle_profile DOMAINS SEED [prefix-feedback]".into(),
+            );
+        }
     };
     let count: u64 = domains.parse()?;
     let seed: u64 = seed.parse()?;
     if !(2..=DOMAIN_LIMIT).contains(&count) {
         return Err("domain count must be between 2 and 32000".into());
+    }
+    if prefix_mode {
+        return prefix_feedback::run(count, seed);
     }
     let start = Instant::now();
     let (simulation, domains) = setup(count, seed)?;
