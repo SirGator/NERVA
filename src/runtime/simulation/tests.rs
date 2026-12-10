@@ -111,6 +111,69 @@ fn pool_coverage_accepts_partial_recall_and_rejects_uncovered_sources() {
 }
 
 #[test]
+fn recombination_requires_complete_disjoint_support_for_every_observed_source() {
+    let mut network = Network::new();
+    for cell in 0..6 {
+        network
+            .add_neuron(neuron(cell, Polarity::Excitatory))
+            .unwrap();
+    }
+    for (id, (source, target)) in [(0, 4), (1, 4), (2, 5), (3, 5)].into_iter().enumerate() {
+        network
+            .add_synapse(
+                Synapse::new(
+                    SynapseId(id as u64),
+                    NeuronId(source),
+                    NeuronId(target),
+                    Weight::new(1.0).unwrap(),
+                    10,
+                    true,
+                )
+                .unwrap(),
+            )
+            .unwrap();
+    }
+    let mut sim = simulation(network, NoPlasticity)
+        .with_recruitment_window(
+            vec![RecruitmentPool {
+                members: vec![NeuronId(4), NeuronId(5)],
+                minimum_sources: 2,
+                match_rule: crate::runtime::RecruitmentMatch::RecombinedPoolCovered,
+            }],
+            20,
+        )
+        .unwrap();
+    sim.freeze_learning();
+    for (at, cue) in [
+        (100, &[0, 1][..]),
+        (200, &[0, 2, 1, 3][..]),
+        (300, &[0, 2, 1][..]),
+    ] {
+        for (offset, &source) in cue.iter().enumerate() {
+            sim.schedule_external_input(SimTime(at + offset as u64), NeuronId(source), 1.1)
+                .unwrap();
+        }
+    }
+    sim.run().unwrap();
+    let outputs = sim
+        .event_log()
+        .iter()
+        .filter_map(|event| match event {
+            ObservationEvent::SpikeEmitted(spike) if spike.neuron_id.0 >= 4 => Some(*spike),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        outputs,
+        [
+            Spike::new(NeuronId(4), SimTime(130)),
+            Spike::new(NeuronId(4), SimTime(230)),
+            Spike::new(NeuronId(5), SimTime(230)),
+        ]
+    );
+}
+
+#[test]
 fn recruitment_counts_silent_distinct_sources_and_uses_local_priority() {
     use crate::runtime::RecruitmentMatch;
 

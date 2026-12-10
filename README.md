@@ -79,6 +79,15 @@ arrivals from one source do not supply coverage for another source.
 Unoccupied candidates can compete only while learning is enabled. The
 rule observes sources through afferents that actually reach the pool.
 
+`RecruitmentMatch::RecombinedPoolCovered` optionally lets established
+cells share a window when the number of observed sources exceeds the
+pool minimum. Every selected cell must receive its entire positive
+excitatory source set. The pool accepts disjoint sets in priority order
+and emits their responses only when they cover every observed source.
+Larger sets rank first, followed by earlier formation of the full
+support and fixed cell priority. Overlapping sets can prevent an
+otherwise possible cover because selection proceeds without backtracking.
+
 ## Local chemistry and heterogeneous tissue
 
 The opt-in [synapse-local weight accumulator](docs/weight-accumulation.md)

@@ -23,13 +23,23 @@ pub enum RecruitmentMatch {
     /// to this pool in the same window. A vacant cell can win only while
     /// learning is enabled.
     EstablishedPoolCovered,
+    /// For larger volleys, select established cells with disjoint complete
+    /// support. The confirmed cells together must cover the observed sources.
+    RecombinedPoolCovered,
 }
 
 impl RecruitmentMatch {
     fn tracks_support(self) -> bool {
         matches!(
             self,
-            Self::EstablishedCovered | Self::EstablishedPoolCovered
+            Self::EstablishedCovered | Self::EstablishedPoolCovered | Self::RecombinedPoolCovered
+        )
+    }
+
+    fn covers_pool(self) -> bool {
+        matches!(
+            self,
+            Self::EstablishedPoolCovered | Self::RecombinedPoolCovered
         )
     }
 }
@@ -60,6 +70,44 @@ type Arrivals = BTreeMap<NeuronId, BTreeSet<SynapseId>>;
 pub(super) struct Decisions {
     pub(super) winners: Arrivals,
     pub(super) vetoes: BTreeSet<SynapseId>,
+}
+
+impl Decisions {
+    fn select(
+        &mut self,
+        pool: &RecruitmentPool,
+        network: &Network,
+        time: SimTime,
+        arrivals: Arrivals,
+        learning_enabled: bool,
+    ) {
+        let pool_sources = pool.match_rule.covers_pool().then(|| {
+            arrivals
+                .values()
+                .flatten()
+                .filter_map(|&id| network.synapse(id))
+                .filter(|edge| excitatory_afferent(network, edge))
+                .map(Synapse::pre)
+                .collect::<BTreeSet<_>>()
+        });
+        if pool.match_rule == RecruitmentMatch::RecombinedPoolCovered
+            && let Some(sources) = &pool_sources
+            && sources.len() > pool.minimum_sources
+        {
+            self.winners
+                .extend(recombined(pool, network, time, arrivals, sources));
+            return;
+        }
+        self.winners.extend(winner(
+            pool,
+            network,
+            time,
+            arrivals,
+            pool_sources.as_ref(),
+            learning_enabled,
+            &mut self.vetoes,
+        ));
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -165,14 +213,7 @@ impl Recruitment {
         let mut decisions = Decisions::default();
         if !self.uses_window() {
             for (pool, arrivals) in arrivals {
-                decisions.winners.extend(winner(
-                    &self.pools[pool],
-                    network,
-                    time,
-                    arrivals,
-                    learning_enabled,
-                    &mut decisions.vetoes,
-                ));
+                decisions.select(&self.pools[pool], network, time, arrivals, learning_enabled);
             }
             return Ok(decisions);
         }
@@ -213,14 +254,13 @@ impl Recruitment {
                     .ok_or(SimulationError::Recruitment(
                         "unbooked coincidence window boundary",
                     ))?;
-                decisions.winners.extend(winner(
+                decisions.select(
                     &self.pools[pool],
                     network,
                     time,
                     window.arrivals,
                     learning_enabled,
-                    &mut decisions.vetoes,
-                ));
+                );
             }
         }
         Ok(decisions)
@@ -232,18 +272,10 @@ fn winner(
     network: &Network,
     time: SimTime,
     mut arrivals: Arrivals,
+    pool_sources: Option<&BTreeSet<NeuronId>>,
     learning_enabled: bool,
     vetoes: &mut BTreeSet<SynapseId>,
 ) -> Option<(NeuronId, BTreeSet<SynapseId>)> {
-    let pool_sources = (pool.match_rule == RecruitmentMatch::EstablishedPoolCovered).then(|| {
-        arrivals
-            .values()
-            .flatten()
-            .filter_map(|&id| network.synapse(id))
-            .filter(|edge| excitatory_afferent(network, edge))
-            .map(Synapse::pre)
-            .collect::<BTreeSet<_>>()
-    });
     pool.members
         .iter()
         .enumerate()
@@ -261,7 +293,7 @@ fn winner(
                 return None;
             }
             let edges = || active.iter().filter_map(|&edge| network.synapse(edge));
-            if pool_sources.as_ref().is_some_and(|sources| {
+            if pool_sources.is_some_and(|sources| {
                 edges().map(Synapse::pre).collect::<BTreeSet<_>>() != *sources
             }) {
                 return None;
@@ -270,7 +302,8 @@ fn winner(
                 RecruitmentMatch::Overlap => edges().any(formed),
                 RecruitmentMatch::Covered
                 | RecruitmentMatch::EstablishedCovered
-                | RecruitmentMatch::EstablishedPoolCovered => {
+                | RecruitmentMatch::EstablishedPoolCovered
+                | RecruitmentMatch::RecombinedPoolCovered => {
                     let covered = edges().all(formed);
                     if !covered && edges().any(formed) {
                         vetoes.extend(edges().filter(|edge| !formed(edge)).map(Synapse::id));
@@ -313,6 +346,79 @@ fn winner(
         })
         .max_by_key(|(priority, _)| *priority)
         .map(|(_, winner)| winner)
+}
+
+fn recombined(
+    pool: &RecruitmentPool,
+    network: &Network,
+    time: SimTime,
+    mut arrivals: Arrivals,
+    pool_sources: &BTreeSet<NeuronId>,
+) -> Arrivals {
+    let mut candidates = Vec::new();
+    for (rank, &id) in pool.members.iter().enumerate() {
+        if network
+            .neuron(id)
+            .is_none_or(|cell| cell.is_refractory_at(time))
+        {
+            continue;
+        }
+        let Some(mut active) = arrivals.remove(&id) else {
+            continue;
+        };
+        active.retain(|&edge| {
+            network.synapse(edge).is_some_and(|synapse| {
+                synapse.post() == id && excitatory_afferent(network, synapse) && formed(synapse)
+            })
+        });
+        let mut support_by_source = BTreeMap::<NeuronId, SimTime>::new();
+        for synapse in active.iter().filter_map(|&edge| network.synapse(edge)) {
+            let since = synapse.recruitment_support_since().unwrap_or(SimTime::ZERO);
+            support_by_source
+                .entry(synapse.pre())
+                .and_modify(|previous| *previous = (*previous).min(since))
+                .or_insert(since);
+        }
+        if support_by_source.len() < pool.minimum_sources
+            || network
+                .incoming_synapse_ids(id)
+                .iter()
+                .filter_map(|&edge| network.synapse(edge))
+                .filter(|synapse| excitatory_afferent(network, synapse) && formed(synapse))
+                .any(|synapse| !support_by_source.contains_key(&synapse.pre()))
+        {
+            continue;
+        }
+        let since = support_by_source
+            .values()
+            .copied()
+            .max()
+            .unwrap_or(SimTime::ZERO);
+        let support = support_by_source.into_keys().collect::<BTreeSet<_>>();
+        candidates.push((
+            (Reverse(support.len()), since, Reverse(rank)),
+            id,
+            support,
+            active,
+        ));
+    }
+    candidates.sort_unstable_by_key(|(priority, _, _, _)| *priority);
+
+    // Competition is local to this volley. A candidate may silence another
+    // candidate through shared support, but cannot claim an independent input.
+    let mut covered = BTreeSet::new();
+    let mut winners = BTreeMap::new();
+    for (_, id, sources, edges) in candidates {
+        if covered.is_disjoint(&sources) {
+            covered.extend(sources);
+            winners.insert(id, edges);
+        }
+    }
+    if covered == *pool_sources {
+        winners
+    } else {
+        Arrivals::new()
+    }
 }
 
 fn formed(synapse: &Synapse) -> bool {
