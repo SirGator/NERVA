@@ -458,6 +458,76 @@ fn blocked_exchange_chain_does_not_prevent_a_disjoint_cycle() {
 }
 
 #[test]
+fn ready_route_waits_for_a_close_in_its_own_domain() {
+    let mut network = Network::new();
+    for cell in 0..10 {
+        network
+            .add_neuron(neuron(cell, Polarity::Excitatory))
+            .unwrap();
+    }
+    for (id, sensor, relay, delay) in [(0, 2, 4, 5), (1, 3, 5, 5), (2, 7, 8, 5), (3, 9, 5, 50)] {
+        network
+            .add_synapse(
+                Synapse::new(
+                    SynapseId(id),
+                    NeuronId(sensor),
+                    NeuronId(relay),
+                    Weight::new(0.1).unwrap(),
+                    delay,
+                    false,
+                )
+                .unwrap(),
+            )
+            .unwrap();
+    }
+    let mut runtime = simulation(network, PairStdp::new(&LearningConfig::default()))
+        .with_confirmed_growth(ConfirmedGrowthConfig {
+            delays_us: vec![50],
+            window_us: 40,
+            candidates_per_delay: 1,
+            potentiation: 0.7,
+            depression: 0.15,
+            domains: vec![
+                ConfirmedGrowthDomain {
+                    sources: vec![NeuronId(0), NeuronId(2), NeuronId(3)],
+                    observations: vec![SynapseId(0), SynapseId(1)],
+                },
+                ConfirmedGrowthDomain {
+                    sources: vec![NeuronId(6), NeuronId(7)],
+                    observations: vec![SynapseId(2)],
+                },
+            ],
+        })
+        .unwrap()
+        .with_confirmed_route_exchanges(std::num::NonZeroUsize::MIN)
+        .unwrap();
+    runtime.set_development_auditing(true);
+    for (frame, source, sensor) in [(0, 0, 2), (1_000, 0, 3), (2_000, 6, 7), (3_000, 0, 3)] {
+        for (offset, cell) in [(20, source), (80, sensor)] {
+            runtime
+                .schedule_external_input(SimTime(frame + offset), NeuronId(cell), 1.1)
+                .unwrap();
+        }
+    }
+    runtime.run_until(SimTime(1_109)).unwrap();
+    let boot = runtime.drain_development_changes();
+    assert_eq!(boot.len(), 1);
+    let initial = boot[0].additions[0].id;
+    runtime.remove_synapse(SynapseId(3)).unwrap();
+    runtime.run_until(SimTime(2_109)).unwrap();
+    assert!(runtime.network().synapse(initial).is_some());
+    let remote = runtime.drain_development_changes();
+    assert_eq!(remote.len(), 1);
+    assert_eq!(remote[0].additions[0].target, NeuronId(8));
+    runtime.run().unwrap();
+    assert!(runtime.network().synapse(initial).is_none());
+    let local = runtime.drain_development_changes();
+    assert_eq!(local.len(), 1);
+    assert_eq!(local[0].time, SimTime(3_109));
+    assert_eq!(local[0].additions[0].target, NeuronId(5));
+}
+
+#[test]
 fn full_slot_replaces_only_after_repeated_local_evidence_and_cancels_stale_arrivals() {
     let mut network = Network::new();
     for id in 0..5 {

@@ -270,20 +270,20 @@ impl ConfirmedGrowth {
     pub(crate) fn forget_neuron(&mut self, neuron: NeuronId) {
         if let Some(domain) = self.domains_by_source.remove(&neuron) {
             self.history[domain].retain(|&(_, source)| source != neuron);
-        }
-        if let Some(exclusive) = &mut self.exclusive {
-            exclusive.forget_source(neuron);
+            if let Some(exclusive) = &mut self.exclusive {
+                exclusive.forget_source(neuron, domain);
+            }
         }
     }
 
     pub(crate) fn forget_synapse(&mut self, id: SynapseId) {
-        let was_observation = self.sites_by_observation.remove(&id).is_some();
+        let observation = self.sites_by_observation.remove(&id);
         if let Some(replacement) = &mut self.replacement {
             replacement.managed.remove(&id);
         }
         if let Some(exclusive) = &mut self.exclusive {
-            if was_observation {
-                exclusive.forget_observation(id);
+            if let Some(site) = observation {
+                exclusive.forget_observation(id, site.domain);
             }
             exclusive.forget_synapse(id);
         }
@@ -352,7 +352,7 @@ impl ConfirmedGrowth {
                             time,
                             closes,
                             (source, delay),
-                            observation,
+                            (site.domain, observation),
                             &mut changes.boundaries,
                         );
                     }

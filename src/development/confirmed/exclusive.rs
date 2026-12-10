@@ -30,6 +30,7 @@ struct Challenge {
 struct Owner {
     synapse: SynapseId,
     target: NeuronId,
+    domain: usize,
     challenge: Option<Challenge>,
 }
 
@@ -37,8 +38,8 @@ struct Owner {
 pub(super) struct ExclusiveRoutes {
     threshold: NonZeroUsize,
     exchanges: bool,
-    waiting: BTreeMap<SimTime, LocalObservations>,
-    ready: BTreeMap<RouteKey, SynapseId>,
+    waiting: BTreeMap<SimTime, BTreeMap<usize, LocalObservations>>,
+    ready: BTreeMap<usize, BTreeMap<RouteKey, SynapseId>>,
     owners: BTreeMap<RouteKey, Owner>,
     keys_by_synapse: BTreeMap<SynapseId, RouteKey>,
 }
@@ -65,19 +66,57 @@ impl ExclusiveRoutes {
 
     pub(super) fn forget_synapse(&mut self, synapse: SynapseId) {
         if let Some(key) = self.keys_by_synapse.remove(&synapse) {
-            self.owners.remove(&key);
-            self.ready.remove(&key);
+            if let Some(owner) = self.owners.remove(&key) {
+                self.forget_move(owner.domain, key);
+            }
         }
     }
 
-    pub(super) fn forget_observation(&mut self, observation: SynapseId) {
-        self.ready.retain(|_, candidate| *candidate != observation);
+    fn forget_move(&mut self, domain: usize, key: RouteKey) {
+        if let Entry::Occupied(mut entry) = self.ready.entry(domain) {
+            entry.get_mut().remove(&key);
+            if entry.get().is_empty() {
+                entry.remove();
+            }
+        }
     }
 
-    pub(super) fn forget_source(&mut self, neuron: NeuronId) {
-        for observations in self.waiting.values_mut() {
-            observations.retain(|(source, _), _| *source != neuron);
+    pub(super) fn forget_observation(&mut self, observation: SynapseId, domain: usize) {
+        if let Entry::Occupied(mut entry) = self.ready.entry(domain) {
+            entry
+                .get_mut()
+                .retain(|_, candidate| *candidate != observation);
+            if entry.get().is_empty() {
+                entry.remove();
+            }
         }
+    }
+
+    pub(super) fn forget_source(&mut self, neuron: NeuronId, domain: usize) {
+        for waiting in self.waiting.values_mut() {
+            if let Some(observations) = waiting.get_mut(&domain) {
+                observations.retain(|(source, _), _| *source != neuron);
+            }
+        }
+    }
+
+    fn local_window(
+        &mut self,
+        time: SimTime,
+        closes: SimTime,
+        domain: usize,
+        boundaries: &mut Vec<SimTime>,
+    ) -> &mut LocalObservations {
+        let waiting = match self.waiting.entry(closes) {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => {
+                if closes > time {
+                    boundaries.push(closes);
+                }
+                entry.insert(BTreeMap::new())
+            }
+        };
+        waiting.entry(domain).or_default()
     }
 
     pub(super) fn observe(
@@ -85,19 +124,14 @@ impl ExclusiveRoutes {
         observed: SimTime,
         closes: SimTime,
         key: RouteKey,
-        observation: SynapseId,
+        observation: (usize, SynapseId),
         boundaries: &mut Vec<SimTime>,
     ) {
-        let waiting = match self.waiting.entry(closes) {
-            Entry::Occupied(entry) => entry.into_mut(),
-            Entry::Vacant(entry) => {
-                if closes > observed {
-                    boundaries.push(closes);
-                }
-                entry.insert(BTreeMap::new())
-            }
-        };
-        waiting.entry(key).or_default().insert(observation);
+        let (domain, id) = observation;
+        self.local_window(observed, closes, domain, boundaries)
+            .entry(key)
+            .or_default()
+            .insert(id);
     }
 
     fn destination(
@@ -139,30 +173,31 @@ impl ExclusiveRoutes {
             return Ok(());
         };
         let mut proposals = BTreeMap::<Slot, Requests>::new();
-        for (key, observations) in waiting {
-            let targets = observations
-                .into_iter()
-                .filter_map(|id| {
-                    let site = sites.get(&id)?;
-                    network.synapse(id).filter(|edge| edge.is_enabled())?;
-                    Some((site.target, id))
-                })
-                .collect::<BTreeMap<_, _>>();
-            if targets.is_empty() {
-                continue;
-            }
-            let destination = self.destination(key, &targets);
-            if self.exchanges && self.owners.contains_key(&key) {
-                self.ready.remove(&key);
-                if let Some((_, observation)) = destination {
-                    self.ready.insert(key, observation);
+        for (domain, observations) in waiting {
+            let mut ready = self.ready.remove(&domain).unwrap_or_default();
+            for (key, observations) in observations {
+                let targets = observations
+                    .into_iter()
+                    .filter_map(|id| {
+                        let site = sites.get(&id)?;
+                        network.synapse(id).filter(|edge| edge.is_enabled())?;
+                        Some((site.target, id))
+                    })
+                    .collect::<BTreeMap<_, _>>();
+                if targets.is_empty() {
+                    continue;
                 }
-            } else if let Some((target, observation)) = destination {
-                request(&mut proposals, key, target, observation);
+                let destination = self.destination(key, &targets);
+                if self.exchanges && self.owners.contains_key(&key) {
+                    ready.remove(&key);
+                    if let Some((_, observation)) = destination {
+                        ready.insert(key, observation);
+                    }
+                } else if let Some((target, observation)) = destination {
+                    request(&mut proposals, key, target, observation);
+                }
             }
-        }
-        if self.exchanges {
-            for (&key, &observation) in &self.ready {
+            for (&key, &observation) in &ready {
                 let Some(site) = sites.get(&observation) else {
                     continue;
                 };
@@ -174,13 +209,13 @@ impl ExclusiveRoutes {
                 }
                 if let Some(closes) = newer_window_end(network, key, time, window) {
                     // A silent window may have no observation to schedule its close.
-                    if let Entry::Vacant(entry) = self.waiting.entry(closes) {
-                        entry.insert(BTreeMap::new());
-                        changes.boundaries.push(closes);
-                    }
+                    self.local_window(time, closes, domain, &mut changes.boundaries);
                     continue;
                 }
                 request(&mut proposals, key, site.target, observation);
+            }
+            if !ready.is_empty() {
+                self.ready.insert(domain, ready);
             }
         }
         for (&(target, delay), requests) in &mut proposals {
@@ -206,6 +241,7 @@ impl ExclusiveRoutes {
             });
         }
         for ((target, delay), requests) in proposals {
+            let domain = sites[&requests.observation].domain;
             for key in requests.routes {
                 let new = new_candidate(network, next, key.0, target, delay)?;
                 if let Some(previous) = self.owners.insert(
@@ -213,13 +249,14 @@ impl ExclusiveRoutes {
                     Owner {
                         synapse: new.id(),
                         target,
+                        domain,
                         challenge: None,
                     },
                 ) {
                     self.keys_by_synapse.remove(&previous.synapse);
                     changes.removals.push(previous.synapse);
                 }
-                self.ready.remove(&key);
+                self.forget_move(domain, key);
                 self.keys_by_synapse.insert(new.id(), key);
                 changes.additions.push(new);
             }

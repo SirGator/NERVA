@@ -25,3 +25,7 @@ required-features = ["development"]
 [[example]]
 name = "coincident_replacement_profile"
 required-features = ["development"]
+
+[[example]]
+name = "confirmed_route_cycle_profile"
+required-features = ["development"]
