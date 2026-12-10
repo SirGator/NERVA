@@ -26,20 +26,26 @@ pub enum RecruitmentMatch {
     /// For larger volleys, select established cells with disjoint complete
     /// support. The confirmed cells together must cover the observed sources.
     RecombinedPoolCovered,
+    /// For larger volleys, select the unique irredundant cover by complete
+    /// learned supports. Distinct selected cells may share observed sources.
+    UniquePoolCover,
 }
 
 impl RecruitmentMatch {
     fn tracks_support(self) -> bool {
         matches!(
             self,
-            Self::EstablishedCovered | Self::EstablishedPoolCovered | Self::RecombinedPoolCovered
+            Self::EstablishedCovered
+                | Self::EstablishedPoolCovered
+                | Self::RecombinedPoolCovered
+                | Self::UniquePoolCover
         )
     }
 
     fn covers_pool(self) -> bool {
         matches!(
             self,
-            Self::EstablishedPoolCovered | Self::RecombinedPoolCovered
+            Self::EstablishedPoolCovered | Self::RecombinedPoolCovered | Self::UniquePoolCover
         )
     }
 }
@@ -90,12 +96,19 @@ impl Decisions {
                 .map(Synapse::pre)
                 .collect::<BTreeSet<_>>()
         });
-        if pool.match_rule == RecruitmentMatch::RecombinedPoolCovered
-            && let Some(sources) = &pool_sources
+        if matches!(
+            pool.match_rule,
+            RecruitmentMatch::RecombinedPoolCovered | RecruitmentMatch::UniquePoolCover
+        ) && let Some(sources) = &pool_sources
             && sources.len() > pool.minimum_sources
         {
-            self.winners
-                .extend(recombined(pool, network, time, arrivals, sources));
+            let candidates = complete_supports(pool, network, time, arrivals);
+            let selected = if pool.match_rule == RecruitmentMatch::UniquePoolCover {
+                unique_cover(candidates, sources)
+            } else {
+                disjoint_cover(candidates, sources)
+            };
+            self.winners.extend(selected);
             return;
         }
         self.winners.extend(winner(
@@ -303,7 +316,8 @@ fn winner(
                 RecruitmentMatch::Covered
                 | RecruitmentMatch::EstablishedCovered
                 | RecruitmentMatch::EstablishedPoolCovered
-                | RecruitmentMatch::RecombinedPoolCovered => {
+                | RecruitmentMatch::RecombinedPoolCovered
+                | RecruitmentMatch::UniquePoolCover => {
                     let covered = edges().all(formed);
                     if !covered && edges().any(formed) {
                         vetoes.extend(edges().filter(|edge| !formed(edge)).map(Synapse::id));
@@ -348,13 +362,19 @@ fn winner(
         .map(|(_, winner)| winner)
 }
 
-fn recombined(
+struct Candidate {
+    priority: (Reverse<usize>, SimTime, Reverse<usize>),
+    id: NeuronId,
+    sources: BTreeSet<NeuronId>,
+    arrivals: BTreeSet<SynapseId>,
+}
+
+fn complete_supports(
     pool: &RecruitmentPool,
     network: &Network,
     time: SimTime,
     mut arrivals: Arrivals,
-    pool_sources: &BTreeSet<NeuronId>,
-) -> Arrivals {
+) -> Vec<Candidate> {
     let mut candidates = Vec::new();
     for (rank, &id) in pool.members.iter().enumerate() {
         if network
@@ -395,24 +415,56 @@ fn recombined(
             .max()
             .unwrap_or(SimTime::ZERO);
         let support = support_by_source.into_keys().collect::<BTreeSet<_>>();
-        candidates.push((
-            (Reverse(support.len()), since, Reverse(rank)),
+        candidates.push(Candidate {
+            priority: (Reverse(support.len()), since, Reverse(rank)),
             id,
-            support,
-            active,
-        ));
+            sources: support,
+            arrivals: active,
+        });
     }
-    candidates.sort_unstable_by_key(|(priority, _, _, _)| *priority);
+    candidates
+}
+
+fn disjoint_cover(mut candidates: Vec<Candidate>, pool_sources: &BTreeSet<NeuronId>) -> Arrivals {
+    candidates.sort_unstable_by_key(|candidate| candidate.priority);
 
     // Competition is local to this volley. A candidate may silence another
     // candidate through shared support, but cannot claim an independent input.
     let mut covered = BTreeSet::new();
     let mut winners = BTreeMap::new();
-    for (_, id, sources, edges) in candidates {
-        if covered.is_disjoint(&sources) {
-            covered.extend(sources);
-            winners.insert(id, edges);
+    for candidate in candidates {
+        if covered.is_disjoint(&candidate.sources) {
+            covered.extend(candidate.sources);
+            winners.insert(candidate.id, candidate.arrivals);
         }
+    }
+    if covered == *pool_sources {
+        winners
+    } else {
+        Arrivals::new()
+    }
+}
+
+fn unique_cover(candidates: Vec<Candidate>, pool_sources: &BTreeSet<NeuronId>) -> Arrivals {
+    let mut owners = BTreeMap::<NeuronId, Option<NeuronId>>::new();
+    for candidate in &candidates {
+        for &source in &candidate.sources {
+            owners
+                .entry(source)
+                .and_modify(|owner| *owner = None)
+                .or_insert(Some(candidate.id));
+        }
+    }
+    // A private source makes its candidate necessary in every cover.
+    let forced = owners.into_values().flatten().collect::<BTreeSet<_>>();
+    let mut covered = BTreeSet::new();
+    let mut winners = BTreeMap::new();
+    for candidate in candidates
+        .into_iter()
+        .filter(|candidate| forced.contains(&candidate.id))
+    {
+        covered.extend(candidate.sources);
+        winners.insert(candidate.id, candidate.arrivals);
     }
     if covered == *pool_sources {
         winners

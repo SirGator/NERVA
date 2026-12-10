@@ -176,6 +176,84 @@ fn recombination_requires_complete_disjoint_support_for_every_observed_source() 
 }
 
 #[test]
+fn unique_cover_shares_sources_and_rejects_ambiguous_or_incomplete_volleys() {
+    let mut network = Network::new();
+    for cell in 0..15 {
+        network
+            .add_neuron(neuron(cell, Polarity::Excitatory))
+            .unwrap();
+    }
+    let supports = [
+        (8, [1, 2]),
+        (9, [0, 1]),
+        (10, [2, 3]),
+        (11, [4, 5]),
+        (12, [5, 6]),
+        (13, [4, 6]),
+        (14, [6, 7]),
+    ];
+    let contacts = supports
+        .into_iter()
+        .flat_map(|(target, sources)| sources.map(|source| (source, target)))
+        .chain([(0, 9)]);
+    for (id, (source, target)) in contacts.enumerate() {
+        network
+            .add_synapse(
+                Synapse::new(
+                    SynapseId(id as u64),
+                    NeuronId(source),
+                    NeuronId(target),
+                    Weight::new(1.0).unwrap(),
+                    10,
+                    true,
+                )
+                .unwrap(),
+            )
+            .unwrap();
+    }
+    let mut sim = simulation(network, NoPlasticity)
+        .with_recruitment_window(
+            vec![RecruitmentPool {
+                members: (8..15).map(NeuronId).collect(),
+                minimum_sources: 2,
+                match_rule: crate::runtime::RecruitmentMatch::UniquePoolCover,
+            }],
+            20,
+        )
+        .unwrap();
+    sim.freeze_learning();
+    for (at, cue) in [
+        (100, &[1, 0, 2][..]),
+        (200, &[1, 2, 3, 0][..]),
+        (300, &[4, 5, 6][..]),
+        (400, &[0, 1, 7][..]),
+    ] {
+        for (offset, &source) in cue.iter().enumerate() {
+            sim.schedule_external_input(SimTime(at + offset as u64), NeuronId(source), 1.1)
+                .unwrap();
+        }
+    }
+    sim.run().unwrap();
+    let outputs = sim
+        .event_log()
+        .iter()
+        .filter_map(|event| match event {
+            ObservationEvent::SpikeEmitted(spike) if spike.neuron_id.0 >= 8 => Some(*spike),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        outputs,
+        [
+            Spike::new(NeuronId(8), SimTime(130)),
+            Spike::new(NeuronId(9), SimTime(130)),
+            Spike::new(NeuronId(9), SimTime(230)),
+            Spike::new(NeuronId(10), SimTime(230)),
+        ]
+    );
+}
+
+#[test]
 fn recruitment_counts_silent_distinct_sources_and_uses_local_priority() {
     use crate::runtime::RecruitmentMatch;
 

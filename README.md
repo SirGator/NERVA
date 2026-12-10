@@ -105,6 +105,14 @@ Larger sets rank first, followed by earlier formation of the full
 support and fixed cell priority. Overlapping sets can prevent an
 otherwise possible cover because selection proceeds without backtracking.
 
+`RecruitmentMatch::UniquePoolCover` selects a unique irredundant cover
+of a larger volley from complete learned supports. A source seen by
+exactly one eligible cell makes that cell necessary. The pool emits
+the responses of those cells when they cover every observed source.
+Supports can overlap. Ambiguous or incomplete covers leave the pool
+silent. At or below the pool minimum the ordinary single-cell rule
+still applies.
+
 ## Local chemistry and heterogeneous tissue
 
 The opt-in [synapse-local weight accumulator](docs/weight-accumulation.md)
