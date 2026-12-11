@@ -125,6 +125,7 @@ struct PruningState {
 pub struct PruningController {
     config: PruningConfig,
     states: BTreeMap<SynapseId, PruningState>,
+    require_evidence: bool,
 }
 
 impl PruningController {
@@ -134,7 +135,17 @@ impl PruningController {
         Ok(Self {
             config,
             states: BTreeMap::new(),
+            require_evidence: false,
         })
+    }
+
+    /// Start a fresh observation interval. Require both a recorded arrival
+    /// and a utility sample before the low-utility timer can start. This is
+    /// useful when large parts of a new network have never been stimulated.
+    pub fn requiring_evidence(mut self) -> Self {
+        self.require_evidence = true;
+        self.states.clear();
+        self
     }
 
     /// Immutable configuration.
@@ -205,6 +216,13 @@ impl PruningController {
         });
 
         for synapse in network.synapses().filter(|edge| in_scope(edge.post())) {
+            if self.require_evidence
+                && (synapse.utility_eligibility_updated_at().is_none()
+                    || synapse.utility_updated_at().is_none())
+            {
+                self.states.remove(&synapse.id());
+                continue;
+            }
             if !self.config.prune_non_plastic && !synapse.is_plastic() {
                 self.states.remove(&synapse.id());
                 continue;
@@ -234,6 +252,7 @@ impl PruningController {
                 synapse.utility_updated_at(),
                 effective_tau,
             );
+            let first_evidence = self.require_evidence && state.last_observed_utility.is_none();
             let memory_changed = state.last_observed_utility != Some(current_memory);
             state.last_observed_utility = Some(current_memory);
 
@@ -242,7 +261,10 @@ impl PruningController {
                 .map_err(PruningError::Synapse)?;
             if decayed_utility < threshold {
                 let needs_recompute = state.below_threshold_since.is_none() || memory_changed;
-                if needs_recompute {
+                if first_evidence {
+                    // The initial zero may predate any opportunity to transmit.
+                    state.below_threshold_since = Some(now);
+                } else if needs_recompute {
                     state.below_threshold_since = Some(below_threshold_crossing(
                         synapse.utility(),
                         synapse.utility_updated_at(),
@@ -519,6 +541,49 @@ mod tests {
             .unwrap();
         simulation.run_until(SimTime(target_us)).unwrap();
         simulation
+    }
+
+    #[test]
+    fn sparse_pruning_waits_for_both_observations_and_a_full_interval() {
+        let id = SynapseId(10);
+        for (arrived, evaluated) in [(false, false), (true, false), (false, true), (true, true)] {
+            let mut network = make_network_with_synapse(0.0);
+            let mut edge = network.remove_synapse(id).unwrap();
+            if !evaluated {
+                edge = Synapse::new(
+                    id,
+                    NeuronId(1),
+                    NeuronId(2),
+                    Weight::new(0.5).unwrap(),
+                    1,
+                    true,
+                )
+                .unwrap();
+            }
+            if arrived {
+                edge.record_utility_arrival(SimTime::ZERO, 20_000.0)
+                    .unwrap();
+            }
+            network.add_synapse(edge).unwrap();
+            let mut sim = run_to(network, 2_000_000);
+            let mut controller = PruningController::new(PruningConfig::default())
+                .unwrap()
+                .requiring_evidence();
+            controller.observe(&sim).unwrap();
+            assert!(controller.candidates(&sim).unwrap().is_empty());
+            assert_eq!(
+                controller.below_threshold_since(id),
+                (arrived && evaluated).then_some(SimTime(2_000_000))
+            );
+            sim.schedule_external_input(SimTime(3_000_000), NeuronId(1), 0.0)
+                .unwrap();
+            sim.run_until(SimTime(3_000_000)).unwrap();
+            controller.observe(&sim).unwrap();
+            assert_eq!(
+                controller.candidates(&sim).unwrap().len(),
+                usize::from(arrived && evaluated)
+            );
+        }
     }
 
     #[test]
