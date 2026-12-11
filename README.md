@@ -10,16 +10,18 @@ simulation tick, backpropagation, global loss, or reward signal.
 
 ## Use as a library
 
-Commands in this README run from `main/NERVA/`, next to this package's
-`Cargo.toml`. For the complete project, see the [project overview](../README.md),
-[setup guide](../docs/Doku/EINSTIEG.md), and [development workflow](../docs/Doku/ENTWICKLUNG.md).
+Run commands from this repository's root, alongside `Cargo.toml`.
+The [model and research tools](https://github.com/SirGator/NERVA_Modell)
+and [Lean proofs](https://github.com/SirGator/NERVA_Math) live in separate
+repositories. Keep all three checkouts side by side to use the model's
+relative Cargo dependencies.
 
 Add a local dependency to your application's `Cargo.toml`, adjusting `path` to
 the directory containing NERVA's `Cargo.toml`:
 
 ```toml
 [dependencies]
-nerva = { path = "../nerva" }
+nerva = { path = "../NERVA" }
 ```
 
 Build a `core::Network` from neurons and synapses, then give it to
@@ -118,7 +120,7 @@ still applies.
 The opt-in [synapse-local weight accumulator](docs/weight-accumulation.md)
 preserves small requested learning contributions while transmitted weights
 remain f32. Historical direct publication stays the default; the
-[paired harness comparison](../NERVA_Modell/research/PRECISION.md) measures
+[paired harness comparison](https://github.com/SirGator/NERVA_Modell/blob/main/research/PRECISION.md) measures
 numerical retention, spike effects and controlled association separately.
 
 Optional [neuromodulation and tissue profiles](docs/neuromodulation.md) extend the
@@ -134,7 +136,7 @@ Diagnostic studies can explicitly hold only the learning signal with
 `PairStdp::with_learning_signal_override(1.0)`. Cellular receptor effects and
 chemical state remain native. `Simulation::enable_learning_replay_audit(limit)`
 adds bounded integration timestamps for local-rule replay; ordinary audits
-retain their existing behavior. The [multilevel harness](../NERVA_Modell/research/MULTILEVEL_DIAGNOSIS.md)
+retain their existing behavior. The [multilevel harness](https://github.com/SirGator/NERVA_Modell/blob/main/research/MULTILEVEL_DIAGNOSIS.md)
 checks fixed-history calculations against full native counterfactuals.
 
 ## Public slices
@@ -370,4 +372,4 @@ Filters retain signed eligibility and act before carry/bounds; diagnostics retai
 both the unfiltered request and blocked mass. Fixed competition pools may be
 captured by `install_checkpoint_competition` only with learning/homeostasis
 frozen. Later topology changes remain invalid. See the
-[preregistered MLD-02 protocol](../NERVA_Modell/research/MLD02.md).
+[preregistered MLD-02 protocol](https://github.com/SirGator/NERVA_Modell/blob/main/research/MLD02.md).
