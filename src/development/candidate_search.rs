@@ -135,13 +135,43 @@ pub fn local_candidates_in(
     rank_candidates(network, target_id, now, config, sources?.into_iter())
 }
 
-pub(super) fn rank_candidates<'a>(
+fn priority(a: &Candidate, b: &Candidate) -> std::cmp::Ordering {
+    b.score
+        .total_cmp(&a.score)
+        .then_with(|| a.source.cmp(&b.source))
+}
+
+fn rank_candidates<'a>(
     network: &Network,
     target_id: NeuronId,
     now: SimTime,
     config: &CandidateSearchConfig,
     sources: impl Iterator<Item = &'a Neuron>,
 ) -> Result<Vec<Candidate>, CandidateSearchError> {
+    let mut candidates: Vec<_> = eligible(network, target_id, now, config, sources)?.collect();
+    candidates.sort_by(priority);
+    Ok(candidates)
+}
+
+/// DevelopmentPlan forms at most one incoming synapse per requesting target.
+/// Keep the first candidate in precisely the same total order as the full ranking.
+pub(super) fn best_candidate<'a>(
+    network: &Network,
+    target_id: NeuronId,
+    now: SimTime,
+    config: &CandidateSearchConfig,
+    sources: impl Iterator<Item = &'a Neuron>,
+) -> Result<Option<Candidate>, CandidateSearchError> {
+    Ok(eligible(network, target_id, now, config, sources)?.min_by(priority))
+}
+
+fn eligible<'a>(
+    network: &Network,
+    target_id: NeuronId,
+    now: SimTime,
+    config: &CandidateSearchConfig,
+    sources: impl Iterator<Item = &'a Neuron>,
+) -> Result<impl Iterator<Item = Candidate>, CandidateSearchError> {
     config.validate()?;
     let target = network
         .neuron(target_id)
@@ -152,17 +182,17 @@ pub(super) fn rank_candidates<'a>(
         .map(|id| network.synapse(*id).expect("adjacency ID is valid").pre())
         .collect();
 
-    let mut candidates: Vec<_> = sources
-        .filter(|source| source.id() != target_id)
-        .filter(|source| !incoming.contains(&source.id()))
-        .filter_map(|source| {
+    let target_activity = f64::from(target.activity_trace_at(now));
+    Ok(sources
+        .filter(move |source| source.id() != target_id)
+        .filter(move |source| !incoming.contains(&source.id()))
+        .filter_map(move |source| {
             let distance = target.position().distance_to(source.position());
             if distance > config.radius {
                 return None;
             }
-            let activity_correlation = finite_f32(
-                f64::from(source.activity_trace_at(now)) * f64::from(target.activity_trace_at(now)),
-            );
+            let activity_correlation =
+                finite_f32(f64::from(source.activity_trace_at(now)) * target_activity);
             let temporal_correlation = temporal_correlation(
                 source.last_spike(),
                 target.last_spike(),
@@ -185,15 +215,7 @@ pub(super) fn rank_candidates<'a>(
                 temporal_correlation,
                 score,
             })
-        })
-        .collect();
-    candidates.sort_by(|left, right| {
-        right
-            .score
-            .total_cmp(&left.score)
-            .then_with(|| left.source.cmp(&right.source))
-    });
-    Ok(candidates)
+        }))
 }
 
 /// Two-factor temporal correlation of two neurons' most recent spikes.
@@ -330,6 +352,66 @@ mod tests {
             .integrate_input(SimTime::ZERO, 100.0)
             .unwrap();
         network
+    }
+
+    #[test]
+    fn streaming_selection_matches_full_ranking_in_either_order() {
+        let mut network = network_with_spikes();
+        for i in 4..70 {
+            let mut cell = neuron(i, (i % 5) as f32 * 0.125);
+            if i % 3 == 0 {
+                cell.integrate_input(SimTime(i), 100.).unwrap();
+            }
+            network.add_neuron(cell).unwrap();
+        }
+        let target = NeuronId(1);
+        network
+            .add_synapse(
+                Synapse::new(
+                    SynapseId(10),
+                    NeuronId(2),
+                    target,
+                    Weight::new(1.).unwrap(),
+                    10,
+                    true,
+                )
+                .unwrap(),
+            )
+            .unwrap();
+        let now = SimTime(100);
+        for (activity, temporal, cost, floor) in [
+            (0., 0., 0., 0.),
+            (0., 0., 0., 1.),
+            (1., 1., 0.1, 0.),
+            (0., 1., 0., 0.),
+        ] {
+            let config = CandidateSearchConfig {
+                activity_weight: activity,
+                temporal_weight: temporal,
+                distance_weight: cost,
+                min_candidate_score: floor,
+                ..Default::default()
+            };
+            let full = local_candidates(&network, target, now, &config).unwrap();
+            assert!(
+                full.iter()
+                    .all(|c| ![target, NeuronId(2)].contains(&c.source))
+            );
+            let expected = full.first().copied();
+            if activity == 0. && temporal == 0. {
+                assert_eq!(
+                    expected.map(|c| c.source),
+                    (floor == 0.).then_some(NeuronId(4))
+                );
+            }
+            let mut sources: Vec<_> = network.neurons().collect();
+            for _ in 0..2 {
+                let first = best_candidate(&network, target, now, &config, sources.iter().copied())
+                    .unwrap();
+                assert_eq!(first, expected);
+                sources.reverse();
+            }
+        }
     }
 
     #[test]

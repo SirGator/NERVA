@@ -25,7 +25,7 @@ use crate::{
 
 use super::{
     CandidateSearchError, FormationConfig, FormationError, StructuralDriveError,
-    candidate_search::rank_candidates, formation::CreatedSynapse,
+    candidate_search::best_candidate, formation::CreatedSynapse,
     structural_drive::IncomingGrowthDrive,
 };
 
@@ -111,9 +111,7 @@ impl DevelopmentPlan {
             let config = &formation_config.candidate_search;
             let nearby = sources_in_x_range(sources, target_neuron.position().x, config.radius);
             let Some(candidate) =
-                rank_candidates(network, target_id, now, config, nearby.iter().copied())?
-                    .into_iter()
-                    .next()
+                best_candidate(network, target_id, now, config, nearby.iter().copied())?
             else {
                 continue;
             };
