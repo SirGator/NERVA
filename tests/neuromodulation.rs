@@ -564,3 +564,67 @@ fn delayed_modulated_weight_changes_a_later_spike_under_matched_state() {
     assert!(fired(&learned));
     assert!(!fired(&restored));
 }
+
+#[test]
+fn neutral_decay_matches_audited_full_updates_at_every_boundary() {
+    for reverse in [false, true] {
+        let mut fast = tagged(ReceptorProfile::default(), reverse);
+        let mut audited = tagged(ReceptorProfile::default(), reverse);
+        audited.enable_learning_replay_audit(4096).unwrap();
+        for (i, time) in [51_003, 51_004, 53_200, 140_000, 149_290, 760_250, 1_506_789]
+            .into_iter()
+            .enumerate()
+        {
+            for sim in [&mut fast, &mut audited] {
+                sim.set_learning_enabled(i % 3 != 1);
+                if i == 2 {
+                    sim.add_synapse(
+                        Synapse::new(
+                            SynapseId(11),
+                            NeuronId(3),
+                            NeuronId(4),
+                            Weight::new(0.1).unwrap(),
+                            1_000,
+                            true,
+                        )
+                        .unwrap(),
+                    )
+                    .unwrap();
+                }
+                sim.schedule_external_input(SimTime(time), NeuronId(4), 0.1)
+                    .unwrap();
+                sim.run_until(SimTime(time)).unwrap();
+            }
+            assert!(fast.same_replay_state(&audited));
+            for (a, b) in fast.network().synapses().zip(audited.network().synapses()) {
+                assert_eq!(
+                    a.learning_eligibility().to_bits(),
+                    b.learning_eligibility().to_bits()
+                );
+                assert_eq!(a.learning_eligibility_updated_at(), Some(SimTime(time)));
+            }
+        }
+        assert!(audited.disable_learning_audit().is_complete());
+    }
+}
+
+#[test]
+fn neutral_specialization_excludes_overrides_and_accumulated_deltas() {
+    use nerva::learning::{PlasticityRule, WeightUpdateMode};
+    let rule = PairStdp::new(&LearningConfig::default())
+        .with_three_factor(ThreeFactorConfig::default())
+        .unwrap();
+    assert!(rule.neutral_eligibility_decay().is_some());
+    assert!(
+        rule.clone()
+            .with_learning_signal_override(1.)
+            .unwrap()
+            .neutral_eligibility_decay()
+            .is_none()
+    );
+    assert!(
+        rule.with_weight_update_mode(WeightUpdateMode::Accumulated)
+            .neutral_eligibility_decay()
+            .is_none()
+    );
+}

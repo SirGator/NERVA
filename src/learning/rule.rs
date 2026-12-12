@@ -41,6 +41,14 @@ pub trait PlasticityRule {
         false
     }
 
+    /// Optional exact specialization of `advance_time` at zero raw postsynaptic
+    /// signal. Return the eligibility lifetime and safe weight interval only
+    /// when the entire update is exponential tag decay and time anchoring.
+    /// No carry publication, custom rule state change or other effects allowed.
+    fn neutral_eligibility_decay(&self) -> Option<(f32, super::WeightBounds)> {
+        None
+    }
+
     /// Advances a synapse-local delayed learning state against its current
     /// postsynaptic receptor signal. Disabled weight learning still lets time
     /// pass, so a frozen interval is never learned retroactively on resume.

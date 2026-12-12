@@ -521,6 +521,16 @@ impl PlasticityRule for PairStdp {
         self.three_factor.is_some()
     }
 
+    fn neutral_eligibility_decay(&self) -> Option<(f32, WeightBounds)> {
+        let config = self.three_factor?;
+        if self.learning_signal_override.is_some()
+            || self.weight_update_mode != WeightUpdateMode::DirectF32
+        {
+            return None;
+        }
+        Some((config.eligibility_tau_us, self.bounds))
+    }
+
     fn advance_time(&mut self, synapse: &mut Synapse, post: &Neuron, time: SimTime, enabled: bool) {
         self.advance_eligibility(synapse, post, time, enabled);
     }

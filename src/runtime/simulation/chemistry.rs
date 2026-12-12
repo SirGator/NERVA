@@ -12,11 +12,60 @@ use crate::{
 };
 
 impl<R: PlasticityRule> Simulation<R> {
+    // Keep every scheduler boundary, including the f32 rounding at that
+    // boundary. Share only the exponential for identical elapsed times.
+    // Branch selection is a scheduling optimization, never a learning input.
+    fn advance_neutral_tags(&mut self, time: SimTime) -> bool {
+        let Some((tau, bounds)) = self.plasticity_rule.neutral_eligibility_decay() else {
+            return false;
+        };
+        if !tau.is_finite()
+            || tau <= 0.0
+            || self
+                .network
+                .neurons()
+                .any(|n| n.modulation().learning_signal != 0.0)
+        {
+            return false;
+        }
+        let range = bounds.min().get()..=bounds.max().get();
+        if self.learning_enabled
+            && self.network.synapses().any(|edge| {
+                let w = edge.weight().get();
+                edge.is_plastic() && (!range.contains(&w) || w.is_sign_negative())
+            })
+        {
+            return false;
+        }
+        let mut previous = None;
+        let mut factor = 1.0;
+        for edge in self.network.synapses_mut() {
+            if let Some(start) = edge.learning_eligibility_updated_at {
+                let Some(elapsed) = time.duration_since(start) else {
+                    continue;
+                };
+                if edge.learning_eligibility != 0.0 {
+                    if previous != Some(elapsed) {
+                        previous = Some(elapsed);
+                        factor = (-(elapsed as f64) / f64::from(tau)).exp();
+                    }
+                    edge.learning_eligibility =
+                        (f64::from(edge.learning_eligibility) * factor) as f32;
+                }
+            }
+            edge.learning_eligibility_updated_at = Some(time);
+        }
+        true
+    }
+
     pub(super) fn advance_delayed_learning(
         &mut self,
         time: SimTime,
     ) -> Result<(), SimulationError> {
         if !self.plasticity_rule.needs_time_updates() {
+            return Ok(());
+        }
+        if self.learning_audit.is_none() && self.advance_neutral_tags(time) {
             return Ok(());
         }
         if let Some(audit) = &mut self.learning_audit {
