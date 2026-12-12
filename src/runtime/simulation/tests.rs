@@ -1304,6 +1304,31 @@ fn failed_connected_removal_preserves_all_runtime_bookings() {
 }
 
 #[test]
+fn weight_batch_is_atomic_and_leaves_in_flight_amplitude_unchanged() {
+    let mut sim = simulation(connected_network(Polarity::Excitatory), NoPlasticity);
+    sim.schedule_external_input(SimTime::ZERO, NeuronId(1), 1.0)
+        .unwrap();
+    sim.run_until(SimTime::ZERO).unwrap();
+    let before = sim.network().clone();
+    let edit = (SynapseId(1), Weight::new(0.5).unwrap());
+    assert!(
+        sim.set_synapse_weights(&[edit, (SynapseId(999), Weight::ZERO)])
+            .is_err()
+    );
+    assert_eq!(sim.network(), &before);
+    assert_eq!(sim.pending_event_count(), 1);
+    sim.freeze_learning();
+    sim.set_synapse_weights(&[edit, (SynapseId(1), Weight::ZERO)])
+        .unwrap();
+    assert_eq!(
+        sim.network().synapse(SynapseId(1)).unwrap().weight(),
+        Weight::ZERO
+    );
+    sim.run_until(SimTime(5)).unwrap();
+    assert_eq!(sim.network().neuron(NeuronId(2)).unwrap().spike_count(), 1);
+}
+
+#[test]
 fn transmission_block_cancels_travelling_inputs_and_preserves_other_inputs() {
     let mut simulation = simulation(connected_network(Polarity::Excitatory), NoPlasticity);
     simulation

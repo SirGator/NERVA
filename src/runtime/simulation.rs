@@ -1357,22 +1357,43 @@ impl<R: PlasticityRule> Simulation<R> {
         operation: impl FnOnce(&mut Synapse) -> Result<(), SynapseError>,
     ) -> Result<(), SimulationError> {
         self.ensure_not_poisoned()?;
+        self.transaction(|simulation| simulation.update_synapse_inner(synapse_id, operation))
+    }
+
+    /// Assigns a batch of weights in one transaction at a paused boundary.
+    /// Uses the same validation, recruitment tracking and in-flight amplitudes
+    /// as individual edits. Entries apply in order. Any error rolls all back.
+    pub fn set_synapse_weights(
+        &mut self,
+        updates: &[(SynapseId, Weight)],
+    ) -> Result<(), SimulationError> {
+        self.ensure_not_poisoned()?;
         self.transaction(|simulation| {
-            let now = simulation.current_time();
-            let synapse = simulation
-                .network
-                .synapse_mut(synapse_id)
-                .ok_or(SimulationError::UnknownSynapse(synapse_id))?;
-            let previous = synapse.weight();
-            operation(synapse).map_err(SimulationError::InvalidNetworkMutation)?;
-            if simulation.learning_enabled && simulation.recruitment.tracks_support(synapse.post())
-            {
-                synapse.track_recruitment_support(previous, now);
+            for &(id, weight) in updates {
+                simulation.update_synapse_inner(id, |synapse| synapse.set_weight(weight))?;
             }
-            synapse.validate().map_err(|error| {
-                SimulationError::InvalidNetwork(NetworkError::InvalidSynapse(error))
-            })
+            Ok(())
         })
+    }
+
+    fn update_synapse_inner(
+        &mut self,
+        synapse_id: SynapseId,
+        operation: impl FnOnce(&mut Synapse) -> Result<(), SynapseError>,
+    ) -> Result<(), SimulationError> {
+        let now = self.current_time();
+        let synapse = self
+            .network
+            .synapse_mut(synapse_id)
+            .ok_or(SimulationError::UnknownSynapse(synapse_id))?;
+        let previous = synapse.weight();
+        operation(synapse).map_err(SimulationError::InvalidNetworkMutation)?;
+        if self.learning_enabled && self.recruitment.tracks_support(synapse.post()) {
+            synapse.track_recruitment_support(previous, now);
+        }
+        synapse
+            .validate()
+            .map_err(|error| SimulationError::InvalidNetwork(NetworkError::InvalidSynapse(error)))
     }
 
     /// Atomically blocks transmission through the selected edges, including
