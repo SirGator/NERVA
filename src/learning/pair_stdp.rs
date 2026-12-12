@@ -407,6 +407,12 @@ impl PairStdp {
         self.enabled
     }
 
+    /// Time constant of the local rate estimator, in microseconds. Reading
+    /// this setting leaves all accumulated estimates intact on restore.
+    pub fn rate_correction_tau_us(&self) -> Option<f32> {
+        self.rate_correction.as_ref().map(|state| state.tau_us)
+    }
+
     /// Selects experimental correction for the expected nearest-pair update
     /// under independently firing neurons. The optional time constant controls
     /// the local spike-rate estimates and is expressed in microseconds.
@@ -417,7 +423,7 @@ impl PairStdp {
         if tau_us.is_some_and(|tau| !valid_tau(tau)) {
             return Err(PairStdpError::InvalidTimeConstant);
         }
-        if tau_us != self.rate_correction.as_ref().map(|state| state.tau_us) {
+        if tau_us != self.rate_correction_tau_us() {
             self.rate_correction = tau_us.map(|tau_us| RateCorrection {
                 tau_us,
                 pre: HashMap::new(),
@@ -1121,7 +1127,9 @@ mod tests {
     fn changing_rate_correction_resets_only_the_slow_history() {
         let post = neuron(2);
         let mut rule = PairStdp::new(&config());
+        assert_eq!(rule.rate_correction_tau_us(), None);
         rule.set_rate_correction(Some(1_000.0)).unwrap();
+        assert_eq!(rule.rate_correction_tau_us(), Some(1_000.0));
         let mut synapse = synapse(10, 0.5);
         rule.on_pre_arrival(&mut synapse, &post, SimTime(0));
         let previous = rule.clone();
