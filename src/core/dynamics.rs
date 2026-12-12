@@ -346,7 +346,16 @@ impl NeuronDynamicsState {
         Ok(())
     }
 
-    pub(crate) fn integrate_input_with_components(
+    /// Integrate one exact batch on an independently stored cell record.
+    ///
+    /// Obtain the initial state and its matching parameters from a validated
+    /// [`super::Neuron`]. This is the numerical kernel used by that neuron and
+    /// the CPU backend. The caller owns timestamps, connectivity and delivery.
+    /// Sum all simultaneous inputs before calling. The final two magnitudes
+    /// are the sum of absolute inputs and its inhibitory subset, respectively.
+    /// Returns whether the cell fired. Keep the updated record for the next
+    /// batch. On an error the record may have partially advanced.
+    pub fn integrate_input_with_components(
         &mut self,
         params: &NeuronDynamicsParams,
         time: SimTime,
