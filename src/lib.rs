@@ -108,3 +108,14 @@ pub mod visualization;
 
 /// Continuous spatial construction profiles over the common neuron physics.
 pub mod cell_profiles;
+
+/// Randomized hash-table iteration must not change checkpoint bytes.
+#[cfg(feature = "checkpoint")]
+fn ordered_map<K: Ord + serde::Serialize, V: serde::Serialize, S: serde::Serializer>(
+    map: &std::collections::HashMap<K, V>,
+    output: S,
+) -> Result<S::Ok, S::Error> {
+    let mut pairs: Vec<_> = map.iter().collect();
+    pairs.sort_unstable_by_key(|&(key, _)| key);
+    output.collect_map(pairs)
+}

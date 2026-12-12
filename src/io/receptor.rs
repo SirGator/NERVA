@@ -6,6 +6,7 @@ use super::ChannelId;
 
 /// One timestamped value published on a device-neutral receptor channel.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub struct ReceptorSignal {
     /// Channel whose physical meaning is defined by the adapter.
     pub channel: ChannelId,

@@ -7,6 +7,7 @@ use crate::primitives::SimTime;
 use super::TransductionError;
 
 #[derive(Clone, Debug)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub(super) struct Pending<T> {
     completed_until: Option<SimTime>,
     events: VecDeque<(SimTime, T)>,

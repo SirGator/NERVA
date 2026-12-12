@@ -17,6 +17,7 @@ use crate::core::{Network, Neuron, NeuronId, SimTime};
 /// proximity with recency. Redundancy and resource costs are intentionally
 /// deferred to later slices.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub struct CandidateSearchConfig {
     /// Maximum Euclidean distance at which a source is locally visible.
     pub radius: f32,

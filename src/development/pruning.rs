@@ -67,6 +67,7 @@ use super::plan::{DevelopmentPlan, PlannedPruning};
 
 /// Immutable parameters for synapse-local pruning.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub struct PruningConfig {
     /// Utility threshold below which a synapse is eligible for pruning.
     pub pruning_threshold: f32,
@@ -99,6 +100,7 @@ impl Default for PruningConfig {
 
 /// Per-synapse pruning tracking state.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 struct PruningState {
     /// When utility first dropped below the threshold, or `None` if utility
     /// is currently at or above threshold (or the synapse has not been
@@ -122,6 +124,7 @@ struct PruningState {
 /// `utility_updated_at`, which would reset on every update even when utility
 /// stays low.
 #[derive(Clone, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub struct PruningController {
     config: PruningConfig,
     states: BTreeMap<SynapseId, PruningState>,

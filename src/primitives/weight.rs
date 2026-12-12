@@ -35,7 +35,15 @@ impl std::error::Error for WeightError {}
 /// presynaptic neuron's polarity when a [`crate::primitives::SignalStrength`]
 /// amplitude is formed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, PartialOrd)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize))]
 pub struct Weight(f32);
+
+#[cfg(feature = "checkpoint")]
+impl<'de> serde::Deserialize<'de> for Weight {
+    fn deserialize<D: serde::Deserializer<'de>>(input: D) -> Result<Self, D::Error> {
+        Self::new(f32::deserialize(input)?).map_err(serde::de::Error::custom)
+    }
+}
 
 impl Weight {
     /// The smallest representable magnitude.

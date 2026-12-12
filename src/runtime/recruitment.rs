@@ -11,6 +11,7 @@ use super::{EventScheduler, ScheduledEvent, SimulationError};
 
 /// How a cell with formed excitatory afferents recognizes a spike volley.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub enum RecruitmentMatch {
     /// At least one arriving afferent has a positive weight.
     Overlap,
@@ -66,6 +67,7 @@ impl RecruitmentMatch {
 /// A local pool of input-driven cells. Members are ordered by increasing
 /// priority, independent of which afferents happen to be active.
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub struct RecruitmentPool {
     /// Unique members of this lateral inhibition pool.
     pub members: Vec<NeuronId>,
@@ -76,6 +78,7 @@ pub struct RecruitmentPool {
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub(super) struct Recruitment {
     pools: Vec<RecruitmentPool>,
     members: BTreeMap<NeuronId, usize>,
@@ -149,6 +152,7 @@ impl Decisions {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 struct Window {
     closes_at: SimTime,
     arrivals: Arrivals,

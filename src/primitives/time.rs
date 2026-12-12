@@ -8,6 +8,7 @@ use std::{error::Error, fmt, time::Duration};
 /// there is no implication of a global simulation tick.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub struct SimTime(pub u64);
 
 impl SimTime {

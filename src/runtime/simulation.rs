@@ -46,6 +46,8 @@ use super::{
     scheduler::{EventScheduler, SchedulerError},
 };
 
+#[cfg(feature = "checkpoint")]
+mod checkpoint;
 mod chemistry;
 
 /// Immutable diagnostic output published by the runtime.
@@ -448,13 +450,16 @@ impl From<HomeostasisError> for SimulationError {
 /// so that the second concern does not propagate as a second generic parameter
 /// through every call site. The default is [`NoUtility`], which leaves the
 /// utility memory of every synapse untouched.
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub struct Simulation<R: PlasticityRule> {
     network: Network,
     chemical_field: Option<ChemicalField>,
+    #[cfg_attr(feature = "checkpoint", serde(skip))]
     learning_audit: Option<LearningAudit>,
     dynamics_auditing: bool,
     chemical_booking: Option<(SimTime, u64)>,
     compute: Box<dyn ComputeBackend>,
+    #[cfg_attr(feature = "checkpoint", serde(skip))]
     profile: Option<RuntimeProfile>,
     plasticity_rule: R,
     competition: Option<IncomingCompetition>,
@@ -466,6 +471,7 @@ pub struct Simulation<R: PlasticityRule> {
     #[cfg(feature = "development")]
     confirmed_growth: Option<ConfirmedGrowth>,
     #[cfg(feature = "development")]
+    #[cfg_attr(feature = "checkpoint", serde(skip))]
     development_changes: Option<Vec<DevelopmentChange>>,
     utility_rule: Box<dyn UtilityRule>,
     homeostasis: LocalHomeostasis,
@@ -476,6 +482,7 @@ pub struct Simulation<R: PlasticityRule> {
     /// in core neuron state.
     homeostasis_bookings: HomeostasisBookings,
     intrinsic_bookings: IntrinsicBookings,
+    #[cfg_attr(feature = "checkpoint", serde(skip))]
     event_log: EventLog,
     max_events_per_batch: usize,
     distance_decay_length: f32,
@@ -487,6 +494,7 @@ pub struct Simulation<R: PlasticityRule> {
     utility_consolidation: Option<UtilityConsolidationConfig>,
     /// Set when a fatal batch error leaves the runtime in an inconsistent
     /// partial state. Every further mutation or execution is rejected.
+    #[cfg_attr(feature = "checkpoint", serde(with = "checkpoint::health"))]
     poisoned: Option<Box<SimulationError>>,
 }
 

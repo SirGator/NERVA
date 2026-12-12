@@ -19,6 +19,7 @@ impl Error for CompetitionError {}
 
 /// Immutable pool captured before learning; weights are magnitudes in 0..=2.
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub struct CompetitionPool {
     /// Postsynaptic target, including targets with no eligible incoming edges.
     pub target: NeuronId,
@@ -30,6 +31,7 @@ pub struct CompetitionPool {
 
 /// Read-only audit of the two distinct causes of weight changes.
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub enum CompetitionEvent {
     /// An ordinary plasticity hook, before timestamp-wide normalization.
     LocalChange {
@@ -59,6 +61,7 @@ pub enum CompetitionEvent {
 
 /// Bounded proportional competition, inactive unless installed in a runtime.
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub struct IncomingCompetition {
     population: BTreeSet<NeuronId>,
     pools: Vec<CompetitionPool>,

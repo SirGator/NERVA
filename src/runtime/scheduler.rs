@@ -68,6 +68,7 @@ impl Error for SchedulerError {}
 
 /// A deterministic priority queue ordered by `(timestamp, insertion_sequence)`.
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub struct EventScheduler<E> {
     /// Events are keyed by their two deterministic ordering keys. A map, in
     /// contrast to a binary heap with tombstones, lets a superseded predicted
@@ -97,6 +98,27 @@ impl<E> EventScheduler<E> {
             current_time: SimTime::ZERO,
             last_processed_time: None,
         }
+    }
+
+    #[cfg(feature = "checkpoint")]
+    pub(super) fn booked(&self, time: SimTime, sequence: u64) -> Option<&E> {
+        self.events.get(&(time, sequence))
+    }
+
+    #[cfg(feature = "checkpoint")]
+    pub(super) fn valid_index(&self) -> bool {
+        self.events.len() == self.sequence_times.len()
+            && self
+                .last_processed_time
+                .map_or(self.current_time == SimTime::ZERO, |t| {
+                    t == self.current_time
+                })
+            && self.events.keys().all(|&(at, seq)| {
+                at >= self.current_time
+                    && self.last_processed_time != Some(at)
+                    && seq < self.next_sequence
+                    && self.sequence_times.get(&seq) == Some(&at)
+            })
     }
 
     /// Current scheduler time, advanced only when a batch is removed.

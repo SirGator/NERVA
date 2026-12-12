@@ -9,9 +9,11 @@ default = []
 development = []
 diagnostics = []
 visualization = []
+checkpoint = ["dep:serde"]
 cuda = ["dep:cudarc"]
 
 [dependencies]
+serde = { version = "1", features = ["derive"], optional = true }
 cudarc = { version = "=0.19.9", optional = true, default-features = false, features = ["std", "driver", "nvrtc", "dynamic-loading", "cuda-12080"] }
 
 [[example]]

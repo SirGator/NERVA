@@ -57,6 +57,7 @@ pub struct HomeostaticChange {
 /// incoming connections without mistaking missing connectivity for missing
 /// excitability.
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub struct LocalHomeostasis {
     enabled: bool,
     update_interval_us: u64,

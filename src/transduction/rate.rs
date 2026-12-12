@@ -54,6 +54,7 @@ use super::{ChannelSpike, SensoryTransducer, TransductionError, pending::Pending
 /// # }
 /// ```
 #[derive(Clone, Debug, Default)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub struct RateSensoryTransducer {
     pending: Pending<ReceptorSignal>,
     channels: BTreeMap<ChannelId, ChannelRate>,
@@ -103,6 +104,7 @@ impl SensoryTransducer for RateSensoryTransducer {
 }
 
 #[derive(Clone, Debug)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 struct ChannelRate {
     anchor: SimTime,
     // Phase scaled by one million. Keeping rate * microseconds before division

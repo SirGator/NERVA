@@ -30,6 +30,7 @@ pub struct ArrivalConfirmationConfig {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 enum Evidence {
     Unconfirmed,
     Confirmed,
@@ -38,12 +39,14 @@ enum Evidence {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 struct PendingArrival {
     at: SimTime,
     evidence: Evidence,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 struct Site {
     observation: Option<SynapseId>,
     candidates: BTreeSet<SynapseId>,
@@ -51,6 +54,7 @@ struct Site {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub(super) struct ArrivalConfirmation {
     window_us: u64,
     potentiation: f32,

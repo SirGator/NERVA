@@ -5,6 +5,7 @@ use std::{error::Error, fmt};
 
 /// Chemical identity, distinct from the stable identity of a releasing source.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub enum ChemicalSpecies {
     Dopamine,
     Acetylcholine,
@@ -23,6 +24,7 @@ impl ChemicalSpecies {
 
 /// Local concentrations in abstract mass per geometry-volume units.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub struct Concentrations {
     pub dopamine: f32,
     pub acetylcholine: f32,
@@ -57,6 +59,7 @@ impl Concentrations {
 
 /// Per-spike mass released by a source cell; zero is a non-releasing cell.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub struct ReleaseProfile {
     pub dopamine: f32,
     pub acetylcholine: f32,
@@ -86,6 +89,7 @@ impl ReleaseProfile {
 
 /// Receptor sensitivities, not concentrations or categorical cell identities.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub struct ReceptorProfile {
     pub dopamine_d1_like: f32,
     pub dopamine_d2_like: f32,
@@ -135,6 +139,7 @@ impl ReceptorProfile {
 
 /// Applied receptor effects, kept independent of homeostatic base state.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub struct ModulationState {
     pub threshold_shift: f32,
     pub intrinsic_drive: f32,

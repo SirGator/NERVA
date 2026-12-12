@@ -15,6 +15,7 @@ use crate::{
 use super::CoincidentGrowthPool;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 struct Challenge {
     incumbent: SynapseId,
     source: NeuronId,
@@ -22,6 +23,7 @@ struct Challenge {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub(super) struct Replacement {
     required: NonZeroUsize,
     pending: BTreeMap<NeuronId, Challenge>,

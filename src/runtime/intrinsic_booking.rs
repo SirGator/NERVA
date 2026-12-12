@@ -6,6 +6,7 @@ use crate::core::{NeuronId, SimTime};
 
 /// One queued intrinsic threshold-crossing prediction.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub(crate) struct IntrinsicBooking {
     /// Timestamp at which the crossing is predicted.
     pub(crate) time: SimTime,
@@ -18,6 +19,7 @@ pub(crate) struct IntrinsicBooking {
 /// Scheduling belongs to the executor, not to a neuron. Keeping this map here
 /// prevents core cell state from depending on scheduler internals.
 #[derive(Clone, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub(crate) struct IntrinsicBookings(BTreeMap<NeuronId, IntrinsicBooking>);
 
 impl IntrinsicBookings {

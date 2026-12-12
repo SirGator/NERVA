@@ -43,10 +43,23 @@ Optional Cargo features expose additional library modules:
 - `diagnostics`: read-only event inspection, snapshots, and metrics
 - `visualization`: CSV and JSON exports
 - `development`: local growth, candidate search, coincident formation, and utility pruning
+- `checkpoint` enables Serde for CPU execution state, including queues and local plasticity
 - `cuda`: experimental CUDA neuron backend using the optional `cudarc` dependency
 
 The default build uses no external crate dependencies. The public API is in
 early development and may change between releases.
+
+The [visual model](https://github.com/SirGator/NERVA_Modell/tree/main/Modell)
+owns the versioned checkpoint file. It also stores the input generator,
+device state, and structural controllers outside the simulation. The core
+supports `Simulation<PairStdp>` on `CpuCompute` with the built-in stateless
+utility rules. Serialization rejects poisoned simulations and unknown
+backends or utility implementations. Passive logs and profiling buffers
+stay with the recording. Only decode trusted local checkpoints with the
+matching build and features. Verify the file version and integrity before
+decoding, then call `Simulation::validate_checkpoint` to check the graph,
+queued events, and clock bookings. Raw Serde bytes depend on field order,
+enum order, and enabled features.
 
 With the `development` feature, install recruitment pools with
 `Simulation::with_recruitment_window`, then attach a

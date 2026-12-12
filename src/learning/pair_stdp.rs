@@ -33,6 +33,7 @@ const WINDOW_TAPER_FRACTION: f32 = 1.0 / 16.0;
 /// Optional delayed local learning: signed pair tags are integrated against
 /// the postsynaptic receptor signal rather than immediately changing weights.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub struct ThreeFactorConfig {
     /// Exponential eligibility lifetime in microseconds.
     pub eligibility_tau_us: f32,
@@ -101,6 +102,7 @@ impl Error for PairStdpError {}
 /// only the most recent opposite spike inside the window
 /// (nearest-neighbor pairing), rather than summing over all trace partners.
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub struct PairStdp {
     enabled: bool,
     arrival_confirmation: Option<ArrivalConfirmation>,
@@ -115,16 +117,22 @@ pub struct PairStdp {
     tau_minus_us: f32,
     stdp_window_us: u64,
     bounds: WeightBounds,
+    #[cfg_attr(feature = "checkpoint", serde(serialize_with = "crate::ordered_map"))]
     post_traces: HashMap<NeuronId, DecayingTrace>,
+    #[cfg_attr(feature = "checkpoint", serde(serialize_with = "crate::ordered_map"))]
     last_pre_spikes: HashMap<SynapseId, SimTime>,
+    #[cfg_attr(feature = "checkpoint", serde(serialize_with = "crate::ordered_map"))]
     last_post_spikes: HashMap<NeuronId, SimTime>,
     rate_correction: Option<RateCorrection>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 struct RateCorrection {
     tau_us: f32,
+    #[cfg_attr(feature = "checkpoint", serde(serialize_with = "crate::ordered_map"))]
     pre: HashMap<SynapseId, DecayingTrace>,
+    #[cfg_attr(feature = "checkpoint", serde(serialize_with = "crate::ordered_map"))]
     post: HashMap<NeuronId, DecayingTrace>,
 }
 

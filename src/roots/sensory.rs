@@ -4,6 +4,7 @@ use super::{Root, RootChannel, RootDirection, RootId};
 
 /// Stable sensory attachment for transduced root-channel spikes.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub struct SensoryRoot {
     root: Root,
 }

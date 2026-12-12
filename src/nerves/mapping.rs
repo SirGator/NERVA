@@ -49,9 +49,13 @@ pub enum MappingError {
 /// Each `(RootId, ChannelId)` identifies at most one fiber.
 /// Roots declare channel existence; fibers own endpoints, delays, and gains.
 #[derive(Clone, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub struct Mapping {
+    #[cfg_attr(feature = "checkpoint", serde(serialize_with = "crate::ordered_map"))]
     fibers: HashMap<FiberId, Fiber>,
+    #[cfg_attr(feature = "checkpoint", serde(serialize_with = "crate::ordered_map"))]
     sensory_channels: HashMap<(RootId, ChannelId), FiberId>,
+    #[cfg_attr(feature = "checkpoint", serde(serialize_with = "crate::ordered_map"))]
     motor_channels: HashMap<NeuronId, Vec<(RootId, ChannelId, FiberId)>>,
 }
 

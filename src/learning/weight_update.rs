@@ -4,6 +4,7 @@ use crate::primitives::Weight;
 
 /// How a local rule publishes its requested delta to a transmitted f32 weight.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub enum WeightUpdateMode {
     /// Historical rounded delta and f32 addition, without compensation.
     #[default]
@@ -15,6 +16,7 @@ pub enum WeightUpdateMode {
 /// Diagnostic filter of individual requested contributions before carry and bounds.
 /// Eligibility, chemistry, pair timing and neural dynamics remain unchanged.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub enum WeightContribution {
     #[default]
     All,

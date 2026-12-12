@@ -6,6 +6,7 @@ use super::Distance;
 
 /// Position in the simulation's configured three-dimensional coordinate space.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub struct Position3 {
     /// X coordinate.
     pub x: f32,

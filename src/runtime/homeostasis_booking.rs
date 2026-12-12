@@ -6,6 +6,7 @@ use crate::core::{NeuronId, SimTime};
 
 /// One queued recurring local-maintenance event.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub(crate) struct HomeostasisBooking {
     /// Timestamp at which maintenance will next run.
     pub(crate) time: SimTime,
@@ -15,6 +16,7 @@ pub(crate) struct HomeostasisBooking {
 
 /// Runtime-only index of one recurring maintenance booking per neuron.
 #[derive(Clone, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub(crate) struct HomeostasisBookings(BTreeMap<NeuronId, HomeostasisBooking>);
 
 impl HomeostasisBookings {

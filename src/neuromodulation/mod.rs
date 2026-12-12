@@ -15,6 +15,7 @@ pub use crate::core::{
 use crate::{core::SimTime, math::Position3D, primitives::ModulatorId};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub struct SpeciesKinetics {
     /// Geometry units squared per second; zero disables diffusion.
     pub diffusion: f64,
@@ -41,6 +42,7 @@ impl SpeciesKinetics {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub struct ChemicalConfig {
     pub species: [SpeciesKinetics; 3],
     /// Receptor sample-and-hold interval, owned/scheduled by the runtime.
@@ -95,6 +97,7 @@ impl ChemicalConfig {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 struct Pulse {
     source: ModulatorId,
     species: ChemicalSpecies,
@@ -106,6 +109,7 @@ struct Pulse {
 
 /// Bounded list of local releases; querying never alters concentrations/state.
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub struct ChemicalField {
     config: ChemicalConfig,
     clock: SimTime,

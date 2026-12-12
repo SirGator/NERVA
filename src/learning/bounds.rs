@@ -17,6 +17,7 @@ pub enum WeightBoundsError {
 
 /// Inclusive bounds for a non-negative synaptic weight magnitude.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub struct WeightBounds {
     min: Weight,
     max: Weight,

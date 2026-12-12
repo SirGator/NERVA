@@ -52,6 +52,7 @@ use super::{ChannelSpike, SensoryTransducer, TransductionError, pending::Pending
 /// # }
 /// ```
 #[derive(Clone, Debug)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub struct PoissonSensoryTransducer {
     seed: u64,
     pending: Pending<ReceptorSignal>,
@@ -105,6 +106,7 @@ impl SensoryTransducer for PoissonSensoryTransducer {
 }
 
 #[derive(Clone, Debug)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 struct PoissonChannel {
     rng: ChannelRng,
     anchor: SimTime,
@@ -175,6 +177,7 @@ impl PoissonChannel {
 // Specify the integer generator and the open uniform conversion locally so
 // coding does not depend on a platform RNG or on another architectural layer.
 #[derive(Clone, Debug)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 struct ChannelRng {
     state: u64,
 }

@@ -6,6 +6,7 @@ use super::{Root, RootChannel, RootDirection, RootId};
 
 /// One spike arriving at a motor-root channel.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub struct MotorOutput {
     /// Channel that received the spike.
     pub channel: ChannelId,
@@ -17,6 +18,7 @@ pub struct MotorOutput {
 
 /// Motor attachment that only records outputs; decoding remains separate.
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub struct MotorRoot {
     root: Root,
     outputs: Vec<MotorOutput>,

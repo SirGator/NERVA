@@ -16,6 +16,7 @@ use super::{
 
 /// Sign contributed by every outgoing synapse of a neuron.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub enum Polarity {
     /// Raises the postsynaptic membrane potential.
     Excitatory,
@@ -48,6 +49,7 @@ impl Polarity {
 
 /// Optional metadata used by adapters; it never changes spike dynamics.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub enum NeuronRole {
     /// Receives spikes from a sensory nerve mapping.
     Sensory,
@@ -75,6 +77,7 @@ pub struct HomeostaticState {
 
 /// One LIF cell with immutable identity/geometry/parameters and local state.
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub struct Neuron {
     id: NeuronId,
     position: Position3D,

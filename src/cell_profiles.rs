@@ -50,6 +50,7 @@ impl AreaWeights {
 /// Normalized overlapping Gaussian influences along a spatial x-axis.
 /// Width zero is an explicit sharp-boundary control, not the default.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub struct AreaField {
     x_min: f32,
     x_max: f32,

@@ -6,6 +6,7 @@ pub use crate::primitives::{SimTime, SimTimeError};
 
 /// Payload of an event consumed by the runtime.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub enum EventKind {
     /// A local test release or externally supplied chemical source event.
     /// Normal endogenous release is caused by the source neuron's own spikes.

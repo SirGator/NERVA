@@ -18,6 +18,7 @@ const NO_SYNAPSES: &[SynapseId] = &[];
 /// randomization and insertion order, which is essential for deterministic
 /// replay.
 #[derive(Clone, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub struct Network {
     neurons: BTreeMap<NeuronId, Neuron>,
     synapses: BTreeMap<SynapseId, Synapse>,

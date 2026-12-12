@@ -9,6 +9,7 @@ use super::{ConfigError, finite, non_negative, positive};
 /// gains are currents in potential units per second; threshold adaptation is
 /// measured directly in potential units.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub struct IntrinsicDynamicsConfig {
     /// Constant autonomous current added to the homeostatic intrinsic current.
     pub intrinsic_drive: f32,
@@ -79,6 +80,7 @@ impl Default for IntrinsicDynamicsConfig {
 
 /// Immutable parameters shared by one class of leaky integrate-and-fire cells.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub struct NeuronConfig {
     /// Passive membrane equilibrium.
     pub resting_potential: f32,

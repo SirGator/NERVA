@@ -4,10 +4,12 @@ use crate::core::NeuronId;
 
 /// Stable identity of a nerve fiber.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub struct FiberId(pub u64);
 
 /// Direction in which a fiber transports spikes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub enum FiberDirection {
     /// Root channel to a core neuron.
     Sensory,
@@ -17,6 +19,7 @@ pub enum FiberDirection {
 
 /// A fixed transport path. It never interprets the carried signal.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub struct Fiber {
     /// Stable fiber identity.
     pub id: FiberId,

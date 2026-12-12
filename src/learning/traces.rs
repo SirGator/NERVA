@@ -20,6 +20,7 @@ pub enum TraceError {
 
 /// A scalar trace with exact exponential decay between events.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub struct DecayingTrace {
     value: f32,
     updated_at: SimTime,

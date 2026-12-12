@@ -35,6 +35,7 @@ use super::CandidateSearchConfig;
 
 /// Immutable parameters for the M1.3 formation primitive.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub struct FormationConfig {
     /// Strict lower bound on a target cell's local incoming-growth request.
     pub growth_threshold: f32,

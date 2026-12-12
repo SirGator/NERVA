@@ -67,6 +67,7 @@ use crate::{
 /// the already-decayed eligibility value through [`UtilityContext`], so no
 /// second copy of `τ_e` can disagree with the runtime's copy.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub struct UtilityDynamicsConfig {
     /// Eligibility trace time constant `τ_e` in microseconds.
     pub eligibility_tau_us: f32,
@@ -104,6 +105,7 @@ impl Default for UtilityDynamicsConfig {
 /// Opt-in local retention of repeatedly useful excitatory or inhibitory
 /// connections, using whichever evidence the installed utility rule emits.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub struct UtilityConsolidationConfig {
     /// The updated utility must reach this gate on a confirming sample.
     pub threshold: f32,
@@ -192,6 +194,15 @@ pub struct UtilityContext<'a> {
 /// context. There is deliberately no access to the global network, so a
 /// utility rule cannot base its judgement on population statistics.
 pub trait UtilityRule {
+    /// Identify a stateless built-in when saving. Never persist a vtable or an address.
+    #[cfg(feature = "checkpoint")]
+    fn checkpoint_type(&self) -> std::any::TypeId
+    where
+        Self: 'static,
+    {
+        std::any::TypeId::of::<Self>()
+    }
+
     /// Opts in to evidence from a silent afferent that vetoed recruitment.
     fn uses_recruitment_veto(&self) -> bool {
         false

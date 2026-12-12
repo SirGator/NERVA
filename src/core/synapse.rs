@@ -18,6 +18,7 @@ use super::{
 /// signed [`SignalStrength`] amplitude is formed. This makes it impossible for
 /// an STDP update to flip cell polarity.
 #[derive(Clone, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub struct Synapse {
     /// Stable identity of this connection.
     pub(crate) id: SynapseId,

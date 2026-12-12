@@ -46,6 +46,7 @@ pub struct ConfirmedGrowthConfig {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 struct Site {
     domain: usize,
     target: NeuronId,
@@ -64,12 +65,14 @@ fn confirmation_range(
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 struct Challenge {
     source: NeuronId,
     count: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 struct Replacement {
     observations: NonZeroUsize,
     managed: BTreeMap<SynapseId, Option<Challenge>>,
@@ -112,6 +115,7 @@ impl Replacement {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub(crate) enum ConfirmedRouteMode {
     Exclusive,
     Exchange,
@@ -127,6 +131,7 @@ pub(crate) struct ConfirmedChanges {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub(crate) struct ConfirmedGrowth {
     delays: Vec<u64>,
     window: u64,

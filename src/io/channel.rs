@@ -8,6 +8,7 @@ use std::fmt;
 /// configuration. NERVA does not interpret the numeric value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub struct ChannelId(pub u64);
 
 impl ChannelId {

@@ -24,6 +24,7 @@ use replacement::{Replacement, Request};
 
 /// One local population competing for input from the given candidate sources.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub struct CoincidentGrowthPool {
     /// The matching recruitment pool already installed in the simulation.
     pub recruitment: RecruitmentPool,
@@ -156,6 +157,7 @@ impl CoincidentGrowthPool {
 /// Periodic pruning, checked at the first processed event batch at or after
 /// each deadline. Recurring maintenance provides these batches during silence.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub struct DevelopmentPruning {
     /// Local synaptic utility criterion.
     pub criterion: PruningConfig,
@@ -165,6 +167,7 @@ pub struct DevelopmentPruning {
 
 /// Configuration for structure changes after completed native event batches.
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub struct CoincidentDevelopmentConfig {
     /// Local recruitment pools and their anatomical sources.
     pub pools: Vec<CoincidentGrowthPool>,
@@ -243,6 +246,7 @@ impl fmt::Display for CoincidentDevelopmentError {
 impl Error for CoincidentDevelopmentError {}
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub(crate) struct CoincidentDevelopment {
     config: CoincidentDevelopmentConfig,
     targets: BTreeSet<NeuronId>,
@@ -254,6 +258,7 @@ pub(crate) struct CoincidentDevelopment {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 struct GrowthWindow {
     closes_at: SimTime,
     sources: BTreeSet<NeuronId>,

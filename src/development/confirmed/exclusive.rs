@@ -22,12 +22,14 @@ struct Requests {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 struct Challenge {
     target: NeuronId,
     count: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 struct Owner {
     synapse: SynapseId,
     target: NeuronId,
@@ -36,6 +38,7 @@ struct Owner {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub(super) struct ExclusiveRoutes {
     threshold: NonZeroUsize,
     mode: ConfirmedRouteMode,

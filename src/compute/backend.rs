@@ -20,6 +20,15 @@ use super::{DenseNeuronBatch, FlatNeuronInputs};
 /// CpuCompute preserves the original CPU arithmetic exactly. Future backends
 /// must declare numerical tolerances and replay guarantees explicitly.
 pub trait ComputeBackend {
+    /// Identify a stateless built-in when saving. Never persist a vtable or an address.
+    #[cfg(feature = "checkpoint")]
+    fn checkpoint_type(&self) -> std::any::TypeId
+    where
+        Self: 'static,
+    {
+        std::any::TypeId::of::<Self>()
+    }
+
     /// Independent exact diagnostic copy; unsupported backends return `None`.
     fn diagnostic_fork(&self) -> Option<Box<dyn ComputeBackend>> {
         None

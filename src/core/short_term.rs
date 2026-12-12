@@ -5,6 +5,7 @@ use std::{error::Error, fmt};
 /// Bounded Tsodyks-style resource depression and facilitation.
 /// This is an abstract release model, not a fitted biological parameter set.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub struct ShortTermConfig {
     /// Baseline available release utilization, in `(0, 1]`.
     pub utilization: f32,
@@ -37,6 +38,7 @@ impl ShortTermConfig {
 
 /// Release state is owned by its individual synapse and copied with it.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub struct ShortTermState {
     /// Resource fraction remaining after the last release.
     pub resources: f32,
