@@ -47,6 +47,8 @@ pub mod plan;
 pub mod pruning;
 /// Activity-dependent local replacement at a fixed incoming contact budget.
 pub mod regionalization;
+/// Adaptive sensory projection and recurrent contacts in independent spike episodes.
+pub mod sensory;
 /// Splits a signed local structural signal into growth and pruning requests.
 pub mod structural_drive;
 
@@ -61,4 +63,8 @@ pub use confirmed::{ConfirmedGrowthConfig, ConfirmedGrowthDomain};
 pub use formation::{CreatedSynapse, FormationConfig, FormationError};
 pub use plan::{DevelopmentPlan, DevelopmentPlanError, PlannedFormation, PlannedPruning};
 pub use pruning::{PruningConfig, PruningController, PruningError};
+pub use sensory::{
+    AdaptiveSensoryTissue, SensoryChanges, SensoryContact, SensoryError, SensoryEvidence,
+    SensoryPool, SensoryRules, SensorySource,
+};
 pub use structural_drive::{IncomingGrowthDrive, StructuralDriveError};

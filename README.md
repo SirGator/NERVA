@@ -65,6 +65,12 @@ decoding, then call `Simulation::validate_checkpoint` to check the graph,
 queued events, and clock bookings. Raw Serde bytes depend on field order,
 enum order, and enabled features.
 
+[`development::AdaptiveSensoryTissue`](docs/adaptive-sensory-tissue.md)
+runs independent spike episodes on a receptor geometry and sparse local
+candidate pools. Cells adapt afferents, recurrent sources, delays, weights
+and thresholds. The example in the guide shows how two coactive channels
+can recruit a more distant input. Use `respond` for frozen probes.
+
 With the `development` feature, install recruitment pools with
 `Simulation::with_recruitment_window`, then attach a
 `CoincidentDevelopmentConfig` with `Simulation::with_coincident_development`.
