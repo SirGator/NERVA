@@ -20,6 +20,8 @@ pub mod pair_stdp;
 pub mod rule;
 /// Transient confirmation of local sensory effects.
 pub mod sensory_trace;
+/// Saturating evidence for a directed pair of local events.
+pub mod successor_contact;
 /// Analytically decaying local traces.
 pub mod traces;
 /// Synapse-local structural utility evidence and memory boundary.
@@ -35,6 +37,7 @@ pub use homeostasis::{HomeostasisError, HomeostaticChange, LocalHomeostasis};
 pub use pair_stdp::{PairStdp, PairStdpError, ThreeFactorConfig};
 pub use rule::{DelayedLearningUpdate, NoPlasticity, PlasticityRule};
 pub use sensory_trace::{SensoryTrace, SensoryTransition};
+pub use successor_contact::SuccessorContact;
 pub use traces::{DecayingTrace, TraceError};
 pub use utility::{
     NoUtility, UtilityConsolidationConfig, UtilityContext, UtilityDynamicsConfig, UtilityRule,

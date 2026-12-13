@@ -91,6 +91,16 @@ does not adjust weights or establish who caused an observed effect.
 [Transition tests](tests/sensory_trace.rs) cover sparse state restoration
 and interruption of a confirmation sequence.
 
+[`learning::SuccessorContact`](src/learning/successor_contact.rs) records
+evidence for one directed pair of events in a single byte. During learning,
+call `update(previous, current)` with activity at the source in the preceding
+observation and at the target now. The second coincidence confirms the
+contact. Intervening mismatches leave earlier evidence intact. During
+recall, read `confirmed()` without updating. The caller retains the previous
+activity and chooses when to observe or recall. Repeated coincidences can
+also confirm incidental pairs. With `checkpoint` enabled, the serialized
+count must be 0, 1 or 2.
+
 `PairStdp::with_arrival_confirmation` can route a cell's selected incoming
 synapses to observation-based plasticity. A separately configured afferent
 confirms a preceding candidate arrival inside a strict time window. The
