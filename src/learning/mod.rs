@@ -18,6 +18,8 @@ pub mod homeostasis;
 pub mod pair_stdp;
 /// Runtime-facing local plasticity trait.
 pub mod rule;
+/// Transient confirmation of local sensory effects.
+pub mod sensory_trace;
 /// Analytically decaying local traces.
 pub mod traces;
 /// Synapse-local structural utility evidence and memory boundary.
@@ -32,6 +34,7 @@ pub use excitatory_utility::{ExcitatoryCausalUtility, ExcitatoryRecruitmentUtili
 pub use homeostasis::{HomeostasisError, HomeostaticChange, LocalHomeostasis};
 pub use pair_stdp::{PairStdp, PairStdpError, ThreeFactorConfig};
 pub use rule::{DelayedLearningUpdate, NoPlasticity, PlasticityRule};
+pub use sensory_trace::{SensoryTrace, SensoryTransition};
 pub use traces::{DecayingTrace, TraceError};
 pub use utility::{
     NoUtility, UtilityConsolidationConfig, UtilityContext, UtilityDynamicsConfig, UtilityRule,

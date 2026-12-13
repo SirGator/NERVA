@@ -80,6 +80,17 @@ sample and reaches a local gate. The pruning controller uses that synapse's
 effective time constant. Utility still decays during silence and a later
 nonpositive sample can return it to the faster rate.
 
+[`learning::SensoryTrace<T>`](src/learning/sensory_trace.rs) is an opt-in
+memory for one discrete sensory input. A change coinciding with a motor
+copy marks the previous raw value. Two consecutive quiet predictions
+confirmed by observations stabilize it. If an unexpected change occurs
+elsewhere, an unchanged input can project its stored value until its next
+local change. Keep raw samples separate from this projection. The caller
+owns the input layout, prediction and change detector. This primitive
+does not adjust weights or establish who caused an observed effect.
+[Transition tests](tests/sensory_trace.rs) cover sparse state restoration
+and interruption of a confirmation sequence.
+
 `PairStdp::with_arrival_confirmation` can route a cell's selected incoming
 synapses to observation-based plasticity. A separately configured afferent
 confirms a preceding candidate arrival inside a strict time window. The
