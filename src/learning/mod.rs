@@ -4,12 +4,18 @@
 //! event timestamps. It has no dependency on environments, roots, metrics, or
 //! a global objective.
 
+/// Shared coincidence gates for neighboring activity.
+pub mod adjacent;
 /// Optional local confirmation of delayed afferent arrivals.
 pub mod arrival_confirmation;
 /// Hard bounds for non-negative synaptic weight magnitudes.
 pub mod bounds;
 /// Optional fixed-budget competition among excitatory incoming synapses.
 pub mod competition;
+/// Reversible local confirmation with history-dependent protection.
+pub mod context_contact;
+/// Bounded support for an afferent shared by several contexts.
+pub mod context_support;
 /// Excitatory causal utility rule.
 pub mod excitatory_utility;
 /// Per-neuron cellular and structural homeostasis.
@@ -29,9 +35,12 @@ pub mod utility;
 /// Opt-in compensated publication of synaptic learning mass.
 pub mod weight_update;
 
+pub use adjacent::AdjacentContacts;
 pub use arrival_confirmation::{ArrivalConfirmationConfig, ArrivalConfirmationSite};
 pub use bounds::{WeightBounds, WeightBoundsError};
 pub use competition::{CompetitionError, CompetitionEvent, CompetitionPool, IncomingCompetition};
+pub use context_contact::ContextContact;
+pub use context_support::ContextSupport;
 pub use excitatory_utility::{ExcitatoryCausalUtility, ExcitatoryRecruitmentUtility};
 pub use homeostasis::{HomeostasisError, HomeostaticChange, LocalHomeostasis};
 pub use pair_stdp::{PairStdp, PairStdpError, ThreeFactorConfig};

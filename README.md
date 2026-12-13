@@ -108,6 +108,20 @@ activity and chooses when to observe or recall. Repeated coincidences can
 also confirm incidental pairs. With `checkpoint` enabled, the serialized
 count must be 0, 1 or 2.
 
+[`learning::ContextContact`](src/learning/context_contact.rs) is a reversible
+one-byte gate. Two matching observations open it. A third protects it from
+one mismatch. Two consecutive observed mismatches close it from any state.
+An absent context leaves the gate unchanged. The optional one-byte
+[`learning::ContextSupport`](src/learning/context_support.rs) accumulates
+coincidences across contexts that share an afferent. Its score rises by two
+on a match and falls by one on a mismatch, bounded between 0 and 31.
+[`learning::AdjacentContacts`](src/learning/adjacent.rs) shares four gates
+across a strip. An active center updates one contact per side according
+to its neighbor's activity and the supplied coincidence. Both projections
+remain separate at recall, including when both fire at the same site.
+The host supplies local activity, sharing and the recall threshold. These
+opt-in primitives leave the default simulation and Pair-STDP unchanged.
+
 `PairStdp::with_arrival_confirmation` can route a cell's selected incoming
 synapses to observation-based plasticity. A separately configured afferent
 confirms a preceding candidate arrival inside a strict time window. The
