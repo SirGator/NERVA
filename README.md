@@ -45,7 +45,8 @@ Optional Cargo features expose additional library modules:
 
 - `diagnostics`: read-only event inspection, snapshots, and metrics
 - `visualization`: CSV and JSON exports
-- `development`: local growth, candidate search, coincident formation, and utility pruning
+- `development`: local growth, candidate search, coincident formation, utility pruning,
+  and [emergent functional regionalization](docs/emergent-functional-regionalization.md)
 - `checkpoint` enables Serde for CPU execution state, including queues and local plasticity
 - `cuda`: experimental CUDA neuron backend using the optional `cudarc` dependency
 

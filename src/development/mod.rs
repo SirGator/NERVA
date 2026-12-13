@@ -3,7 +3,9 @@
 //! M1.1 starts deliberately small: a neuron's local structural drive is an
 //! **incoming growth demand** signal, and M1.2/M1.3 may form at most one
 //! incoming synapse per target cell and explicit development step. There is
-//! no global objective, population statistic, field, or topology command here.
+//! no global objective, population statistic, field, or topology command in
+//! that mechanism. The separate optional [`regionalization`] experiment uses
+//! a scalar field transported along the incoming contacts of a sparse graph.
 //!
 //! ## Direction
 //!
@@ -43,6 +45,8 @@ pub mod formation;
 pub mod plan;
 /// Synapse-local pruning based on a smoothed utility criterion.
 pub mod pruning;
+/// Activity-dependent local replacement at a fixed incoming contact budget.
+pub mod regionalization;
 /// Splits a signed local structural signal into growth and pruning requests.
 pub mod structural_drive;
 
