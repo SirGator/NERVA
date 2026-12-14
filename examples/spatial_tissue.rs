@@ -10,11 +10,35 @@ use nerva::{
     system::{ChannelBinding, EffectorConfig, FieldMode, SensorConfig, SynapseProfile},
 };
 use std::{
-    cell::Cell,
+    cell::RefCell,
     collections::{BTreeMap, VecDeque},
     error::Error,
     rc::Rc,
 };
+
+#[cfg(feature = "development")]
+#[path = "spatial_tissue/diagnostics.rs"]
+mod diagnostics;
+#[path = "spatial_tissue/transfer.rs"]
+mod transfer;
+#[cfg(feature = "development")]
+#[path = "spatial_tissue/transfer_learning.rs"]
+mod transfer_learning;
+
+const INPUT_START_US: u64 = 1_000;
+const INPUT_INTERVAL_US: u64 = 5_000;
+const INPUT_WINDOWS: u64 = 18;
+#[cfg(feature = "development")]
+const LAST_INPUT_US: u64 = INPUT_START_US + (INPUT_WINDOWS - 1) * INPUT_INTERVAL_US;
+const HORIZON: SimTime = SimTime(128_000);
+const DEVICE_SYNAPSE: SynapseProfile = SynapseProfile {
+    weight: 1.3,
+    delay_us: 100,
+    plastic: false,
+    short_term: None,
+};
+const DEVICE_DELAY_US: u64 = 25;
+const SENSOR_CHANNELS: u64 = 64;
 
 struct PulseSource(VecDeque<ReceptorSignal>);
 impl Receptor for PulseSource {
@@ -24,10 +48,10 @@ impl Receptor for PulseSource {
     }
 }
 
-struct PulseCounter(Rc<Cell<usize>>);
-impl Effector for PulseCounter {
-    fn apply(&mut self, _: EffectorSignal) {
-        self.0.set(self.0.get() + 1);
+struct PulseRecorder(Rc<RefCell<Vec<EffectorSignal>>>);
+impl Effector for PulseRecorder {
+    fn apply(&mut self, signal: EffectorSignal) {
+        self.0.borrow_mut().push(signal);
     }
 }
 
@@ -65,13 +89,82 @@ fn sites() -> [RegionConfig; 3] {
     )
 }
 
-fn probe(mode: FieldMode, seed: u64) -> Result<(usize, usize), Box<dyn Error>> {
-    let mut system = NervousSystem::new(SystemConfig {
-        field_mode: mode,
-        seed,
-        ..Default::default()
-    })?;
-    let ids = system.spawn_regions(sites())?;
+struct Trial {
+    system: NervousSystem,
+    site_of: BTreeMap<NeuronId, usize>,
+    output: Rc<RefCell<Vec<EffectorSignal>>>,
+}
+
+#[derive(Clone, Copy)]
+struct TransferPlasticity {
+    rate_scale: f32,
+    max_weight: f32,
+    window_us: u64,
+}
+
+#[derive(Clone, Copy)]
+struct TissueParameters {
+    inhibition_scale: f32,
+    recurrent_weight_scale: f32,
+    threshold_adaptation: f32,
+    transfer_plasticity: Option<TransferPlasticity>,
+    #[cfg(feature = "development")]
+    directed_growth: Option<nerva::system::DirectedGrowthConfig>,
+}
+
+impl Default for TissueParameters {
+    fn default() -> Self {
+        Self {
+            inhibition_scale: 1.,
+            recurrent_weight_scale: 1.,
+            threshold_adaptation: 0.,
+            transfer_plasticity: None,
+            #[cfg(feature = "development")]
+            directed_growth: None,
+        }
+    }
+}
+
+fn reference_exposures() -> VecDeque<ReceptorSignal> {
+    let mut exposures = VecDeque::new();
+    for window in 0..INPUT_WINDOWS {
+        let time = INPUT_START_US + window * INPUT_INTERVAL_US;
+        for channel in 0..SENSOR_CHANNELS {
+            if (channel + window) % 4 != 0 {
+                exposures.push_back(ReceptorSignal {
+                    at: SimTime(time),
+                    channel: ChannelId(channel),
+                    value: 1.,
+                });
+            }
+        }
+    }
+    exposures
+}
+
+fn trial(
+    config: SystemConfig,
+    parameters: TissueParameters,
+    exposures: VecDeque<ReceptorSignal>,
+) -> Result<Trial, Box<dyn Error>> {
+    let mut system = NervousSystem::new(config)?;
+    #[cfg(feature = "development")]
+    if let Some(config) = parameters.directed_growth {
+        system = system.with_directed_growth(config)?;
+    }
+    let mut sites = sites();
+    for site in &mut sites {
+        site.regulation.inhibitory_gain *= parameters.inhibition_scale;
+        site.synapses.weight *= parameters.recurrent_weight_scale;
+        site.neurons.base.intrinsic.threshold_adaptation_gain = parameters.threshold_adaptation;
+        if let Some(plasticity) = parameters.transfer_plasticity {
+            site.plasticity.learning_rate *= plasticity.rate_scale;
+            site.plasticity.depression_rate *= plasticity.rate_scale;
+            site.plasticity.max_weight = plasticity.max_weight;
+            site.plasticity.window_us = plasticity.window_us;
+        }
+    }
+    let ids = system.spawn_regions(sites)?;
     let site_of: BTreeMap<NeuronId, usize> = ids
         .iter()
         .enumerate()
@@ -89,52 +182,53 @@ fn probe(mode: FieldMode, seed: u64) -> Result<(usize, usize), Box<dyn Error>> {
             .map(|i| ChannelBinding {
                 channel: ChannelId(i as u64),
                 cell: i * stride,
-                delay_us: 25,
+                delay_us: DEVICE_DELAY_US,
                 gain: 1.,
             })
             .collect()
     };
-    let synapses = SynapseProfile {
-        weight: 1.3,
-        delay_us: 100,
-        plastic: false,
-        short_term: None,
-    };
-    let channel_count = 64;
-    let mut exposures = VecDeque::new();
-    for time in (1_000..90_000).step_by(5_000) {
-        for channel in 0..channel_count {
-            if (channel + time / 5_000) % 4 != 0 {
-                exposures.push_back(ReceptorSignal {
-                    at: SimTime(time as u64),
-                    channel: ChannelId(channel as u64),
-                    value: 1.,
-                });
-            }
-        }
-    }
     system.attach_sensor(
         ids[0],
         SensorConfig {
             name: "Synthetic pulses".into(),
-            channels: ports(channel_count, 16),
+            channels: ports(SENSOR_CHANNELS as usize, 16),
             fan_in: 1,
-            synapses,
+            synapses: DEVICE_SYNAPSE,
             adaptation: 0.,
         },
         PulseSource(exposures),
     )?;
-    let output = Rc::new(Cell::new(0));
+    let output = Rc::new(RefCell::new(Vec::new()));
     system.attach_effector(
         ids[1],
         EffectorConfig {
             name: "Pulse counter".into(),
             channels: ports(16, 113),
-            synapses,
+            synapses: DEVICE_SYNAPSE,
         },
-        PulseCounter(output.clone()),
+        PulseRecorder(output.clone()),
     )?;
+    Ok(Trial {
+        system,
+        site_of,
+        output,
+    })
+}
 
+fn probe(mode: FieldMode, seed: u64) -> Result<(usize, usize), Box<dyn Error>> {
+    let Trial {
+        mut system,
+        site_of,
+        output,
+    } = trial(
+        SystemConfig {
+            field_mode: mode,
+            seed,
+            ..Default::default()
+        },
+        TissueParameters::default(),
+        reference_exposures(),
+    )?;
     let internal = system
         .network()
         .neurons()
@@ -151,7 +245,7 @@ fn probe(mode: FieldMode, seed: u64) -> Result<(usize, usize), Box<dyn Error>> {
                 .is_some_and(|(a, b)| a != b)
         })
         .count();
-    let report = system.run_until(SimTime(128_000))?;
+    let report = system.run_until(HORIZON)?;
     let mut spikes = [0; 3];
     for event in system.event_log() {
         if let ObservationEvent::SpikeEmitted(spike) = event
@@ -166,17 +260,35 @@ fn probe(mode: FieldMode, seed: u64) -> Result<(usize, usize), Box<dyn Error>> {
     println!(
         "{mode:?} seed={seed} internal={internal} synapses={budget} initial_cross_site={cross_site}          spikes={spikes:?} total={} motor={}",
         report.spikes_emitted,
-        output.get()
+        output.borrow().len()
     );
     Ok((system.network().neuron_count(), budget))
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let seed = std::env::args()
-        .nth(1)
-        .map(|s| s.parse())
-        .transpose()?
-        .unwrap_or(42);
+    let mut args = std::env::args().skip(1);
+    let first = args.next();
+    if first.as_deref() == Some("--transfer") {
+        return transfer::run(args);
+    }
+    if first.as_deref() == Some("--learn-transfer") {
+        #[cfg(feature = "development")]
+        return transfer_learning::run(args);
+        #[cfg(not(feature = "development"))]
+        return Err("--learn-transfer requires the development feature".into());
+    }
+    if first.as_deref() == Some("--diagnose") {
+        #[cfg(feature = "development")]
+        return diagnostics::run(
+            args.next()
+                .map(|seed| seed.parse())
+                .transpose()?
+                .unwrap_or(42),
+        );
+        #[cfg(not(feature = "development"))]
+        return Err("--diagnose requires the development feature".into());
+    }
+    let seed = first.map(|s| s.parse()).transpose()?.unwrap_or(42);
     let smooth = probe(FieldMode::Smooth, seed)?;
     assert_eq!(probe(FieldMode::Sharp, seed)?, smooth);
     assert_eq!(probe(FieldMode::Homogeneous, seed)?, smooth);

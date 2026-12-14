@@ -1392,6 +1392,24 @@ impl<R: PlasticityRule> Simulation<R> {
         })
     }
 
+    /// Sets plasticity flags in one transaction at a paused boundary.
+    pub fn set_synapses_plastic(
+        &mut self,
+        ids: &[SynapseId],
+        plastic: bool,
+    ) -> Result<(), SimulationError> {
+        self.ensure_not_poisoned()?;
+        self.transaction(|simulation| {
+            for &id in ids {
+                simulation.update_synapse_inner(id, |synapse| {
+                    synapse.set_plastic(plastic);
+                    Ok(())
+                })?;
+            }
+            Ok(())
+        })
+    }
+
     fn update_synapse_inner(
         &mut self,
         synapse_id: SynapseId,

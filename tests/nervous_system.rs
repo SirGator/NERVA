@@ -530,3 +530,69 @@ fn coactive_cells_can_replace_an_input_across_construction_sites() {
         candidate
     );
 }
+
+#[cfg(feature = "development")]
+#[test]
+fn directed_growth_rejects_backward_sources_and_preserves_a_spent_budget() {
+    let mut system = NervousSystem::new(SystemConfig {
+        fan_in: 1,
+        ..Default::default()
+    })
+    .unwrap()
+    .with_directed_growth(nerva::system::DirectedGrowthConfig {
+        min_dx: 0.75,
+        max_distance: 1.4,
+        replacements_per_cell: 1,
+        max_active_bins: 16,
+    })
+    .unwrap();
+    let mut target_site = tissue(2, 0., 1.);
+    target_site.growth.locality = 1.;
+    target_site.growth.length = 0.1;
+    target_site.growth.adaptation = 1.;
+    target_site.synapses = SynapseProfile {
+        weight: 0.02,
+        ..peripheral_link()
+    };
+    let mut left = target_site;
+    left.geometry.center.x = -1.;
+    let mut right = target_site;
+    right.geometry.center.x = 1.;
+    system.spawn_regions([target_site, left, right]).unwrap();
+    let target = NeuronId(0);
+    let incoming = |system: &NervousSystem| {
+        let edge = system
+            .network()
+            .incoming_synapses(target)
+            .unwrap()
+            .next()
+            .unwrap();
+        (edge.id(), edge.pre())
+    };
+    let original = incoming(&system);
+    for (window, source, spacing) in [
+        (0, NeuronId(4), 4_000),
+        (1, NeuronId(2), 2_000),
+        (2, NeuronId(2), 4_000),
+        (3, NeuronId(3), 4_000),
+    ] {
+        for at in (window * 64_000 + 1_000..window * 64_000 + 60_000).step_by(spacing) {
+            system
+                .schedule_external_input(SimTime(at), target, 2.)
+                .unwrap();
+            system
+                .schedule_external_input(SimTime(at), source, 2.)
+                .unwrap();
+        }
+        system.run_until(SimTime((window + 1) * 64_000)).unwrap();
+        assert_eq!(system.network().synapse_count(), 6);
+        match window {
+            0 | 1 => assert_eq!(incoming(&system), original),
+            2 | 3 => {
+                assert_ne!(incoming(&system).0, original.0);
+                assert_eq!(incoming(&system).1, NeuronId(2));
+            }
+            _ => unreachable!(),
+        }
+    }
+}

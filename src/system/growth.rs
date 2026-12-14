@@ -2,7 +2,7 @@
 
 use super::{GrowthField, SynapseProfile, SystemError, topology};
 use crate::{
-    core::{NeuronId, NeuronRole, SimTime, Spike, Synapse, SynapseId},
+    core::{Neuron, NeuronId, NeuronRole, Polarity, SimTime, Spike, Synapse, SynapseId},
     development::{SensoryEvidence, SensoryRules, regionalization::covariance},
     learning::SpatialPlasticity,
     rng::DeterministicRng,
@@ -14,6 +14,43 @@ use std::{
     sync::Arc,
 };
 
+/// Limits optional excitatory replacement in the positive x direction.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DirectedGrowthConfig {
+    /// Minimum positive displacement along x, in geometry units.
+    pub min_dx: f32,
+    /// Maximum Euclidean distance, in geometry units.
+    pub max_distance: f32,
+    /// Total number of successful replacements allowed per cell.
+    pub replacements_per_cell: usize,
+    /// Largest number of occupied target bins that allows replacement.
+    pub max_active_bins: u32,
+}
+
+impl DirectedGrowthConfig {
+    fn validate(self) -> Result<(), SystemError> {
+        if !self.min_dx.is_finite()
+            || self.min_dx <= 0.
+            || !self.max_distance.is_finite()
+            || self.max_distance < self.min_dx
+            || self.replacements_per_cell == 0
+            || !(1..=64).contains(&self.max_active_bins)
+        {
+            return Err(SystemError::Invalid("invalid directed growth limits"));
+        }
+        Ok(())
+    }
+
+    fn candidates<'a>(self, sources: &'a [&Neuron], target: &Neuron) -> &'a [&'a Neuron] {
+        let x = f64::from(target.position().x);
+        let lower = x - f64::from(self.max_distance);
+        let upper = x - f64::from(self.min_dx);
+        let from = sources.partition_point(|cell| f64::from(cell.position().x) < lower);
+        let to = sources.partition_point(|cell| f64::from(cell.position().x) <= upper);
+        &sources[from..to]
+    }
+}
+
 #[derive(Clone)]
 pub(super) enum Sources {
     Tissue,
@@ -24,6 +61,7 @@ pub(super) enum Sources {
 pub(super) struct Row {
     target: NeuronId,
     first_window: u64,
+    replacements: usize,
     slots: Vec<SynapseId>,
     support: Vec<u8>,
     sources: Sources,
@@ -44,6 +82,7 @@ impl Row {
         Self {
             target,
             first_window: 0,
+            replacements: 0,
             slots: edges.iter().map(Synapse::id).collect(),
             support: vec![0; edges.len()],
             sources,
@@ -61,6 +100,7 @@ pub(super) struct SynapticGrowth {
     last_window: Option<u64>,
     spikes: BTreeMap<NeuronId, u64>,
     rows: Vec<Row>,
+    directed: Option<DirectedGrowthConfig>,
 }
 
 impl SynapticGrowth {
@@ -76,7 +116,14 @@ impl SynapticGrowth {
             last_window: None,
             spikes: BTreeMap::new(),
             rows: Vec::new(),
+            directed: None,
         })
+    }
+
+    pub fn set_directed(&mut self, config: DirectedGrowthConfig) -> Result<(), SystemError> {
+        config.validate()?;
+        self.directed = Some(config);
+        Ok(())
     }
 
     pub fn is_enabled(&self) -> bool {
@@ -136,17 +183,34 @@ impl SynapticGrowth {
         let mut added = Vec::new();
         let mut proposed = BTreeSet::new();
         let history = |source| self.spikes.get(&source).copied().unwrap_or(0);
-        let active_tissue: Vec<_> = self
+        let mut active_tissue: Vec<_> = self
             .spikes
             .keys()
             .filter_map(|&id| net.neuron(id))
             .filter(|cell| cell.role() == Some(NeuronRole::Processing))
             .collect();
+        if self.directed.is_some() {
+            active_tissue.sort_unstable_by(|a, b| {
+                a.position()
+                    .x
+                    .total_cmp(&b.position().x)
+                    .then(a.id().cmp(&b.id()))
+            });
+        }
         for row in &mut rows {
             if window < row.first_window {
                 continue;
             }
             let response = history(row.target);
+            let directed = self
+                .directed
+                .filter(|_| matches!(row.sources, Sources::Tissue));
+            if let Some(config) = directed
+                && (row.replacements >= config.replacements_per_cell
+                    || response.count_ones() > config.max_active_bins)
+            {
+                continue;
+            }
             let slot = (window % row.slots.len() as u64) as usize;
             let post = net.neuron(row.target).unwrap();
             let lag_and_arrivals = |edge: &Synapse| {
@@ -180,15 +244,31 @@ impl SynapticGrowth {
                 .collect();
             let mut rng = DeterministicRng::new(seed ^ window.rotate_left(32) ^ old.id().0);
             let old_polarity = net.neuron(old.pre()).unwrap().polarity();
+            if directed.is_some() && old_polarity != Polarity::Excitatory {
+                continue;
+            }
             let valid = |cell: &&crate::core::Neuron| {
                 cell.id() != row.target
                     && cell.polarity() == old_polarity
                     && !occupied.contains(&cell.id())
                     && !proposed.contains(&(cell.id(), row.target))
                     && cell.position().distance_to(post.position()).is_finite()
+                    && directed.is_none_or(|config| {
+                        let dx = f64::from(post.position().x) - f64::from(cell.position().x);
+                        dx >= f64::from(config.min_dx)
+                            && topology::distance(cell.position(), post.position())
+                                <= f64::from(config.max_distance)
+                    })
             };
             let candidates: Vec<_> = match &row.sources {
-                Sources::Tissue => active_tissue.iter().copied().filter(valid).collect(),
+                Sources::Tissue => directed
+                    .map_or(active_tissue.as_slice(), |config| {
+                        config.candidates(&active_tissue, post)
+                    })
+                    .iter()
+                    .copied()
+                    .filter(valid)
+                    .collect(),
                 Sources::Sensory(ids) => ids
                     .iter()
                     .filter(|&&id| history(id) != 0)
@@ -257,6 +337,9 @@ impl SynapticGrowth {
                 removed.push(row.slots[slot]);
                 row.slots[slot] = edge.id();
                 row.support[slot] = 0;
+                if directed.is_some() {
+                    row.replacements += 1;
+                }
                 added.push(edge);
             }
         }

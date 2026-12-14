@@ -1329,6 +1329,27 @@ fn weight_batch_is_atomic_and_leaves_in_flight_amplitude_unchanged() {
 }
 
 #[test]
+fn plasticity_batch_is_atomic_and_preserves_pending_transmission() {
+    let mut sim = simulation(connected_network(Polarity::Excitatory), NoPlasticity);
+    let edge = SynapseId(1);
+    sim.schedule_external_input(SimTime::ZERO, NeuronId(1), 1.0)
+        .unwrap();
+    sim.run_until(SimTime::ZERO).unwrap();
+    let before = sim.network().clone();
+
+    assert!(matches!(
+        sim.set_synapses_plastic(&[edge, SynapseId(999)], false),
+        Err(SimulationError::UnknownSynapse(SynapseId(999)))
+    ));
+    assert_eq!(sim.network(), &before);
+    sim.set_synapses_plastic(&[edge], false).unwrap();
+    assert!(!sim.network().synapse(edge).unwrap().is_plastic());
+    assert_eq!(sim.pending_event_count(), 1);
+    sim.run_until(SimTime(5)).unwrap();
+    assert_eq!(sim.network().neuron(NeuronId(2)).unwrap().spike_count(), 1);
+}
+
+#[test]
 fn transmission_block_cancels_travelling_inputs_and_preserves_other_inputs() {
     let mut simulation = simulation(connected_network(Polarity::Excitatory), NoPlasticity);
     simulation

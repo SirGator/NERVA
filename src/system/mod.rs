@@ -7,6 +7,8 @@ mod region;
 mod topology;
 
 pub use devices::{ChannelBinding, EffectorConfig, SensorConfig};
+#[cfg(feature = "development")]
+pub use growth::DirectedGrowthConfig;
 pub use region::{
     CellProfile, FieldMode, GeometryConfig, GrowthField, LinkConfig, NeuralSpace, NeuronProfile,
     PlasticityConfig, PopulationConfig, Region, RegionConfig, RegionField, RegionId,
@@ -20,6 +22,7 @@ use crate::{
     core::{ChemicalSpecies, Network, Neuron, NeuronId, NeuronRole, Polarity, SimTime, SynapseId},
     learning::{PairStdp, SpatialPlasticity},
     neuromodulation::ChemicalConfig,
+    primitives::Weight,
     rng::DeterministicRng,
     runtime::{ObservationEvent, RunReport, Simulation, SimulationError},
 };
@@ -174,6 +177,16 @@ impl NervousSystem {
     pub fn with_compute_backend(mut self, backend: impl ComputeBackend + 'static) -> Self {
         self.simulation = self.simulation.with_compute_backend(backend);
         self
+    }
+
+    /// Sets bounded directional replacement for processing tissue.
+    #[cfg(feature = "development")]
+    pub fn with_directed_growth(
+        mut self,
+        config: DirectedGrowthConfig,
+    ) -> Result<Self, SystemError> {
+        self.growth.set_directed(config)?;
+        Ok(self)
     }
 
     pub fn space(&self) -> &NeuralSpace {
@@ -452,6 +465,24 @@ impl NervousSystem {
             #[cfg(feature = "development")]
             self.growth.clear();
         }
+    }
+
+    /// Assigns synapse weights atomically at the current simulation boundary.
+    /// Pending arrivals retain the amplitudes captured when they were emitted.
+    pub fn set_synapse_weights(
+        &mut self,
+        updates: &[(SynapseId, Weight)],
+    ) -> Result<(), SystemError> {
+        Ok(self.simulation.set_synapse_weights(updates)?)
+    }
+
+    /// Enables or disables weight plasticity on the selected contacts in one transaction.
+    pub fn set_synapses_plastic(
+        &mut self,
+        ids: &[SynapseId],
+        plastic: bool,
+    ) -> Result<(), SystemError> {
+        Ok(self.simulation.set_synapses_plastic(ids, plastic)?)
     }
 
     /// Interrupts selected contacts including pulses already in flight.
