@@ -1,5 +1,8 @@
 # Spatial tissue
 
+The [tissue stability study](tissue-stability.md) records the radial-growth
+diagnostics, local regulation, and the controlled scaling and learning runs.
+
 `NervousSystem` runs one graph and one event queue. A `RegionConfig` describes
 a population of new cells and a spatial contribution to tissue properties.
 Each construction site has a centre, a Gaussian spread along each of the

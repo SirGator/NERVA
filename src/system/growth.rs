@@ -2,7 +2,10 @@
 
 use super::{GrowthField, SynapseProfile, SystemError, topology};
 use crate::{
-    core::{Network, Neuron, NeuronId, NeuronRole, Polarity, SimTime, Spike, Synapse, SynapseId},
+    core::{
+        Network, Neuron, NeuronId, NeuronRole, Polarity, ShortTermConfig, SimTime, Spike, Synapse,
+        SynapseId,
+    },
     development::{SensoryEvidence, SensoryRules, regionalization::covariance},
     learning::SpatialPlasticity,
     primitives::Weight,
@@ -39,6 +42,116 @@ pub struct RadialGrowthConfig {
     pub replacements_per_cell: usize,
     /// Largest number of occupied target bins that allows replacement.
     pub max_active_bins: u32,
+}
+
+/// Local regulation at the boundary of each observed growth window.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TissueRegulationConfig {
+    /// Optional upper bound on the sum of incoming excitatory tissue weights.
+    pub excitatory_budget: Option<f32>,
+    /// Inhibitory weight step per unit of signed occupied-bin fraction error.
+    pub inhibitory_step: f32,
+    /// Desired occupied bins out of 64 in a target's local window.
+    pub target_active_bins: u32,
+}
+
+impl TissueRegulationConfig {
+    fn validate(self) -> Result<(), SystemError> {
+        if self
+            .excitatory_budget
+            .is_some_and(|x| !x.is_finite() || x <= 0.)
+            || !self.inhibitory_step.is_finite()
+            || self.inhibitory_step < 0.
+            || self.target_active_bins > 64
+        {
+            return Err(SystemError::Invalid("invalid local tissue regulation"));
+        }
+        Ok(())
+    }
+
+    fn regulate(
+        self,
+        network: &Network,
+        targets: impl Iterator<Item = NeuronId>,
+        history: impl Fn(NeuronId) -> u64,
+        removed: &[SynapseId],
+        added: &mut [Synapse],
+        weights: &mut Vec<(SynapseId, Weight)>,
+    ) -> Result<(), SystemError> {
+        let removed: BTreeSet<_> = removed.iter().copied().collect();
+        let new_by_target: BTreeMap<_, _> = added
+            .iter()
+            .enumerate()
+            .filter(|(_, edge)| {
+                let source = network.neuron(edge.pre()).unwrap();
+                source.role() == Some(NeuronRole::Processing)
+                    && source.polarity() == Polarity::Excitatory
+            })
+            .map(|(index, edge)| (edge.post(), index))
+            .collect();
+        let mut edits: BTreeMap<_, _> = weights.drain(..).collect();
+        for target in targets {
+            let incoming = network.incoming_synapses(target).unwrap().filter(|edge| {
+                edge.is_enabled()
+                    && !removed.contains(&edge.id())
+                    && network.neuron(edge.pre()).unwrap().role() == Some(NeuronRole::Processing)
+            });
+            let mut positive = Vec::new();
+            let error = (f64::from(history(target).count_ones())
+                - f64::from(self.target_active_bins))
+                / 64.;
+            for edge in incoming {
+                let old = edits
+                    .get(&edge.id())
+                    .copied()
+                    .unwrap_or_else(|| edge.weight());
+                match network.neuron(edge.pre()).unwrap().polarity() {
+                    Polarity::Excitatory if self.excitatory_budget.is_some() => {
+                        positive.push((edge.id(), old))
+                    }
+                    Polarity::Inhibitory
+                        if self.inhibitory_step > 0. && error != 0. && history(edge.pre()) != 0 =>
+                    {
+                        let requested =
+                            f64::from(old.get()) + f64::from(self.inhibitory_step) * error;
+                        let weight = Weight::from_valid(requested.clamp(0.1, 2.) as f32);
+                        if old != weight {
+                            edits.insert(edge.id(), weight);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            if let Some(budget) = self.excitatory_budget {
+                // Bounded tissue growth forms at most one excitatory edge per
+                // target in a window. Include it in the same row projection.
+                let new_edge = new_by_target.get(&target).map(|&index| &mut added[index]);
+                let new_weight = new_edge
+                    .as_ref()
+                    .map_or(0., |edge| f64::from(edge.weight().get()));
+                let total = new_weight
+                    + positive
+                        .iter()
+                        .map(|(_, weight)| f64::from(weight.get()))
+                        .sum::<f64>();
+                if total > f64::from(budget) {
+                    let scale = f64::from(budget) / total;
+                    for (id, old) in positive {
+                        let next = Weight::from_valid((f64::from(old.get()) * scale) as f32);
+                        if old != next {
+                            edits.insert(id, next);
+                        }
+                    }
+                    if let Some(edge) = new_edge {
+                        edge.set_weight(Weight::from_valid((new_weight * scale) as f32))
+                            .map_err(crate::runtime::SimulationError::InvalidNetworkMutation)?;
+                    }
+                }
+            }
+        }
+        weights.extend(edits);
+        Ok(())
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -248,6 +361,8 @@ pub(super) struct SynapticGrowth {
     require_temporal_lead: bool,
     evidence_weight_gain: f32,
     competition: Option<GrowthCompetitionConfig>,
+    regulation: Option<TissueRegulationConfig>,
+    tissue_release: Option<ShortTermConfig>,
 }
 
 impl SynapticGrowth {
@@ -268,6 +383,8 @@ impl SynapticGrowth {
             require_temporal_lead: false,
             evidence_weight_gain: 0.,
             competition: None,
+            regulation: None,
+            tissue_release: None,
         })
     }
 
@@ -308,6 +425,16 @@ impl SynapticGrowth {
 
     pub fn require_temporal_lead(&mut self) {
         self.require_temporal_lead = true;
+    }
+
+    pub fn set_regulation(&mut self, config: TissueRegulationConfig) -> Result<(), SystemError> {
+        config.validate()?;
+        self.regulation = Some(config);
+        Ok(())
+    }
+
+    pub fn set_tissue_release(&mut self, config: ShortTermConfig) {
+        self.tissue_release = Some(config);
     }
 
     pub fn set_evidence_weight_gain(&mut self, gain: f32) -> Result<(), SystemError> {
@@ -594,6 +721,12 @@ impl SynapticGrowth {
             }
             if let Some(pre) = best {
                 let mut profile = row.synapses;
+                if matches!(row.sources, Sources::Tissue)
+                    && pre.polarity() == Polarity::Excitatory
+                    && let Some(release) = self.tissue_release
+                {
+                    profile.short_term = Some(release);
+                }
                 let lag = (profile.delay_us / self.sample).min(64) as u32;
                 if bounded.is_some()
                     && profile.plastic
@@ -622,6 +755,22 @@ impl SynapticGrowth {
                 added.push(edge);
             }
         }
+        if let Some(regulation) = self.regulation
+            && self.tissue_growth.is_some()
+        {
+            regulation.regulate(
+                net,
+                rows.iter()
+                    .filter(|row| {
+                        matches!(row.sources, Sources::Tissue) && window >= row.first_window
+                    })
+                    .map(|row| row.target),
+                history,
+                &removed,
+                &mut added,
+                &mut weights,
+            )?;
+        }
         if !removed.is_empty() || !weights.is_empty() {
             simulation.apply_growth_changes(&removed, added, &weights)?;
         }
@@ -643,6 +792,79 @@ fn leads(source: u64, target: u64, lag: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{config::NeuronConfig, math::Position3D};
+
+    #[test]
+    fn tissue_regulation_projects_surviving_and_new_excitation_together() {
+        let target = NeuronId(4);
+        let mut network = Network::new();
+        for id in 0..=5 {
+            let polarity = if id == 2 {
+                Polarity::Inhibitory
+            } else {
+                Polarity::Excitatory
+            };
+            let role = if id == 5 {
+                NeuronRole::Sensory
+            } else {
+                NeuronRole::Processing
+            };
+            network
+                .add_neuron(
+                    Neuron::new(
+                        NeuronId(id),
+                        Position3D::ORIGIN,
+                        polarity,
+                        Some(role),
+                        NeuronConfig::default(),
+                        SimTime(0),
+                    )
+                    .unwrap(),
+                )
+                .unwrap();
+        }
+        let edge = |source, weight| {
+            Synapse::new(
+                SynapseId(source),
+                NeuronId(source),
+                target,
+                Weight::from_valid(weight),
+                1_000,
+                true,
+            )
+            .unwrap()
+        };
+        network.add_synapse(edge(0, 0.6)).unwrap();
+        network.add_synapse(edge(1, 0.9)).unwrap();
+        network.add_synapse(edge(2, 0.4)).unwrap();
+        let mut added = [edge(3, 0.5), edge(5, 0.9)];
+        let mut weights = vec![(SynapseId(0), Weight::from_valid(1.))];
+        TissueRegulationConfig {
+            excitatory_budget: Some(0.75),
+            inhibitory_step: 0.8,
+            target_active_bins: 4,
+        }
+        .regulate(
+            &network,
+            std::iter::once(target),
+            |id| match id.0 {
+                4 => 0xff,
+                2 => 1,
+                _ => 0,
+            },
+            &[SynapseId(1)],
+            &mut added,
+            &mut weights,
+        )
+        .unwrap();
+
+        assert_eq!(weights.len(), 2);
+        assert_eq!(weights[0], (SynapseId(0), Weight::from_valid(0.5)));
+        assert_eq!(weights[1].0, SynapseId(2));
+        assert!((weights[1].1.get() - 0.45).abs() < 1e-6);
+        assert_eq!(added[0].weight(), Weight::from_valid(0.25));
+        assert_eq!(added[1].weight(), Weight::from_valid(0.9));
+    }
 
     #[test]
     fn temporal_lead_distinguishes_precedence_from_symmetric_coactivity() {

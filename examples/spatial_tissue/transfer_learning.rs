@@ -1,6 +1,7 @@
 use super::{
     TissueParameters, TransferPlasticity,
     input_gain::{Gain, GainStats, InputGain},
+    tissue_diagnostics::{Lesion, intervene},
     transfer::{
         EPISODE_US, QUIET_FROM_US, Route, Stimulus, apply_route, cue_exposures, evaluate,
         test_exposures,
@@ -11,12 +12,16 @@ use nerva::{
     SystemConfig,
     compute::CpuCompute,
     config::HomeostasisConfig,
-    core::{ChemicalSpecies, NeuronId, Polarity, ReleaseProfile, SimTime, SynapseId},
+    core::{
+        ChemicalSpecies, NeuronId, Polarity, ReleaseProfile, ShortTermConfig, SimTime, SynapseId,
+    },
     learning::SubthresholdPlasticity,
     neuromodulation::ChemicalConfig,
     primitives::Weight,
     runtime::ObservationEvent,
-    system::{DirectedGrowthConfig, GrowthCompetitionConfig, RadialGrowthConfig},
+    system::{
+        DirectedGrowthConfig, GrowthCompetitionConfig, RadialGrowthConfig, TissueRegulationConfig,
+    },
 };
 use std::{
     cell::Cell,
@@ -199,6 +204,14 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<(), Box<dyn 
     let mut min_growth_distance = 3.5;
     let mut growth_geometry = false;
     let mut growth_temporal_lead = false;
+    let mut growth_max_active_bins = 16;
+    let mut excitatory_budget = None;
+    let mut inhibitory_step = 0.;
+    let mut tissue_lesion = None;
+    let mut tissue_release = None;
+    let mut test_release_only = false;
+    let mut full_release_after_training = false;
+    let mut size_multiplier = 1;
     let mut protection: Option<(NonZeroU16, Option<NonZeroU8>)> = None;
     let mut evidence_weight_gain = 0.;
     let mut growth_competition = None;
@@ -216,11 +229,56 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<(), Box<dyn 
     let mut settle_episodes: u64 = 2;
     let mut input_gain = None;
     let mut gain_phase = GainPhase::Both;
+    let mut gain_all_tissue = false;
     while let Some(flag) = args.next() {
         match flag.as_str() {
             "--growth" => growth = true,
             "--growth-geometry" => growth_geometry = true,
             "--growth-temporal-lead" => growth_temporal_lead = true,
+            "--double-tissue" => size_multiplier = 2,
+            "--full-release-after-training" => full_release_after_training = true,
+            "--test-release-only" => test_release_only = true,
+            "--tissue-release" => {
+                let utilization = args.next().ok_or("Missing release utilization")?.parse()?;
+                let recovery_tau_us = args
+                    .next()
+                    .ok_or("Missing release recovery time")?
+                    .parse()?;
+                let config = ShortTermConfig {
+                    utilization,
+                    recovery_tau_us,
+                    facilitation_increment: 0.,
+                    facilitation_tau_us: recovery_tau_us,
+                };
+                config.validate()?;
+                tissue_release = Some(config);
+            }
+            "--growth-max-active-bins" => {
+                growth_max_active_bins = args
+                    .next()
+                    .ok_or("Missing growth activity ceiling")?
+                    .parse()?;
+            }
+            "--tissue-excitation-budget" => {
+                excitatory_budget = Some(args.next().ok_or("Missing excitatory budget")?.parse()?);
+            }
+            "--tissue-inhibitory-step" => {
+                inhibitory_step = args.next().ok_or("Missing inhibitory step")?.parse()?;
+            }
+            "--tissue-lesion" => {
+                tissue_lesion = Some(match args.next().as_deref() {
+                    Some("short") => Lesion::Short,
+                    Some("short-matched") => Lesion::ShortMatched,
+                    Some("reciprocal") => Lesion::Reciprocal,
+                    Some("reciprocal-matched") => Lesion::ReciprocalMatched,
+                    Some("inhibition") => Lesion::Inhibition,
+                    Some("new-excitation") => Lesion::NewExcitation,
+                    Some("new-excitation-matched") => Lesion::NewExcitationMatched,
+                    Some("cycle") => Lesion::Cycle,
+                    Some("cycle-matched") => Lesion::CycleMatched,
+                    _ => return Err("Unknown tissue lesion".into()),
+                });
+            }
             "--input-gain" => {
                 input_gain = Some(Gain::Constant(
                     args.next().ok_or("Missing input gain")?.parse()?,
@@ -234,6 +292,7 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<(), Box<dyn 
             }
             "--train-gain-only" => gain_phase = GainPhase::Training,
             "--test-gain-only" => gain_phase = GainPhase::Test,
+            "--gain-all-tissue" => gain_all_tissue = true,
             "--learning-evidence" => learning_evidence = true,
             "--settle-episodes" => {
                 settle_episodes = args
@@ -358,11 +417,31 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<(), Box<dyn 
     }
     if let Some(gain) = input_gain {
         gain.validate()?;
-    } else if gain_phase != GainPhase::Both {
-        return Err("A gain phase requires --input-gain or --voltage-gain".into());
+    } else if gain_phase != GainPhase::Both || gain_all_tissue {
+        return Err("A gain phase or tissue scope requires --input-gain or --voltage-gain".into());
     }
     if directed_budget.is_some() && radial_budget.is_some() {
         return Err("Choose one of --directed-growth or --radial-growth".into());
+    }
+    if tissue_release.is_none() && (full_release_after_training || test_release_only) {
+        return Err("Release at the test boundary requires --tissue-release".into());
+    }
+    if test_release_only && full_release_after_training {
+        return Err("Select only one change of release at the test boundary".into());
+    }
+    let tissue_regulation =
+        (excitatory_budget.is_some() || inhibitory_step != 0.).then_some(TissueRegulationConfig {
+            excitatory_budget,
+            inhibitory_step,
+            target_active_bins: 4,
+        });
+    if (tissue_regulation.is_some() || growth_max_active_bins != 16)
+        && directed_budget.is_none()
+        && radial_budget.is_none()
+    {
+        return Err(
+            "Tissue regulation and a growth activity ceiling require bounded growth".into(),
+        );
     }
     let report_geometry = growth_geometry || radial_budget.is_some() || growth_temporal_lead;
     if growth_temporal_lead && directed_budget.is_none() && radial_budget.is_none() {
@@ -420,6 +499,7 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<(), Box<dyn 
     let mut trial = trial(
         config,
         TissueParameters {
+            size_multiplier,
             threshold_adaptation,
             association_intrinsic_drive: intrinsic_drive,
             growth_protection: protection,
@@ -430,14 +510,15 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<(), Box<dyn 
                 min_dx: growth_dx,
                 max_distance: 6.5,
                 replacements_per_cell,
-                max_active_bins: 16,
+                max_active_bins: growth_max_active_bins,
             }),
             radial_growth: radial_budget.map(|replacements_per_cell| RadialGrowthConfig {
                 min_distance: min_growth_distance,
                 max_distance: 6.5,
                 replacements_per_cell,
-                max_active_bins: 16,
+                max_active_bins: growth_max_active_bins,
             }),
+            tissue_regulation,
             growth_temporal_lead,
             transfer_plasticity: Some(TransferPlasticity {
                 rate_scale,
@@ -451,11 +532,21 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<(), Box<dyn 
             .collect(),
     )?;
     let association = trial.system.regions()[1].neurons.clone();
+    if let Some(config) = tissue_release
+        && !test_release_only
+    {
+        trial.system.set_excitatory_tissue_release(config)?;
+    }
     let gain_stats = input_gain.map(|_| Rc::new(Cell::new(GainStats::default())));
+    let gain_targets = if gain_all_tissue {
+        trial.site_of.keys().copied().collect::<Vec<_>>()
+    } else {
+        association.clone()
+    };
     if let (Some(gain), Some(stats)) = (input_gain, &gain_stats)
         && gain_phase != GainPhase::Test
     {
-        let backend = InputGain::new(association.iter().copied(), gain, Rc::clone(stats));
+        let backend = InputGain::new(gain_targets.iter().copied(), gain, Rc::clone(stats));
         trial.system = trial.system.with_compute_backend(backend);
     }
     if subthreshold.is_some() || local_modulation {
@@ -611,12 +702,37 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<(), Box<dyn 
             GainPhase::Both => {}
             GainPhase::Training => trial.system = trial.system.with_compute_backend(CpuCompute),
             GainPhase::Test => {
-                let backend = InputGain::new(association.iter().copied(), gain, Rc::clone(stats));
+                let backend = InputGain::new(gain_targets.iter().copied(), gain, Rc::clone(stats));
                 trial.system = trial.system.with_compute_backend(backend);
             }
         }
     }
     trial.system.set_learning_enabled(false);
+    if let Some(config) = tissue_release
+        && test_release_only
+    {
+        trial.system.set_excitatory_tissue_release(config)?;
+        println!("tissue_release_enabled_after_training=true");
+    }
+    if full_release_after_training {
+        trial
+            .system
+            .set_excitatory_tissue_release(ShortTermConfig {
+                utilization: 1.,
+                recovery_tau_us: 1.,
+                facilitation_increment: 0.,
+                facilitation_tau_us: 1.,
+            })?;
+    }
+    if size_multiplier != 1 || full_release_after_training {
+        println!(
+            "processing_cells={} full_release_after_training={full_release_after_training}",
+            trial.site_of.len()
+        );
+    }
+    if let Some(lesion) = tissue_lesion {
+        intervene(&mut trial, &initial, lesion, seed)?;
+    }
     // Apply this intervention before settling so recurrent activity can relax.
     if let Some(distance) = cut_new_short_distance {
         let network = trial.system.network();

@@ -17,11 +17,20 @@ use std::{
 };
 
 #[cfg(feature = "development")]
+#[path = "spatial_tissue/continuation.rs"]
+mod continuation;
+#[cfg(feature = "development")]
+#[path = "spatial_tissue/cycle_lesion.rs"]
+mod cycle_lesion;
+#[cfg(feature = "development")]
 #[path = "spatial_tissue/diagnostics.rs"]
 mod diagnostics;
 #[cfg(feature = "development")]
 #[path = "spatial_tissue/input_gain.rs"]
 mod input_gain;
+#[cfg(feature = "development")]
+#[path = "spatial_tissue/tissue_diagnostics.rs"]
+mod tissue_diagnostics;
 #[path = "spatial_tissue/transfer.rs"]
 mod transfer;
 #[cfg(feature = "development")]
@@ -58,7 +67,7 @@ impl Effector for PulseRecorder {
     }
 }
 
-fn sites() -> [RegionConfig; 3] {
+fn sites(size_multiplier: usize) -> [RegionConfig; 3] {
     let neuron = NeuronConfig {
         resting_potential: 0.,
         reset_potential: 0.,
@@ -74,7 +83,7 @@ fn sites() -> [RegionConfig; 3] {
     ];
     experiments.map(
         |(size, (x, y), rate, locality, p_inhibitory, gain, adaptation)| {
-            let mut config = RegionConfig::new(size);
+            let mut config = RegionConfig::new(size * size_multiplier);
             config.geometry.center = Position3D::new(x, y, 0.);
             config.geometry.spread = Position3D::new(1.7, 1.5, 1.);
             config.geometry.spacing = 0.085;
@@ -107,6 +116,7 @@ struct TransferPlasticity {
 
 #[derive(Clone, Copy)]
 struct TissueParameters {
+    size_multiplier: usize,
     inhibition_scale: f32,
     recurrent_weight_scale: f32,
     threshold_adaptation: f32,
@@ -117,6 +127,8 @@ struct TissueParameters {
     directed_growth: Option<nerva::system::DirectedGrowthConfig>,
     #[cfg(feature = "development")]
     radial_growth: Option<nerva::system::RadialGrowthConfig>,
+    #[cfg(feature = "development")]
+    tissue_regulation: Option<nerva::system::TissueRegulationConfig>,
     #[cfg(feature = "development")]
     growth_temporal_lead: bool,
     #[cfg(feature = "development")]
@@ -132,6 +144,7 @@ struct TissueParameters {
 impl Default for TissueParameters {
     fn default() -> Self {
         Self {
+            size_multiplier: 1,
             inhibition_scale: 1.,
             recurrent_weight_scale: 1.,
             threshold_adaptation: 0.,
@@ -142,6 +155,8 @@ impl Default for TissueParameters {
             directed_growth: None,
             #[cfg(feature = "development")]
             radial_growth: None,
+            #[cfg(feature = "development")]
+            tissue_regulation: None,
             #[cfg(feature = "development")]
             growth_temporal_lead: false,
             #[cfg(feature = "development")]
@@ -188,6 +203,10 @@ fn trial(
         system = system.with_radial_growth(config)?;
     }
     #[cfg(feature = "development")]
+    if let Some(config) = parameters.tissue_regulation {
+        system = system.with_tissue_regulation(config)?;
+    }
+    #[cfg(feature = "development")]
     if parameters.growth_temporal_lead {
         system = system.with_growth_temporal_lead();
     }
@@ -206,7 +225,7 @@ fn trial(
     if let Some(config) = parameters.growth_competition {
         system = system.with_growth_weight_competition(config)?;
     }
-    let mut sites = sites();
+    let mut sites = sites(parameters.size_multiplier);
     #[cfg(feature = "development")]
     {
         sites[1].neurons.base.intrinsic.intrinsic_drive = parameters.association_intrinsic_drive;
@@ -255,7 +274,7 @@ fn trial(
         ids[0],
         SensorConfig {
             name: "Synthetic pulses".into(),
-            channels: ports(SENSOR_CHANNELS as usize, 16),
+            channels: ports(SENSOR_CHANNELS as usize, 16 * parameters.size_multiplier),
             fan_in: 1,
             synapses: DEVICE_SYNAPSE,
             adaptation: 0.,
@@ -267,7 +286,7 @@ fn trial(
         ids[1],
         EffectorConfig {
             name: "Pulse counter".into(),
-            channels: ports(16, 113),
+            channels: ports(16, 113 * parameters.size_multiplier),
             synapses: DEVICE_SYNAPSE,
         },
         PulseRecorder(output.clone()),
@@ -340,6 +359,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         return transfer_learning::run(args);
         #[cfg(not(feature = "development"))]
         return Err("--learn-transfer requires the development feature".into());
+    }
+    if first.as_deref() == Some("--tissue-continuation") {
+        #[cfg(feature = "development")]
+        return continuation::run(args);
+        #[cfg(not(feature = "development"))]
+        return Err("--tissue-continuation requires the development feature".into());
     }
     if first.as_deref() == Some("--diagnose") {
         #[cfg(feature = "development")]

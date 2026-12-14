@@ -8,7 +8,9 @@ mod topology;
 
 pub use devices::{ChannelBinding, EffectorConfig, SensorConfig};
 #[cfg(feature = "development")]
-pub use growth::{DirectedGrowthConfig, GrowthCompetitionConfig, RadialGrowthConfig};
+pub use growth::{
+    DirectedGrowthConfig, GrowthCompetitionConfig, RadialGrowthConfig, TissueRegulationConfig,
+};
 pub use region::{
     CellProfile, FieldMode, GeometryConfig, GrowthField, LinkConfig, NeuralSpace, NeuronProfile,
     PlasticityConfig, PopulationConfig, Region, RegionConfig, RegionField, RegionId,
@@ -211,6 +213,42 @@ impl NervousSystem {
     pub fn with_radial_growth(mut self, config: RadialGrowthConfig) -> Result<Self, SystemError> {
         self.growth.set_radial(config)?;
         Ok(self)
+    }
+
+    /// Regulates incoming tissue weights in the same local windows as bounded growth.
+    #[cfg(feature = "development")]
+    pub fn with_tissue_regulation(
+        mut self,
+        config: TissueRegulationConfig,
+    ) -> Result<Self, SystemError> {
+        self.growth.set_regulation(config)?;
+        Ok(self)
+    }
+
+    /// Installs a release profile on existing excitatory tissue contacts
+    /// and on excitatory replacements formed by the native growth policy.
+    #[cfg(feature = "development")]
+    pub fn set_excitatory_tissue_release(
+        &mut self,
+        config: crate::core::ShortTermConfig,
+    ) -> Result<(), SystemError> {
+        config
+            .validate()
+            .map_err(|_| SystemError::Invalid("invalid tissue release profile"))?;
+        let network = self.network();
+        let edits: Vec<_> = network
+            .synapses()
+            .filter(|edge| {
+                let source = network.neuron(edge.pre()).unwrap();
+                source.role() == Some(NeuronRole::Processing)
+                    && source.polarity() == Polarity::Excitatory
+                    && network.neuron(edge.post()).unwrap().role() == Some(NeuronRole::Processing)
+            })
+            .map(|edge| (edge.id(), Some(config)))
+            .collect();
+        self.simulation.set_short_term_profiles(&edits)?;
+        self.growth.set_tissue_release(config);
+        Ok(())
     }
 
     /// Requires a bounded candidate's shifted source activity to predict its

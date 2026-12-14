@@ -31,7 +31,7 @@ pub(super) struct Stimulus {
     pub(super) variation: u64,
 }
 
-fn episodes(seed: u64) -> [Option<Stimulus>; 9] {
+pub(super) fn episodes(seed: u64) -> [Option<Stimulus>; 9] {
     let first = (seed % 2) as usize;
     let other = 1 - first;
     let cue = |pattern, variation| Some(Stimulus { pattern, variation });
@@ -130,7 +130,7 @@ fn record_episode(
     Ok(response)
 }
 
-fn classify(signature: &[NeuronId], templates: [&[NeuronId]; 2]) -> Option<usize> {
+pub(super) fn classify(signature: &[NeuronId], templates: [&[NeuronId]; 2]) -> Option<usize> {
     if signature.len() != SIGNATURE_CELLS
         || templates.iter().any(|cells| cells.len() != SIGNATURE_CELLS)
     {
