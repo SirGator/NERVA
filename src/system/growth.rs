@@ -2,15 +2,16 @@
 
 use super::{GrowthField, SynapseProfile, SystemError, topology};
 use crate::{
-    core::{Neuron, NeuronId, NeuronRole, Polarity, SimTime, Spike, Synapse, SynapseId},
+    core::{Network, Neuron, NeuronId, NeuronRole, Polarity, SimTime, Spike, Synapse, SynapseId},
     development::{SensoryEvidence, SensoryRules, regionalization::covariance},
     learning::SpatialPlasticity,
+    primitives::Weight,
     rng::DeterministicRng,
     runtime::Simulation,
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
-    num::NonZeroU64,
+    num::{NonZeroU8, NonZeroU16, NonZeroU64},
     sync::Arc,
 };
 
@@ -49,6 +50,93 @@ impl DirectedGrowthConfig {
         let to = sources.partition_point(|cell| f64::from(cell.position().x) <= upper);
         &sources[from..to]
     }
+
+    fn admits(self, source: &Neuron, target: &Neuron) -> bool {
+        let dx = f64::from(target.position().x) - f64::from(source.position().x);
+        dx >= f64::from(self.min_dx)
+            && topology::distance(source.position(), target.position())
+                <= f64::from(self.max_distance)
+    }
+}
+
+/// Local weight competition after a target has used its directed growth budget.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GrowthCompetitionConfig {
+    /// Largest fraction of a frozen donor's current weight transferred per window.
+    pub fraction: f32,
+    /// Number of windows of positive covariance required for a new contact.
+    pub confirmations: NonZeroU8,
+}
+
+impl GrowthCompetitionConfig {
+    fn transfer(
+        self,
+        row: &Row,
+        network: &Network,
+        directed: DirectedGrowthConfig,
+        response: u64,
+        maximum: f32,
+        arrivals: impl Fn(&Synapse) -> (u32, u64),
+    ) -> Option<[(SynapseId, Weight); 2]> {
+        let post = network.neuron(row.target).unwrap();
+        let (receiver, receiver_matches, _) = row
+            .slots
+            .iter()
+            .zip(&row.confirmations)
+            .filter_map(|(&id, &confirmations)| {
+                let edge = network.synapse(id).unwrap();
+                if id <= row.last_initial_contact
+                    || confirmations < self.confirmations.get()
+                    || !edge.is_plastic()
+                    || edge.weight().get() >= maximum
+                {
+                    return None;
+                }
+                let source = network.neuron(edge.pre()).unwrap();
+                if source.polarity() != Polarity::Excitatory || !directed.admits(source, post) {
+                    return None;
+                }
+                let (lag, signal) = arrivals(edge);
+                (covariance(signal, response, lag) > 0).then_some((
+                    edge,
+                    signal & response,
+                    confirmations,
+                ))
+            })
+            .max_by_key(|&(_, matches, confirmations)| (matches.count_ones(), confirmations))?;
+        let (donor, _) = row
+            .slots
+            .iter()
+            .filter_map(|&id| {
+                let edge = network.synapse(id).unwrap();
+                if id > row.last_initial_contact
+                    || edge.is_plastic()
+                    || edge.weight() == Weight::ZERO
+                {
+                    return None;
+                }
+                let source = network.neuron(edge.pre()).unwrap();
+                if source.polarity() != Polarity::Excitatory || !directed.admits(source, post) {
+                    return None;
+                }
+                let (_, signal) = arrivals(edge);
+                let matches = signal & response;
+                (matches != 0 && matches & !receiver_matches == 0)
+                    .then_some((edge, matches.count_ones()))
+            })
+            .max_by(|(a, a_matches), (b, b_matches)| {
+                a_matches
+                    .cmp(b_matches)
+                    .then_with(|| a.weight().get().total_cmp(&b.weight().get()))
+            })?;
+        let old = f64::from(donor.weight().get());
+        let new = f64::from(receiver.weight().get());
+        let movement = (old * f64::from(self.fraction)).min(f64::from(maximum) - new);
+        let reduced = Weight::from_valid((old - movement) as f32);
+        let increased = Weight::from_valid((new + movement) as f32);
+        (reduced < donor.weight() && increased > receiver.weight())
+            .then_some([(donor.id(), reduced), (receiver.id(), increased)])
+    }
 }
 
 #[derive(Clone)]
@@ -57,13 +145,22 @@ pub(super) enum Sources {
     Sensory(Arc<[NeuronId]>),
 }
 
+#[derive(Clone, Copy)]
+struct GrowthProtection {
+    observation_windows: NonZeroU16,
+    confirmations: Option<NonZeroU8>,
+}
+
 #[derive(Clone)]
 pub(super) struct Row {
     target: NeuronId,
     first_window: u64,
     replacements: usize,
+    observed_windows: u16,
+    last_initial_contact: SynapseId,
     slots: Vec<SynapseId>,
     support: Vec<u8>,
+    confirmations: Vec<u8>,
     sources: Sources,
     synapses: SynapseProfile,
     profile: GrowthField,
@@ -83,8 +180,15 @@ impl Row {
             target,
             first_window: 0,
             replacements: 0,
+            observed_windows: 0,
+            last_initial_contact: edges
+                .iter()
+                .map(Synapse::id)
+                .max()
+                .expect("nonempty growth row"),
             slots: edges.iter().map(Synapse::id).collect(),
             support: vec![0; edges.len()],
+            confirmations: vec![0; edges.len()],
             sources,
             synapses,
             profile,
@@ -101,6 +205,9 @@ pub(super) struct SynapticGrowth {
     spikes: BTreeMap<NeuronId, u64>,
     rows: Vec<Row>,
     directed: Option<DirectedGrowthConfig>,
+    protection: Option<GrowthProtection>,
+    evidence_weight_gain: f32,
+    competition: Option<GrowthCompetitionConfig>,
 }
 
 impl SynapticGrowth {
@@ -117,12 +224,40 @@ impl SynapticGrowth {
             spikes: BTreeMap::new(),
             rows: Vec::new(),
             directed: None,
+            protection: None,
+            evidence_weight_gain: 0.,
+            competition: None,
         })
     }
 
     pub fn set_directed(&mut self, config: DirectedGrowthConfig) -> Result<(), SystemError> {
         config.validate()?;
         self.directed = Some(config);
+        Ok(())
+    }
+
+    pub fn protect(&mut self, observation_windows: NonZeroU16, confirmations: Option<NonZeroU8>) {
+        self.protection = Some(GrowthProtection {
+            observation_windows,
+            confirmations,
+        });
+    }
+
+    pub fn set_evidence_weight_gain(&mut self, gain: f32) -> Result<(), SystemError> {
+        if !(0. ..=1.).contains(&gain) {
+            return Err(SystemError::Invalid("growth weight gain must be in [0, 1]"));
+        }
+        self.evidence_weight_gain = gain;
+        Ok(())
+    }
+
+    pub fn set_competition(&mut self, config: GrowthCompetitionConfig) -> Result<(), SystemError> {
+        if !(config.fraction > 0. && config.fraction <= 1.) {
+            return Err(SystemError::Invalid(
+                "growth competition fraction must be in (0, 1]",
+            ));
+        }
+        self.competition = Some(config);
         Ok(())
     }
 
@@ -181,6 +316,7 @@ impl SynapticGrowth {
         let mut rows = self.rows.clone();
         let mut removed = Vec::new();
         let mut added = Vec::new();
+        let mut weights = Vec::new();
         let mut proposed = BTreeSet::new();
         let history = |source| self.spikes.get(&source).copied().unwrap_or(0);
         let mut active_tissue: Vec<_> = self
@@ -205,13 +341,15 @@ impl SynapticGrowth {
             let directed = self
                 .directed
                 .filter(|_| matches!(row.sources, Sources::Tissue));
-            if let Some(config) = directed
-                && (row.replacements >= config.replacements_per_cell
-                    || response.count_ones() > config.max_active_bins)
+            let competition = self.competition.filter(|_| directed.is_some());
+            let spent =
+                directed.is_some_and(|config| row.replacements >= config.replacements_per_cell);
+            if (spent && competition.is_none())
+                || directed.is_some_and(|config| response.count_ones() > config.max_active_bins)
             {
                 continue;
             }
-            let slot = (window % row.slots.len() as u64) as usize;
+            let protection = self.protection.filter(|_| directed.is_some());
             let post = net.neuron(row.target).unwrap();
             let lag_and_arrivals = |edge: &Synapse| {
                 let lag = (edge.delay_us() / self.sample).min(64) as u32;
@@ -227,12 +365,64 @@ impl SynapticGrowth {
                 let (lag, arrived) = lag_and_arrivals(edge);
                 let support = &mut row.support[index];
                 *support = support.saturating_sub(idle);
-                *support = if covariance(arrived, response, lag) > 0 {
+                let agrees = covariance(arrived, response, lag) > 0;
+                if agrees
+                    && (competition.is_some()
+                        || protection.is_some_and(|p| p.confirmations.is_some()))
+                {
+                    row.confirmations[index] = row.confirmations[index].saturating_add(1);
+                }
+                *support = if agrees {
                     (*support + 1).min(8)
                 } else {
                     support.saturating_sub(1)
                 };
             }
+            if spent {
+                if let (Some(competition), Some(directed), Some(rule)) = (
+                    competition,
+                    directed,
+                    simulation.plasticity_rule().rule_for(row.target),
+                ) && let Some(updates) = competition.transfer(
+                    row,
+                    net,
+                    directed,
+                    response,
+                    rule.maximum_weight(),
+                    lag_and_arrivals,
+                ) {
+                    weights.extend(updates);
+                }
+                continue;
+            }
+            let first_slot = (window % row.slots.len() as u64) as usize;
+            let slot = if let Some(protection) = protection {
+                if response == 0 {
+                    continue;
+                }
+                if row.observed_windows < protection.observation_windows.get() {
+                    row.observed_windows += 1;
+                    continue;
+                }
+                let Some(slot) = (0..row.slots.len())
+                    .map(|offset| (first_slot + offset) % row.slots.len())
+                    .find(|&slot| {
+                        let edge = net.synapse(row.slots[slot]).unwrap();
+                        let unused = match protection.confirmations {
+                            Some(count) => row.confirmations[slot] < count.get(),
+                            None => edge.transmission_count() == 0 && history(edge.pre()) == 0,
+                        };
+                        edge.is_enabled()
+                            && unused
+                            && net.neuron(edge.pre()).unwrap().polarity() == Polarity::Excitatory
+                    })
+                else {
+                    continue;
+                };
+                slot
+            } else {
+                first_slot
+            };
             let old = net.synapse(row.slots[slot]).unwrap();
             if response == 0 || !old.is_enabled() {
                 continue;
@@ -253,12 +443,7 @@ impl SynapticGrowth {
                     && !occupied.contains(&cell.id())
                     && !proposed.contains(&(cell.id(), row.target))
                     && cell.position().distance_to(post.position()).is_finite()
-                    && directed.is_none_or(|config| {
-                        let dx = f64::from(post.position().x) - f64::from(cell.position().x);
-                        dx >= f64::from(config.min_dx)
-                            && topology::distance(cell.position(), post.position())
-                                <= f64::from(config.max_distance)
-                    })
+                    && directed.is_none_or(|config| config.admits(cell, post))
             };
             let candidates: Vec<_> = match &row.sources {
                 Sources::Tissue => directed
@@ -332,19 +517,37 @@ impl SynapticGrowth {
                 }
             }
             if let Some(pre) = best {
-                let edge = row.synapses.edge(&mut next_id, pre, row.target, row.gain)?;
+                let mut profile = row.synapses;
+                let lag = (profile.delay_us / self.sample).min(64) as u32;
+                if directed.is_some()
+                    && profile.plastic
+                    && self.evidence_weight_gain > 0.
+                    && let Some(rule) = simulation.plasticity_rule().rule_for(row.target)
+                {
+                    let observed = response.checked_shr(lag).unwrap_or(0);
+                    let coincident = (history(pre.id()) & observed).count_ones();
+                    if coincident >= 2 {
+                        let coverage = coincident as f32 / observed.count_ones() as f32;
+                        let ceiling = rule.maximum_weight().max(profile.weight);
+                        profile.weight +=
+                            (ceiling - profile.weight) * coverage * self.evidence_weight_gain;
+                        profile.weight = profile.weight.min(ceiling);
+                    }
+                }
+                let edge = profile.edge(&mut next_id, pre, row.target, row.gain)?;
                 proposed.insert((pre.id(), row.target));
                 removed.push(row.slots[slot]);
                 row.slots[slot] = edge.id();
                 row.support[slot] = 0;
+                row.confirmations[slot] = 0;
                 if directed.is_some() {
                     row.replacements += 1;
                 }
                 added.push(edge);
             }
         }
-        if !removed.is_empty() {
-            simulation.replace_synapses(&removed, added)?;
+        if !removed.is_empty() || !weights.is_empty() {
+            simulation.apply_growth_changes(&removed, added, &weights)?;
         }
         self.rows = rows;
         *next = next_id;

@@ -8,7 +8,7 @@ mod topology;
 
 pub use devices::{ChannelBinding, EffectorConfig, SensorConfig};
 #[cfg(feature = "development")]
-pub use growth::DirectedGrowthConfig;
+pub use growth::{DirectedGrowthConfig, GrowthCompetitionConfig};
 pub use region::{
     CellProfile, FieldMode, GeometryConfig, GrowthField, LinkConfig, NeuralSpace, NeuronProfile,
     PlasticityConfig, PopulationConfig, Region, RegionConfig, RegionField, RegionId,
@@ -18,16 +18,16 @@ pub use region::{
 use crate::{
     cell_profiles::ProfileError,
     compute::ComputeBackend,
-    config::RuntimeConfig,
+    config::{HomeostasisConfig, RuntimeConfig},
     core::{ChemicalSpecies, Network, Neuron, NeuronId, NeuronRole, Polarity, SimTime, SynapseId},
-    learning::{PairStdp, SpatialPlasticity},
+    learning::{LocalHomeostasis, PairStdp, SpatialPlasticity},
     neuromodulation::ChemicalConfig,
     primitives::Weight,
     rng::DeterministicRng,
     runtime::{ObservationEvent, RunReport, Simulation, SimulationError},
 };
 #[cfg(feature = "development")]
-use std::num::NonZeroU64;
+use std::num::{NonZeroU8, NonZeroU16, NonZeroU64};
 use std::{
     collections::{BTreeMap, BTreeSet},
     error::Error,
@@ -179,6 +179,21 @@ impl NervousSystem {
         self
     }
 
+    /// Applies cellular homeostasis to the selected cells, or to all cells
+    /// when the population is unspecified.
+    pub fn with_homeostasis(
+        mut self,
+        config: HomeostasisConfig,
+        population: Option<BTreeSet<NeuronId>>,
+    ) -> Result<Self, SystemError> {
+        config.validate().map_err(SimulationError::InvalidConfig)?;
+        self.simulation.set_homeostasis_population(population)?;
+        self.simulation = self
+            .simulation
+            .with_homeostasis(LocalHomeostasis::new(&config))?;
+        Ok(self)
+    }
+
     /// Sets bounded directional replacement for processing tissue.
     #[cfg(feature = "development")]
     pub fn with_directed_growth(
@@ -186,6 +201,47 @@ impl NervousSystem {
         config: DirectedGrowthConfig,
     ) -> Result<Self, SystemError> {
         self.growth.set_directed(config)?;
+        Ok(self)
+    }
+
+    /// Protects transmitting inputs from directed replacement.
+    /// Each target first observes this many windows with its own activity.
+    #[cfg(feature = "development")]
+    pub fn with_growth_transmission_protection(mut self, observation_windows: NonZeroU16) -> Self {
+        self.growth.protect(observation_windows, None);
+        self
+    }
+
+    /// Protects inputs after a configured number of windows with positively
+    /// correlated arrivals and target activity.
+    #[cfg(feature = "development")]
+    pub fn with_growth_coactivity_protection(
+        mut self,
+        observation_windows: NonZeroU16,
+        confirmations: NonZeroU8,
+    ) -> Self {
+        self.growth
+            .protect(observation_windows, Some(confirmations));
+        self
+    }
+
+    /// Lets directed replacement use observed coincidence to raise a new
+    /// contact's initial weight within its local plasticity bounds.
+    #[cfg(feature = "development")]
+    pub fn with_growth_evidence_weight(mut self, gain: f32) -> Result<Self, SystemError> {
+        self.growth.set_evidence_weight_gain(gain)?;
+        Ok(self)
+    }
+
+    /// Redistributes weight between local directed inputs after replacements
+    /// end at a target. A confirmed new input must match all of an eligible
+    /// frozen incumbent's target coincidences in the current window.
+    #[cfg(feature = "development")]
+    pub fn with_growth_weight_competition(
+        mut self,
+        config: GrowthCompetitionConfig,
+    ) -> Result<Self, SystemError> {
+        self.growth.set_competition(config)?;
         Ok(self)
     }
 

@@ -1877,16 +1877,22 @@ impl<R: PlasticityRule> Simulation<R> {
     }
 
     #[cfg(feature = "development")]
-    pub(crate) fn replace_synapses(
+    pub(crate) fn apply_growth_changes(
         &mut self,
         ids: &[SynapseId],
         replacements: Vec<Synapse>,
+        weights: &[(SynapseId, Weight)],
     ) -> Result<(), SimulationError> {
         self.ensure_not_poisoned()?;
         self.transaction(|simulation| {
             simulation.remove_synapses_inner(ids.iter().copied())?;
             for edge in replacements {
                 simulation.add_synapse_inner(edge)?;
+            }
+            for &(id, weight) in weights {
+                simulation.update_synapse_inner(id, |edge| {
+                    edge.set_weight_preserving_learning_residual(weight)
+                })?;
             }
             Ok(())
         })?;

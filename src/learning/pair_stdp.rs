@@ -234,6 +234,11 @@ fn masked_kernel_expectation(rate: f64, tau_us: f64, window_us: u64) -> f64 {
 }
 
 impl PairStdp {
+    #[cfg(feature = "development")]
+    pub(crate) fn maximum_weight(&self) -> f32 {
+        self.bounds.max().get()
+    }
+
     /// Constructs a rule from an already validated learning configuration.
     ///
     /// Use [`Self::try_from_config`] when the configuration has not been

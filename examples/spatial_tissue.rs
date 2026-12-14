@@ -107,9 +107,17 @@ struct TissueParameters {
     inhibition_scale: f32,
     recurrent_weight_scale: f32,
     threshold_adaptation: f32,
+    #[cfg(feature = "development")]
+    association_intrinsic_drive: f32,
     transfer_plasticity: Option<TransferPlasticity>,
     #[cfg(feature = "development")]
     directed_growth: Option<nerva::system::DirectedGrowthConfig>,
+    #[cfg(feature = "development")]
+    growth_protection: Option<(std::num::NonZeroU16, Option<std::num::NonZeroU8>)>,
+    #[cfg(feature = "development")]
+    growth_evidence_gain: f32,
+    #[cfg(feature = "development")]
+    growth_competition: Option<nerva::system::GrowthCompetitionConfig>,
 }
 
 impl Default for TissueParameters {
@@ -118,9 +126,17 @@ impl Default for TissueParameters {
             inhibition_scale: 1.,
             recurrent_weight_scale: 1.,
             threshold_adaptation: 0.,
+            #[cfg(feature = "development")]
+            association_intrinsic_drive: 0.,
             transfer_plasticity: None,
             #[cfg(feature = "development")]
             directed_growth: None,
+            #[cfg(feature = "development")]
+            growth_protection: None,
+            #[cfg(feature = "development")]
+            growth_evidence_gain: 0.,
+            #[cfg(feature = "development")]
+            growth_competition: None,
         }
     }
 }
@@ -152,7 +168,26 @@ fn trial(
     if let Some(config) = parameters.directed_growth {
         system = system.with_directed_growth(config)?;
     }
+    #[cfg(feature = "development")]
+    if let Some((windows, confirmations)) = parameters.growth_protection {
+        system = match confirmations {
+            Some(count) => system.with_growth_coactivity_protection(windows, count),
+            None => system.with_growth_transmission_protection(windows),
+        };
+    }
+    #[cfg(feature = "development")]
+    if parameters.growth_evidence_gain != 0. {
+        system = system.with_growth_evidence_weight(parameters.growth_evidence_gain)?;
+    }
+    #[cfg(feature = "development")]
+    if let Some(config) = parameters.growth_competition {
+        system = system.with_growth_weight_competition(config)?;
+    }
     let mut sites = sites();
+    #[cfg(feature = "development")]
+    {
+        sites[1].neurons.base.intrinsic.intrinsic_drive = parameters.association_intrinsic_drive;
+    }
     for site in &mut sites {
         site.regulation.inhibitory_gain *= parameters.inhibition_scale;
         site.synapses.weight *= parameters.recurrent_weight_scale;

@@ -1,6 +1,6 @@
 use nerva::{
     NervousSystem, RegionConfig, SystemConfig,
-    config::NeuronConfig,
+    config::{HomeostasisConfig, NeuronConfig},
     core::{ChemicalSpecies, NeuronId, NeuronRole, ReceptorProfile, SimTime},
     io::{ChannelId, Effector, EffectorSignal, Receptor, ReceptorSignal},
     math::Position3D,
@@ -22,6 +22,47 @@ fn tissue(size: usize, x: f32, threshold: f32) -> RegionConfig {
         ..NeuronConfig::default()
     };
     config
+}
+
+#[test]
+fn configured_homeostasis_maintains_the_selected_cells() {
+    let mut system = NervousSystem::new(SystemConfig {
+        fan_in: 0,
+        ..Default::default()
+    })
+    .unwrap();
+    system.spawn_region(tissue(2, 0., 1.)).unwrap();
+    let maintained = NeuronId(0);
+    let excluded = NeuronId(1);
+    system = system
+        .with_homeostasis(
+            HomeostasisConfig {
+                enabled: true,
+                update_interval_us: 5_000,
+                target_input_rate: 0.,
+                intrinsic_adjustment_rate: 10.,
+                ..Default::default()
+            },
+            Some([maintained].into_iter().collect()),
+        )
+        .unwrap();
+    system.run_until(SimTime(10_000)).unwrap();
+    assert!(
+        system
+            .network()
+            .neuron(maintained)
+            .unwrap()
+            .intrinsic_current()
+            > 0.
+    );
+    assert_eq!(
+        system
+            .network()
+            .neuron(excluded)
+            .unwrap()
+            .intrinsic_current(),
+        0.
+    );
 }
 
 #[test]
@@ -593,6 +634,203 @@ fn directed_growth_rejects_backward_sources_and_preserves_a_spent_budget() {
                 assert_eq!(incoming(&system).1, NeuronId(2));
             }
             _ => unreachable!(),
+        }
+    }
+}
+
+#[cfg(feature = "development")]
+#[test]
+fn protected_growth_observes_first_and_keeps_confirmed_inputs() {
+    check_growth_protection(false);
+    check_growth_protection(true);
+}
+
+#[cfg(feature = "development")]
+fn check_growth_protection(coactivity: bool) {
+    let observation = std::num::NonZeroU16::new(1).unwrap();
+    let mut system = NervousSystem::new(SystemConfig {
+        fan_in: 2,
+        ..Default::default()
+    })
+    .unwrap()
+    .with_directed_growth(nerva::system::DirectedGrowthConfig {
+        min_dx: 0.75,
+        max_distance: 1.4,
+        replacements_per_cell: 1,
+        max_active_bins: 16,
+    })
+    .unwrap();
+    system = if coactivity {
+        system
+            .with_growth_coactivity_protection(observation, std::num::NonZeroU8::new(1).unwrap())
+            .with_growth_evidence_weight(0.5)
+            .unwrap()
+    } else {
+        system.with_growth_transmission_protection(observation)
+    };
+    let mut target_site = tissue(3, 0., 1.);
+    target_site.growth.locality = 1.;
+    target_site.growth.length = 0.1;
+    target_site.growth.adaptation = 1.;
+    target_site.synapses = SynapseProfile {
+        weight: 0.02,
+        plastic: coactivity,
+        ..peripheral_link()
+    };
+    let mut left = target_site;
+    left.geometry.center.x = -1.;
+    system.spawn_regions([target_site, left]).unwrap();
+    let target = NeuronId(0);
+    let (active, replaceable) = {
+        let mut edges = system.network().incoming_synapses(target).unwrap();
+        let active = edges.next().unwrap();
+        let replaceable = edges.next().unwrap();
+        (
+            (active.id(), active.pre()),
+            (replaceable.id(), replaceable.pre()),
+        )
+    };
+    assert!(active.1.0 < 3);
+    let candidate = NeuronId(3);
+    system
+        .schedule_external_input(SimTime(500), active.1, 2.)
+        .unwrap();
+    for window in 0..2 {
+        for at in (window * 64_000 + 1_000..window * 64_000 + 60_000).step_by(4_000) {
+            system
+                .schedule_external_input(SimTime(at), target, 2.)
+                .unwrap();
+            system
+                .schedule_external_input(SimTime(at), candidate, 2.)
+                .unwrap();
+            if coactivity {
+                system
+                    .schedule_external_input(SimTime(at), active.1, 2.)
+                    .unwrap();
+                system
+                    .schedule_external_input(SimTime(at + 2_000), replaceable.1, 2.)
+                    .unwrap();
+            }
+        }
+        system.run_until(SimTime((window + 1) * 64_000)).unwrap();
+        assert_eq!(system.network().synapse_count(), 12);
+        assert!(
+            system
+                .network()
+                .synapse(active.0)
+                .unwrap()
+                .transmission_count()
+                > 0
+        );
+        assert_eq!(
+            system.network().synapse(replaceable.0).is_some(),
+            window == 0
+        );
+    }
+    let new_edge = system
+        .network()
+        .incoming_synapses(target)
+        .unwrap()
+        .find(|edge| edge.pre() == candidate)
+        .unwrap();
+    let expected = if coactivity { 0.51 } else { 0.02 };
+    assert!((new_edge.weight().get() - expected).abs() < 1e-6);
+}
+
+#[cfg(feature = "development")]
+#[test]
+fn growth_competition_transfers_only_redundant_weight_within_the_local_cap() {
+    use nerva::system::{DirectedGrowthConfig, GrowthCompetitionConfig};
+    use std::num::{NonZeroU8, NonZeroU16};
+
+    let mut system = NervousSystem::new(SystemConfig {
+        fan_in: 2,
+        field_mode: FieldMode::Sharp,
+        ..Default::default()
+    })
+    .unwrap()
+    .with_directed_growth(DirectedGrowthConfig {
+        min_dx: 0.75,
+        max_distance: 1.4,
+        replacements_per_cell: 1,
+        max_active_bins: 16,
+    })
+    .unwrap()
+    .with_growth_coactivity_protection(NonZeroU16::MIN, NonZeroU8::MIN)
+    .with_growth_weight_competition(GrowthCompetitionConfig {
+        fraction: 0.75,
+        confirmations: NonZeroU8::new(2).unwrap(),
+    })
+    .unwrap();
+    let mut target_site = tissue(1, 0., 1.);
+    target_site.growth.locality = 1.;
+    target_site.growth.length = 0.1;
+    target_site.growth.adaptation = 1.;
+    target_site.plasticity.learning_rate = 0.;
+    target_site.plasticity.depression_rate = 0.;
+    target_site.plasticity.max_weight = 0.3;
+    target_site.synapses = SynapseProfile {
+        weight: 0.2,
+        plastic: true,
+        ..peripheral_link()
+    };
+    let mut left = target_site;
+    left.population.size = 3;
+    left.geometry.center.x = -1.;
+    left.growth.adaptation = 0.;
+    left.synapses.weight = 0.;
+    system.spawn_regions([left, target_site]).unwrap();
+    let target = NeuronId(3);
+    let inputs: Vec<_> = system
+        .network()
+        .incoming_synapses(target)
+        .unwrap()
+        .map(|edge| (edge.id(), edge.pre()))
+        .collect();
+    let (donor, donor_source) = inputs[0];
+    let replaced = inputs[1].0;
+    let candidate = (0..3)
+        .map(NeuronId)
+        .find(|id| inputs.iter().all(|&(_, source)| source != *id))
+        .unwrap();
+    system
+        .set_synapses_plastic(&[donor, replaced], false)
+        .unwrap();
+
+    for window in 0..6 {
+        for at in (window * 64_000 + 1_000..window * 64_000 + 60_000).step_by(4_000) {
+            for id in [target, donor_source] {
+                system.schedule_external_input(SimTime(at), id, 2.).unwrap();
+            }
+            // In window 3 the incumbent covers an extra target spike alone.
+            if window != 3 || at % 64_000 != 1_000 {
+                system
+                    .schedule_external_input(SimTime(at), candidate, 2.)
+                    .unwrap();
+            }
+        }
+        system.run_until(SimTime((window + 1) * 64_000)).unwrap();
+        assert_eq!(system.network().synapse_count(), 8);
+        let old_weight = system.network().synapse(donor).unwrap().weight().get();
+        if window == 0 {
+            assert!(system.network().synapse(replaced).is_some());
+            assert_eq!(old_weight, 0.2);
+            continue;
+        }
+        let new_weight = system
+            .network()
+            .incoming_synapses(target)
+            .unwrap()
+            .find(|edge| edge.pre() == candidate)
+            .unwrap()
+            .weight()
+            .get();
+        assert!((old_weight + new_weight - 0.4).abs() < 1e-6);
+        if window < 4 {
+            assert_eq!((old_weight, new_weight), (0.2, 0.2));
+        } else {
+            assert!((old_weight - 0.1).abs() < 1e-6);
+            assert_eq!(new_weight, 0.3);
         }
     }
 }
