@@ -3,7 +3,6 @@
 mod bit_world;
 mod comparison;
 pub mod m0;
-mod rng;
 mod runner;
 mod sequence_m0;
 

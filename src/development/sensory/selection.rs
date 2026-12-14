@@ -34,9 +34,7 @@ impl SensoryEvidence {
 
 // Ignore the prefix with no predecessor. Do not wrap at the episode boundary.
 fn coincidence(x: u64, y: u64, skip: u8) -> i32 {
-    let (a, b) = (x >> skip, y >> skip);
-    (64 - i32::from(skip)) * (a & b).count_ones() as i32
-        - a.count_ones() as i32 * b.count_ones() as i32
+    crate::development::regionalization::covariance(x, y, u32::from(skip))
 }
 
 struct PoolView<'a> {

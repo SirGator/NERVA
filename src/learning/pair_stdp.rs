@@ -623,6 +623,7 @@ impl PlasticityRule for PairStdp {
     }
 
     fn on_synapse_removed(&mut self, synapse_id: SynapseId) {
+        self.last_pre_spikes.remove(&synapse_id);
         if let Some(state) = &mut self.arrival_confirmation {
             state.remove_synapse(synapse_id);
         }
@@ -1162,6 +1163,7 @@ mod tests {
         rule.on_pre_arrival(&mut synapse, &post, SimTime(0));
         rule.on_post_spike(&post, &mut [], SimTime(0));
         rule.on_synapse_removed(synapse.id());
+        assert!(rule.last_pre_spikes.is_empty());
         rule.on_neuron_removed(post.id());
         let state = rule.rate_correction.as_ref().unwrap();
         assert!(state.pre.is_empty() && state.post.is_empty());

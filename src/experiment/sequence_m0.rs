@@ -12,6 +12,7 @@ use crate::{
     metrics::{FiringMetrics, SequenceMetrics, WeightMetrics},
     nerves::{Fiber, FiberDirection, FiberId, Mapping, Routing},
     primitives::Weight,
+    rng::DeterministicRng,
     roots::{RootChannel, RootId, SensoryRoot},
     runtime::{ObservationEvent, RuntimeProfile, Simulation},
 };
@@ -20,7 +21,7 @@ use crate::experiment::m0::{Encoder, PatternEncoder};
 
 use super::{
     Comparison, ExperimentError, M0Group, M0GroupResult, M0Metrics, M0StudyConfig, M0StudyReport,
-    M0SuccessReport, rng::DeterministicRng,
+    M0SuccessReport,
 };
 
 const PATTERNS: [Pattern; 4] = [Pattern::A, Pattern::B, Pattern::C, Pattern::D];

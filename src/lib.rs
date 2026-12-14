@@ -1,8 +1,9 @@
 //! NERVA — Neural Emergent Reactive & Versatile Architectur.
 //!
 //! An embeddable Rust library for deterministic, event-driven spatial spiking
-//! networks. The host application owns the network setup, input, execution
-//! horizon, and interpretation of observations.
+//! networks. Compose continuous tissue with [`NervousSystem`] or build a
+//! [`core::Network`] directly. The host application owns input, execution
+//! horizons, and interpretation of observations.
 //!
 //! The core only represents local neuronal and synaptic state. Simulation,
 //! plasticity, external connections, experiments and diagnostics live in
@@ -72,10 +73,14 @@ pub mod nerves;
 pub mod neuromodulation;
 /// Policy-free identities, values, geometry, and exact simulation time.
 pub mod primitives;
+mod rng;
 /// Stable sensory and motor connection points.
 pub mod roots;
 /// Deterministic event scheduling and simulation.
 pub mod runtime;
+/// Configurable populations, projections and devices sharing one simulation.
+pub mod system;
+pub use system::{LinkConfig, NervousSystem, Region, RegionConfig, RegionId, SystemConfig};
 /// Translation between external values and spike trains.
 pub mod transduction;
 

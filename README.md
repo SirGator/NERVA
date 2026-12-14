@@ -11,6 +11,16 @@ simulation tick, backpropagation, global loss, or reward signal.
 [Intrinsic Motivation](docs/intrinsic-motivation.md) tracks experiments on novelty,
 habituation and the choice of what to explore.
 
+## Configurable nervous systems
+
+Use `NervousSystem` to compose overlapping spatial fields in one simulation.
+The fields set local cell properties, learning parameters and growth conditions.
+Add new tissue to a running system while retaining existing state and queued
+events. The guide includes an example and a three-condition reference probe
+with matched cell counts and synapse budgets.
+
+[Spatial tissue guide](docs/spatial-tissue.md)
+
 ## Use as a library
 
 Run commands from this repository's root, alongside `Cargo.toml`.

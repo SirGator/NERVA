@@ -68,7 +68,17 @@ fn mix(mut x: u64) -> u64 {
 
 // Signed covariance scaled by the square of the window size.
 fn association(x: u64, y: u64) -> i32 {
-    64 * (x & y).count_ones() as i32 - x.count_ones() as i32 * y.count_ones() as i32
+    covariance(x, y, 0)
+}
+
+/// Count-based covariance on the valid suffix after applying a delay.
+pub(crate) fn covariance(x: u64, y: u64, skip: u32) -> i32 {
+    if skip >= u64::BITS {
+        return 0;
+    }
+    let (a, b) = (x >> skip, y >> skip);
+    (u64::BITS - skip) as i32 * (a & b).count_ones() as i32
+        - a.count_ones() as i32 * b.count_ones() as i32
 }
 
 impl Tissue {

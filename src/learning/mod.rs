@@ -26,6 +26,8 @@ pub mod pair_stdp;
 pub mod rule;
 /// Transient confirmation of local sensory effects.
 pub mod sensory_trace;
+/// Pair learning with spatially sampled parameters.
+pub mod spatial;
 /// Saturating evidence for a directed pair of local events.
 pub mod successor_contact;
 /// Analytically decaying local traces.
@@ -46,6 +48,7 @@ pub use homeostasis::{HomeostasisError, HomeostaticChange, LocalHomeostasis};
 pub use pair_stdp::{PairStdp, PairStdpError, ThreeFactorConfig};
 pub use rule::{DelayedLearningUpdate, NoPlasticity, PlasticityRule};
 pub use sensory_trace::{SensoryTrace, SensoryTransition};
+pub use spatial::SpatialPlasticity;
 pub use successor_contact::SuccessorContact;
 pub use traces::{DecayingTrace, TraceError};
 pub use utility::{

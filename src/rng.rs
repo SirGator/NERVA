@@ -1,4 +1,4 @@
-//! Small specified PRNG used to make M0 construction and shuffling replayable.
+//! Small specified PRNG for replayable construction and shuffling.
 
 /// SplitMix64 with an algorithm fixed by this crate, independent of dependencies.
 #[derive(Clone, Copy, Debug)]
@@ -17,6 +17,11 @@ impl DeterministicRng {
         value = (value ^ (value >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
         value = (value ^ (value >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
         value ^ (value >> 31)
+    }
+
+    /// Uniform draw strictly between zero and one.
+    pub(crate) fn unit_f64(&mut self) -> f64 {
+        ((self.next_u64() >> 12) as f64 + 0.5) * (1.0 / (1_u64 << 52) as f64)
     }
 
     pub(crate) fn shuffle<T>(&mut self, values: &mut [T]) {

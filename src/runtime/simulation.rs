@@ -187,7 +187,7 @@ pub struct RunReport {
 }
 
 impl RunReport {
-    fn include(&mut self, batch: BatchReport) {
+    pub(crate) fn include(&mut self, batch: BatchReport) {
         self.batches_processed = self.batches_processed.saturating_add(1);
         self.events_processed = self.events_processed.saturating_add(batch.events_processed);
         self.spikes_emitted = self.spikes_emitted.saturating_add(batch.spikes_emitted);
@@ -1178,12 +1178,28 @@ impl<R: PlasticityRule> Simulation<R> {
     pub fn add_neuron(&mut self, neuron: Neuron) -> Result<(), SimulationError> {
         self.ensure_not_poisoned()?;
         self.transaction(|simulation| {
-            let neuron_id = neuron.id();
-            simulation
-                .network
-                .add_neuron(neuron)
-                .map_err(SimulationError::InvalidNetwork)?;
-            simulation.integrate_new_neuron(neuron_id)
+            simulation.add_neuron_inner(neuron, simulation.current_time())
+        })
+    }
+
+    /// Append a whole population and its projections in one topology transaction.
+    /// An enclosing system may already have completed a silent interval beyond
+    /// the last scheduler batch. Book new cells from their actual birth time.
+    pub(crate) fn extend_network(
+        &mut self,
+        neurons: Vec<Neuron>,
+        synapses: Vec<Synapse>,
+    ) -> Result<(), SimulationError> {
+        self.ensure_not_poisoned()?;
+        self.transaction(|simulation| {
+            for neuron in neurons {
+                let at = neuron.last_update();
+                simulation.add_neuron_inner(neuron, at)?;
+            }
+            for synapse in synapses {
+                simulation.add_synapse_inner(synapse)?;
+            }
+            Ok(())
         })
     }
 
@@ -1500,8 +1516,11 @@ impl<R: PlasticityRule> Simulation<R> {
         }
     }
 
-    fn integrate_new_neuron(&mut self, neuron_id: NeuronId) -> Result<(), SimulationError> {
-        let now = self.current_time();
+    fn add_neuron_inner(&mut self, neuron: Neuron, now: SimTime) -> Result<(), SimulationError> {
+        let neuron_id = neuron.id();
+        self.network
+            .add_neuron(neuron)
+            .map_err(SimulationError::InvalidNetwork)?;
         self.refresh_intrinsic_spike(neuron_id, now)?;
         if self.homeostasis.is_enabled() && self.homeostasis_selects(neuron_id) {
             self.network
@@ -1721,6 +1740,10 @@ impl<R: PlasticityRule> Simulation<R> {
         &self.plasticity_rule
     }
 
+    pub(crate) fn plasticity_rule_mut(&mut self) -> &mut R {
+        &mut self.plasticity_rule
+    }
+
     /// Enables or freezes local activity recording and cellular maintenance.
     ///
     /// Enabling starts any missing neuron-local clocks and resets their elapsed
@@ -1816,6 +1839,45 @@ impl<R: PlasticityRule> Simulation<R> {
         ))
     }
 
+    /// Queue a device's validated inputs without cloning the neural graph.
+    pub(crate) fn schedule_external_inputs(
+        &mut self,
+        inputs: &[(SimTime, NeuronId, f32)],
+    ) -> Result<(), SimulationError> {
+        self.ensure_not_poisoned()?;
+        if inputs.is_empty() {
+            return Ok(());
+        }
+        let mut scheduler = self.scheduler.clone();
+        for &(time, target, amplitude) in inputs {
+            let event = EventKind::ExternalInput { target, amplitude };
+            self.validate_event(event)?;
+            scheduler.schedule(time, event)?;
+        }
+        self.scheduler = scheduler;
+        Ok(())
+    }
+
+    #[cfg(feature = "development")]
+    pub(crate) fn replace_synapses(
+        &mut self,
+        ids: &[SynapseId],
+        replacements: Vec<Synapse>,
+    ) -> Result<(), SimulationError> {
+        self.ensure_not_poisoned()?;
+        self.transaction(|simulation| {
+            simulation.remove_synapses_inner(ids.iter().copied())?;
+            for edge in replacements {
+                simulation.add_synapse_inner(edge)?;
+            }
+            Ok(())
+        })?;
+        for &id in ids {
+            self.notify_synapse_removed(id);
+        }
+        Ok(())
+    }
+
     /// Schedules one one-shot local maintenance event.
     ///
     /// For recurring local clocks, use [`Self::start_homeostasis_clocks`].
@@ -1870,6 +1932,14 @@ impl<R: PlasticityRule> Simulation<R> {
     /// error still occurs midway, the simulation is poisoned: partially
     /// applied state may remain, and every further use is rejected.
     pub fn step(&mut self) -> Result<Option<BatchReport>, SimulationError> {
+        Ok(self.step_with_spikes()?.map(|(report, _)| report))
+    }
+
+    /// Hand off the already computed spike vector after the entire batch has
+    /// committed. Device routing and development never need to replay a log.
+    pub(crate) fn step_with_spikes(
+        &mut self,
+    ) -> Result<Option<(BatchReport, Vec<Spike>)>, SimulationError> {
         self.ensure_not_poisoned()?;
         let Some(batch) = self.measure(ProfilePhase::SchedulerDequeue, |simulation| {
             simulation
@@ -1891,13 +1961,13 @@ impl<R: PlasticityRule> Simulation<R> {
             );
         }
         let result = self.measure(ProfilePhase::Batch, |simulation| {
-            let report = simulation.process_batch(batch)?;
+            let (report, spikes) = simulation.process_batch(batch)?;
             #[cfg(feature = "development")]
             simulation.develop_after_batch(report)?;
-            Ok(report)
+            Ok((report, spikes))
         });
         if let Some(profile) = &mut self.profile {
-            if let Ok(report) = &result {
+            if let Ok((report, _)) = &result {
                 profile.batches_completed = profile.batches_completed.saturating_add(1);
                 profile.spikes_per_timestamp.observe(report.spikes_emitted);
             } else {
@@ -2136,7 +2206,7 @@ impl<R: PlasticityRule> Simulation<R> {
     fn process_batch(
         &mut self,
         batch: EventBatch<EventKind>,
-    ) -> Result<BatchReport, SimulationError> {
+    ) -> Result<(BatchReport, Vec<Spike>), SimulationError> {
         let time = batch.time();
         let events = batch.into_events();
         self.validate_batch(&events)?;
@@ -2287,11 +2357,14 @@ impl<R: PlasticityRule> Simulation<R> {
             simulation.refresh_batch_predictions(time, neurons.affected)
         })?;
 
-        Ok(BatchReport {
-            time,
-            events_processed: events.len(),
-            spikes_emitted: spikes.len(),
-        })
+        Ok((
+            BatchReport {
+                time,
+                events_processed: events.len(),
+                spikes_emitted: spikes.len(),
+            },
+            spikes,
+        ))
     }
 
     #[cfg(feature = "development")]
