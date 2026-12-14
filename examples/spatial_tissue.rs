@@ -116,6 +116,10 @@ struct TissueParameters {
     #[cfg(feature = "development")]
     directed_growth: Option<nerva::system::DirectedGrowthConfig>,
     #[cfg(feature = "development")]
+    radial_growth: Option<nerva::system::RadialGrowthConfig>,
+    #[cfg(feature = "development")]
+    growth_temporal_lead: bool,
+    #[cfg(feature = "development")]
     growth_protection: Option<(std::num::NonZeroU16, Option<std::num::NonZeroU8>)>,
     #[cfg(feature = "development")]
     growth_evidence_gain: f32,
@@ -136,6 +140,10 @@ impl Default for TissueParameters {
             transfer_plasticity: None,
             #[cfg(feature = "development")]
             directed_growth: None,
+            #[cfg(feature = "development")]
+            radial_growth: None,
+            #[cfg(feature = "development")]
+            growth_temporal_lead: false,
             #[cfg(feature = "development")]
             growth_protection: None,
             #[cfg(feature = "development")]
@@ -174,6 +182,14 @@ fn trial(
     #[cfg(feature = "development")]
     if let Some(config) = parameters.directed_growth {
         system = system.with_directed_growth(config)?;
+    }
+    #[cfg(feature = "development")]
+    if let Some(config) = parameters.radial_growth {
+        system = system.with_radial_growth(config)?;
+    }
+    #[cfg(feature = "development")]
+    if parameters.growth_temporal_lead {
+        system = system.with_growth_temporal_lead();
     }
     #[cfg(feature = "development")]
     if let Some((windows, confirmations)) = parameters.growth_protection {

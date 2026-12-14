@@ -1385,3 +1385,187 @@ for seed in 241 248 250 254; do
     done
 done
 ```
+
+## Tissue growth without a prescribed spatial direction
+
+`--radial-growth BUDGET` uses the excitatory replacement, protection
+and candidate scoring of the directed reference. It accepts candidate
+sources at Euclidean distances 3.5–6.5 in every spatial direction.
+`--growth-min-distance 0` also admits nearby sources. The reference
+requires positive x displacement of at least 3.5 and uses the same
+maximum distance of 6.5. Both policies use three replacements per cell
+in the main comparison and preserve the incoming contact count.
+The initial spatial fields, cue routes, frozen original weights and
+evaluation are shared within each seed.
+
+The radial policy uses a symmetric x-coordinate slab for the shortlist
+and checks Euclidean distance before scoring. Candidates enter the
+seeded sampling in ID order after the distance check. Lean proves
+reflection and displacement-reversal invariance of the distance rule
+and completeness of the slab. The resulting geometry permits a
+reciprocal pair. Its measured occurrence depends on the local activity
+and competition for incoming slots. The test mirrors an entire radial
+fixture and checks both distance bounds and the spent budget.
+
+The optional `--growth-temporal-lead` requires the lagged covariance
+from candidate to target to be positive and greater than the covariance
+obtained by reversing their temporal roles at the same lag. It uses
+at least one observation bin to test the lead. The base scoring still
+uses the nominal synaptic delay. The temporal test can choose at most
+one of two reciprocal candidates evaluated with the same window and
+lag. Different windows can provide different evidence. The test and
+proof distinguish a temporal asymmetry from symmetric coactivity.
+
+`--growth-geometry` reports new contacts grouped by sign of x
+displacement and source and target site, and counts reciprocal pairs
+whose contacts both grew during training. These labels play no part
+in radial candidate selection. `--cut-all-new-tissue` interrupts every
+new contact between processing cells at the test boundary, including
+paths outside the direct visual-to-association projection.
+
+### Geometry screen
+
+Seeds 256–263 compare the directional reference, the radial shell
+from 3.5 to 6.5 and the full radial ball. Each geometry was tested
+with homeostasis alone, homeostasis plus the voltage gate throughout,
+and homeostasis plus the gate during training only. Each run used 48
+training pairs and sensory input alone as its external stimulus.
+
+| Growth geometry | Intact passes, homeostasis / gate throughout / gate training-only | Passes after original direct interruption, same three conditions |
+| --- | ---: | ---: |
+| Positive x direction | 3/8 · 2/8 · 2/8 | 0/8 · 1/8 · 1/8 |
+| Radial shell, 3.5–6.5 | 2/8 · 0/8 · 4/8 | 0/8 · 2/8 · 0/8 |
+| Radial ball, 0–6.5 | 0/8 · 0/8 · 0/8 | 0/8 · 0/8 · 0/8 |
+
+With the gate throughout, the ball replaced 9,118–9,415 contacts and
+formed 447–555 new excitatory visual-to-association contacts per seed.
+It produced 51,286–61,183 spikes during the two blank settling periods
+before the test. The shell replaced 1,207–4,101 contacts and formed
+584–1,640 new excitatory visual-to-association contacts. All eight
+shell and directional networks were silent during settling. The
+gate-throughout setting was used with all three geometries on new
+seeds because the radial shell gave two full passes after cutting the
+original projection. Fresh runs also include the temporal lead rule
+and a fixed-topology control with the same physiology.
+
+### Short-contact interruption
+
+In eight matched ball-trained networks, `--cut-new-short-distance 3.5`
+interrupted 8,600–8,964 newly grown contacts before settling. The
+corresponding uncut copies produced 51,286–61,183 spikes during
+settling. The short-contact interruption reduced that range to
+177–295. After cutting the original direct contacts at the usual test
+boundary, the short-contact intervention gave 48/48 quiet cue tails
+and 24/24 quiet blank episodes. It decoded 0/32 cues. That intervention
+removes a large fraction of new contacts at once and establishes their
+collective contribution to sustained activity in these networks.
+
+The separate ball condition with one replacement per cell formed
+3,442–3,984 new contacts. It produced 0–20,689 settling spikes, 26/48
+quiet cue tails and 9/24 quiet blanks. It decoded 0/32 cues after the
+original projection was cut. Replacing fewer contacts and cutting
+short contacts from a trained network are two distinct interventions.
+
+### Validation on unseen initial networks
+
+In seeds 264–279, the radial shell with the gate throughout formed
+421–830 new contacts with negative x displacement and 893–2,101 with
+positive x displacement per seed. It formed 2–17 reciprocal pairs
+of newly grown contacts. There were 500–1,128 new excitatory direct
+visual-to-association contacts per seed. The two blank periods after
+training contained 0–4 spikes before the original projection cut.
+
+| Growth and support on seeds 264–279 | Intact cues and passes | Original excitatory direct contacts cut, cues and passes | Quiet cue tails in the cut test |
+| --- | ---: | ---: | ---: |
+| Fixed topology, gate throughout | 36/64, 8/16 | 0/64, 0/16 | 96/96 |
+| Positive x direction, gate throughout | 48/64, 6/16 | 36/64, 3/16 | 87/96 |
+| Positive x direction and temporal lead, gate throughout | 52/64, 8/16 | 36/64, 3/16 | 89/96 |
+| Radial shell, gate throughout | 44/64, 7/16 | 23/64, 3/16 | 91/96 |
+| Radial shell and temporal lead, gate throughout | 46/64, 6/16 | 19/64, 1/16 | 88/96 |
+| Radial shell, gate during training only | 33/64, 4/16 | 20/64, 3/16 | 93/96 |
+| Radial shell, homeostasis alone | 47/64, 3/16 | 33/64, 2/16 | 86/96 |
+| Radial ball, gate throughout | 23/64, 0/16 | 16/64, 0/16 | 3/96 |
+| Radial ball and temporal lead, gate throughout | 17/64, 0/16 | 10/64, 0/16 | 2/96 |
+
+The two radial ball conditions had 22,913–54,775 and 40,085–55,381
+settling spikes per seed respectively. The temporal lead criterion
+alone left sustained activity in the full radial ball. In the shell,
+it yielded one full pass with the original projection cut, compared
+with three with the standard coactivity rule in this cohort.
+
+For the shell with the gate throughout, seeds 269, 272 and 273 passed
+after the original direct contacts were interrupted. Every one scored
+0/4 when its new direct contacts were also interrupted or their
+weights were reset. In the 16-seed cohort, cutting only those new
+direct contacts with the original cut gave 0/64 correct cues, as did
+cutting all newly grown tissue contacts. Resetting the new direct
+weights with the original cut gave 3/64 correct cues and no full
+passes. Retaining only the newly grown direct projection gave 0/64.
+The new direct projection was necessary for transfer in these copies,
+and the surrounding tissue helped make it usable.
+
+With the gate removed before settling, seeds 265, 269 and 272 passed
+after the original projection was cut. Interruption of their new
+direct paths reduced each to 0/4. Resetting their weights reduced the
+scores to 3/4, 0/4 and 0/4 respectively. Homeostasis alone gave full
+passes for seeds 269 and 273 with the original projection cut. Both
+went to 0/4 when their new direct contacts were interrupted or reset.
+These are cases of trained replacement with a radial growth rule and
+with the voltage gate absent during either testing or both phases.
+
+```bash
+cargo build --locked --offline --release --features development --example spatial_tissue
+probe=./target/release/examples/spatial_tissue
+common=(--volleys 3 --adapt 0.04 --cap 1.05 --protect-coactive 4 4 --learning-evidence --growth-geometry --new-plastic-only --homeostasis 6)
+gate=(--voltage-gain 0.35 1)
+shell=(--radial-growth 3)
+cut=--cut-initial-visual
+learn() {
+    local seed=$1
+    shift
+    "$probe" --learn-transfer "$seed" autonomous 48 16 "${common[@]}" "$@"
+}
+intact_and_cut() {
+    learn "$@"
+    learn "$@" "$cut"
+}
+for seed in {256..263}; do
+    for geometry in directed shell ball; do
+        case $geometry in
+            directed) growth=(--directed-growth 3) ;;
+            shell) growth=("${shell[@]}") ;;
+            ball) growth=("${shell[@]}" --growth-min-distance 0) ;;
+        esac
+        intact_and_cut "$seed" "${growth[@]}"
+        intact_and_cut "$seed" "${growth[@]}" "${gate[@]}"
+        intact_and_cut "$seed" "${growth[@]}" "${gate[@]}" --train-gain-only
+    done
+    learn "$seed" "${shell[@]}" --growth-min-distance 0 "${gate[@]}" "$cut" --cut-new-short-distance 3.5
+    learn "$seed" --radial-growth 1 --growth-min-distance 0 "${gate[@]}" "$cut"
+done
+for seed in {264..279}; do
+    for geometry in directed shell ball; do
+        case $geometry in
+            directed) growth=(--directed-growth 3) ;;
+            shell) growth=("${shell[@]}") ;;
+            ball) growth=("${shell[@]}" --growth-min-distance 0) ;;
+        esac
+        intact_and_cut "$seed" "${growth[@]}" "${gate[@]}"
+        intact_and_cut "$seed" "${growth[@]}" "${gate[@]}" --growth-temporal-lead
+    done
+    intact_and_cut "$seed" "${gate[@]}"
+    intact_and_cut "$seed" "${shell[@]}"
+    intact_and_cut "$seed" "${shell[@]}" "${gate[@]}" --train-gain-only
+    for lesion in --cut-new-visual --reset-new-visual; do
+        learn "$seed" "${shell[@]}" "${gate[@]}" "$cut" "$lesion"
+        learn "$seed" "${shell[@]}" "${gate[@]}" --train-gain-only "$cut" "$lesion"
+    done
+    learn "$seed" "${shell[@]}" "${gate[@]}" "$cut" --cut-all-new-tissue
+    learn "$seed" "${shell[@]}" "${gate[@]}" --isolate-new-visual
+done
+for seed in 269 273; do
+    for lesion in --cut-new-visual --reset-new-visual; do
+        learn "$seed" "${shell[@]}" "$cut" "$lesion"
+    done
+done
+```

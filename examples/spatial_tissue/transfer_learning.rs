@@ -16,7 +16,7 @@ use nerva::{
     neuromodulation::ChemicalConfig,
     primitives::Weight,
     runtime::ObservationEvent,
-    system::{DirectedGrowthConfig, GrowthCompetitionConfig},
+    system::{DirectedGrowthConfig, GrowthCompetitionConfig, RadialGrowthConfig},
 };
 use std::{
     cell::Cell,
@@ -194,12 +194,18 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<(), Box<dyn 
     let mut isolated_projection = None;
     let mut probe_route = Route::Intact;
     let mut directed_budget: Option<usize> = None;
+    let mut radial_budget: Option<usize> = None;
     let mut growth_dx = 3.5;
+    let mut min_growth_distance = 3.5;
+    let mut growth_geometry = false;
+    let mut growth_temporal_lead = false;
     let mut protection: Option<(NonZeroU16, Option<NonZeroU8>)> = None;
     let mut evidence_weight_gain = 0.;
     let mut growth_competition = None;
     let mut new_plastic_only = false;
     let mut cut_new_visual = false;
+    let mut cut_all_new_tissue = false;
+    let mut cut_new_short_distance: Option<f32> = None;
     let mut cut_initial_visual = false;
     let mut reset_new_visual = false;
     let mut fade_initial_visual = None;
@@ -213,6 +219,8 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<(), Box<dyn 
     while let Some(flag) = args.next() {
         match flag.as_str() {
             "--growth" => growth = true,
+            "--growth-geometry" => growth_geometry = true,
+            "--growth-temporal-lead" => growth_temporal_lead = true,
             "--input-gain" => {
                 input_gain = Some(Gain::Constant(
                     args.next().ok_or("Missing input gain")?.parse()?,
@@ -259,6 +267,16 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<(), Box<dyn 
             "--growth-dx" => {
                 growth_dx = args.next().ok_or("Missing growth displacement")?.parse()?
             }
+            "--radial-growth" => {
+                growth = true;
+                radial_budget = Some(args.next().ok_or("Missing replacement budget")?.parse()?);
+            }
+            "--growth-min-distance" => {
+                min_growth_distance = args
+                    .next()
+                    .ok_or("Missing minimum growth distance")?
+                    .parse()?;
+            }
             "--protect-transmitted" => {
                 protection = Some((
                     args.next().ok_or("Missing observation windows")?.parse()?,
@@ -284,6 +302,17 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<(), Box<dyn 
             }
             "--new-plastic-only" => new_plastic_only = true,
             "--cut-new-visual" => cut_new_visual = true,
+            "--cut-all-new-tissue" => cut_all_new_tissue = true,
+            "--cut-new-short-distance" => {
+                let distance: f32 = args
+                    .next()
+                    .ok_or("Missing short-contact cut distance")?
+                    .parse()?;
+                if !distance.is_finite() || distance <= 0. {
+                    return Err("Short-contact cut distance must be finite and positive".into());
+                }
+                cut_new_short_distance = Some(distance);
+            }
             "--cut-initial-visual" => cut_initial_visual = true,
             "--reset-new-visual" => reset_new_visual = true,
             "--fade-initial-visual" => {
@@ -332,10 +361,17 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<(), Box<dyn 
     } else if gain_phase != GainPhase::Both {
         return Err("A gain phase requires --input-gain or --voltage-gain".into());
     }
-    if growth_competition.is_some() && (directed_budget.is_none() || !new_plastic_only) {
-        return Err(
-            "--growth-competition requires --directed-growth and --new-plastic-only".into(),
-        );
+    if directed_budget.is_some() && radial_budget.is_some() {
+        return Err("Choose one of --directed-growth or --radial-growth".into());
+    }
+    let report_geometry = growth_geometry || radial_budget.is_some() || growth_temporal_lead;
+    if growth_temporal_lead && directed_budget.is_none() && radial_budget.is_none() {
+        return Err("--growth-temporal-lead requires bounded growth".into());
+    }
+    if growth_competition.is_some()
+        && ((directed_budget.is_none() && radial_budget.is_none()) || !new_plastic_only)
+    {
+        return Err("--growth-competition requires bounded growth and --new-plastic-only".into());
     }
     if let Some(fade) = fade_initial_visual {
         if !new_plastic_only {
@@ -396,6 +432,13 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<(), Box<dyn 
                 replacements_per_cell,
                 max_active_bins: 16,
             }),
+            radial_growth: radial_budget.map(|replacements_per_cell| RadialGrowthConfig {
+                min_distance: min_growth_distance,
+                max_distance: 6.5,
+                replacements_per_cell,
+                max_active_bins: 16,
+            }),
+            growth_temporal_lead,
             transfer_plasticity: Some(TransferPlasticity {
                 rate_scale,
                 max_weight,
@@ -574,6 +617,30 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<(), Box<dyn 
         }
     }
     trial.system.set_learning_enabled(false);
+    // Apply this intervention before settling so recurrent activity can relax.
+    if let Some(distance) = cut_new_short_distance {
+        let network = trial.system.network();
+        let short: Vec<_> = network
+            .synapses()
+            .filter(|edge| {
+                if initial.contains_key(&edge.id())
+                    || !trial.site_of.contains_key(&edge.pre())
+                    || !trial.site_of.contains_key(&edge.post())
+                {
+                    return false;
+                }
+                let pre = network.neuron(edge.pre()).unwrap().position();
+                let post = network.neuron(edge.post()).unwrap().position();
+                pre.distance_to(post) < distance
+            })
+            .map(|edge| edge.id())
+            .collect();
+        trial.system.disable_synapses_and_cancel_arrivals(&short)?;
+        println!(
+            "cut_new_short_distance={distance} cut_new_short={}",
+            short.len()
+        );
+    }
     apply_route(&mut trial, probe_route)?;
     let settling = trial.system.run_until(SimTime(test_start - 1))?;
     let mut settling_sites = [0; 3];
@@ -598,6 +665,10 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<(), Box<dyn 
     let mut peak: f32 = 0.;
     let mut original_weights = Vec::new();
     let mut new_visual = Vec::new();
+    let mut new_tissue = Vec::new();
+    let mut new_tissue_pairs = BTreeSet::new();
+    let mut new_x = [0; 3];
+    let mut new_by_site = [[0; 3]; 3];
     let mut initial_visual = Vec::new();
     let mut new_birth_weights = Vec::new();
     let mut excluded_projection = Vec::new();
@@ -606,6 +677,27 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<(), Box<dyn 
         replaced += usize::from(before.is_none());
         let source = trial.site_of.get(&edge.pre());
         let target = trial.site_of.get(&edge.post());
+        if before.is_none()
+            && let (Some(&from), Some(&to)) = (source, target)
+        {
+            if cut_all_new_tissue {
+                new_tissue.push(edge.id());
+            }
+            if report_geometry {
+                let pre = network.neuron(edge.pre()).unwrap();
+                let post = network.neuron(edge.post()).unwrap();
+                let direction = if post.position().x < pre.position().x {
+                    0
+                } else if post.position().x > pre.position().x {
+                    2
+                } else {
+                    1
+                };
+                new_x[direction] += 1;
+                new_by_site[from][to] += 1;
+                new_tissue_pairs.insert((edge.pre(), edge.post()));
+            }
+        }
         let visual_projection = source == Some(&0) && target == Some(&1);
         if let Some(age) = isolated_projection
             && source.is_some()
@@ -661,6 +753,12 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<(), Box<dyn 
             .system
             .disable_synapses_and_cancel_arrivals(&new_visual)?;
     }
+    if cut_all_new_tissue {
+        trial
+            .system
+            .disable_synapses_and_cancel_arrivals(&new_tissue)?;
+        println!("cut_all_new_tissue={}", new_tissue.len());
+    }
     if cut_initial_visual {
         trial
             .system
@@ -687,6 +785,15 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<(), Box<dyn 
         println!(
             "competition_fraction={} competition_confirmations={} weakened_visual={weakened} visual_weight_reduction={weakened_weight}",
             config.fraction, config.confirmations,
+        );
+    }
+    if report_geometry {
+        let reciprocal_new = new_tissue_pairs
+            .iter()
+            .filter(|&&(pre, post)| pre < post && new_tissue_pairs.contains(&(post, pre)))
+            .count();
+        println!(
+            "radial_budget={radial_budget:?} min_growth_distance={min_growth_distance} growth_temporal_lead={growth_temporal_lead} new_x={new_x:?} new_by_site={new_by_site:?} reciprocal_new={reciprocal_new}",
         );
     }
     if let Some(evidence) = evidence {

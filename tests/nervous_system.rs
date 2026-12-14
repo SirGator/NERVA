@@ -640,6 +640,78 @@ fn directed_growth_rejects_backward_sources_and_preserves_a_spent_budget() {
 
 #[cfg(feature = "development")]
 #[test]
+fn radial_growth_uses_the_same_distance_bounds_on_either_side() {
+    use nerva::system::RadialGrowthConfig;
+
+    for reflection in [-1., 1.] {
+        let mut system = NervousSystem::new(SystemConfig {
+            fan_in: 1,
+            ..Default::default()
+        })
+        .unwrap()
+        .with_radial_growth(RadialGrowthConfig {
+            min_distance: 0.75,
+            max_distance: 1.4,
+            replacements_per_cell: 1,
+            max_active_bins: 16,
+        })
+        .unwrap();
+        let mut site = tissue(2, 0., 1.);
+        site.growth.locality = 1.;
+        site.growth.length = 0.1;
+        site.growth.adaptation = 1.;
+        site.synapses = SynapseProfile {
+            weight: 0.02,
+            ..peripheral_link()
+        };
+        system
+            .spawn_regions([0., 0.3, 2., 1., -1.].map(|x| {
+                let mut placed = site;
+                placed.geometry.center.x = x * reflection;
+                placed
+            }))
+            .unwrap();
+        let target = NeuronId(0);
+        let incoming = |system: &NervousSystem| {
+            let edge = system
+                .network()
+                .incoming_synapses(target)
+                .unwrap()
+                .next()
+                .unwrap();
+            (edge.id(), edge.pre())
+        };
+        let original = incoming(&system);
+        let mut replaced = None;
+        for (window, source) in [NeuronId(2), NeuronId(4), NeuronId(6), NeuronId(8)]
+            .into_iter()
+            .enumerate()
+        {
+            let start = window as u64 * 64_000;
+            for at in (start + 1_000..start + 60_000).step_by(4_000) {
+                for id in [target, source] {
+                    system.schedule_external_input(SimTime(at), id, 2.).unwrap();
+                }
+            }
+            system.run_until(SimTime(start + 64_000)).unwrap();
+            assert_eq!(system.network().synapse_count(), 10);
+            match window {
+                0 | 1 => assert_eq!(incoming(&system), original),
+                2 => {
+                    let replacement = incoming(&system);
+                    assert_ne!(replacement.0, original.0);
+                    assert_eq!(replacement.1, source);
+                    replaced = Some(replacement);
+                }
+                3 => assert_eq!(Some(incoming(&system)), replaced),
+                _ => unreachable!(),
+            }
+        }
+    }
+}
+
+#[cfg(feature = "development")]
+#[test]
 fn protected_growth_observes_first_and_keeps_confirmed_inputs() {
     check_growth_protection(false);
     check_growth_protection(true);

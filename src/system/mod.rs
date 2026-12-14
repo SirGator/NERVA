@@ -8,7 +8,7 @@ mod topology;
 
 pub use devices::{ChannelBinding, EffectorConfig, SensorConfig};
 #[cfg(feature = "development")]
-pub use growth::{DirectedGrowthConfig, GrowthCompetitionConfig};
+pub use growth::{DirectedGrowthConfig, GrowthCompetitionConfig, RadialGrowthConfig};
 pub use region::{
     CellProfile, FieldMode, GeometryConfig, GrowthField, LinkConfig, NeuralSpace, NeuronProfile,
     PlasticityConfig, PopulationConfig, Region, RegionConfig, RegionField, RegionId,
@@ -206,7 +206,22 @@ impl NervousSystem {
         Ok(self)
     }
 
-    /// Protects transmitting inputs from directed replacement.
+    /// Bounds excitatory replacement by distance without a preferred direction.
+    #[cfg(feature = "development")]
+    pub fn with_radial_growth(mut self, config: RadialGrowthConfig) -> Result<Self, SystemError> {
+        self.growth.set_radial(config)?;
+        Ok(self)
+    }
+
+    /// Requires a bounded candidate's shifted source activity to predict its
+    /// target better than the same shift in the reverse temporal order.
+    #[cfg(feature = "development")]
+    pub fn with_growth_temporal_lead(mut self) -> Self {
+        self.growth.require_temporal_lead();
+        self
+    }
+
+    /// Protects transmitting inputs from bounded tissue replacement.
     /// Each target first observes this many windows with its own activity.
     #[cfg(feature = "development")]
     pub fn with_growth_transmission_protection(mut self, observation_windows: NonZeroU16) -> Self {
@@ -227,7 +242,7 @@ impl NervousSystem {
         self
     }
 
-    /// Lets directed replacement use observed coincidence to raise a new
+    /// Lets bounded tissue replacement use observed coincidence to raise a new
     /// contact's initial weight within its local plasticity bounds.
     #[cfg(feature = "development")]
     pub fn with_growth_evidence_weight(mut self, gain: f32) -> Result<Self, SystemError> {
@@ -235,7 +250,7 @@ impl NervousSystem {
         Ok(self)
     }
 
-    /// Redistributes weight between local directed inputs after replacements
+    /// Redistributes weight between local eligible inputs after replacements
     /// end at a target. A confirmed new input must match all of an eligible
     /// frozen incumbent's target coincidences in the current window.
     #[cfg(feature = "development")]

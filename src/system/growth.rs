@@ -28,38 +28,77 @@ pub struct DirectedGrowthConfig {
     pub max_active_bins: u32,
 }
 
-impl DirectedGrowthConfig {
+/// Limits optional excitatory replacement by Euclidean distance in any direction.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RadialGrowthConfig {
+    /// Minimum Euclidean distance, in geometry units.
+    pub min_distance: f32,
+    /// Maximum Euclidean distance, in geometry units.
+    pub max_distance: f32,
+    /// Total number of successful replacements allowed per cell.
+    pub replacements_per_cell: usize,
+    /// Largest number of occupied target bins that allows replacement.
+    pub max_active_bins: u32,
+}
+
+#[derive(Clone, Copy)]
+enum Reach {
+    Forward { min_dx: f32 },
+    Radial { min_distance: f32 },
+}
+
+#[derive(Clone, Copy)]
+struct TissueGrowth {
+    reach: Reach,
+    max_distance: f32,
+    replacements_per_cell: usize,
+    max_active_bins: u32,
+}
+
+impl TissueGrowth {
     fn validate(self) -> Result<(), SystemError> {
-        if !self.min_dx.is_finite()
-            || self.min_dx <= 0.
-            || !self.max_distance.is_finite()
-            || self.max_distance < self.min_dx
-            || self.replacements_per_cell == 0
-            || !(1..=64).contains(&self.max_active_bins)
+        let valid_reach = match self.reach {
+            Reach::Forward { min_dx } => min_dx > 0. && min_dx <= self.max_distance,
+            Reach::Radial { min_distance } => (0. ..=self.max_distance).contains(&min_distance),
+        };
+        if valid_reach
+            && self.max_distance.is_finite()
+            && self.max_distance > 0.
+            && self.replacements_per_cell > 0
+            && (1..=64).contains(&self.max_active_bins)
         {
-            return Err(SystemError::Invalid("invalid directed growth limits"));
+            Ok(())
+        } else {
+            Err(SystemError::Invalid("invalid bounded tissue growth limits"))
         }
-        Ok(())
     }
 
     fn candidates<'a>(self, sources: &'a [&Neuron], target: &Neuron) -> &'a [&'a Neuron] {
         let x = f64::from(target.position().x);
         let lower = x - f64::from(self.max_distance);
-        let upper = x - f64::from(self.min_dx);
+        let upper = match self.reach {
+            Reach::Forward { min_dx } => x - f64::from(min_dx),
+            Reach::Radial { .. } => x + f64::from(self.max_distance),
+        };
         let from = sources.partition_point(|cell| f64::from(cell.position().x) < lower);
         let to = sources.partition_point(|cell| f64::from(cell.position().x) <= upper);
         &sources[from..to]
     }
 
     fn admits(self, source: &Neuron, target: &Neuron) -> bool {
-        let dx = f64::from(target.position().x) - f64::from(source.position().x);
-        dx >= f64::from(self.min_dx)
-            && topology::distance(source.position(), target.position())
-                <= f64::from(self.max_distance)
+        let distance = topology::distance(source.position(), target.position());
+        distance <= f64::from(self.max_distance)
+            && match self.reach {
+                Reach::Forward { min_dx } => {
+                    let dx = f64::from(target.position().x) - f64::from(source.position().x);
+                    dx >= f64::from(min_dx)
+                }
+                Reach::Radial { min_distance } => distance >= f64::from(min_distance),
+            }
     }
 }
 
-/// Local weight competition after a target has used its directed growth budget.
+/// Local weight competition after a target has used its growth budget.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GrowthCompetitionConfig {
     /// Largest fraction of a frozen donor's current weight transferred per window.
@@ -73,7 +112,7 @@ impl GrowthCompetitionConfig {
         self,
         row: &Row,
         network: &Network,
-        directed: DirectedGrowthConfig,
+        growth: TissueGrowth,
         response: u64,
         maximum: f32,
         arrivals: impl Fn(&Synapse) -> (u32, u64),
@@ -93,7 +132,7 @@ impl GrowthCompetitionConfig {
                     return None;
                 }
                 let source = network.neuron(edge.pre()).unwrap();
-                if source.polarity() != Polarity::Excitatory || !directed.admits(source, post) {
+                if source.polarity() != Polarity::Excitatory || !growth.admits(source, post) {
                     return None;
                 }
                 let (lag, signal) = arrivals(edge);
@@ -116,7 +155,7 @@ impl GrowthCompetitionConfig {
                     return None;
                 }
                 let source = network.neuron(edge.pre()).unwrap();
-                if source.polarity() != Polarity::Excitatory || !directed.admits(source, post) {
+                if source.polarity() != Polarity::Excitatory || !growth.admits(source, post) {
                     return None;
                 }
                 let (_, signal) = arrivals(edge);
@@ -204,8 +243,9 @@ pub(super) struct SynapticGrowth {
     last_window: Option<u64>,
     spikes: BTreeMap<NeuronId, u64>,
     rows: Vec<Row>,
-    directed: Option<DirectedGrowthConfig>,
+    tissue_growth: Option<TissueGrowth>,
     protection: Option<GrowthProtection>,
+    require_temporal_lead: bool,
     evidence_weight_gain: f32,
     competition: Option<GrowthCompetitionConfig>,
 }
@@ -223,16 +263,39 @@ impl SynapticGrowth {
             last_window: None,
             spikes: BTreeMap::new(),
             rows: Vec::new(),
-            directed: None,
+            tissue_growth: None,
             protection: None,
+            require_temporal_lead: false,
             evidence_weight_gain: 0.,
             competition: None,
         })
     }
 
     pub fn set_directed(&mut self, config: DirectedGrowthConfig) -> Result<(), SystemError> {
+        self.set_tissue_growth(TissueGrowth {
+            reach: Reach::Forward {
+                min_dx: config.min_dx,
+            },
+            max_distance: config.max_distance,
+            replacements_per_cell: config.replacements_per_cell,
+            max_active_bins: config.max_active_bins,
+        })
+    }
+
+    pub fn set_radial(&mut self, config: RadialGrowthConfig) -> Result<(), SystemError> {
+        self.set_tissue_growth(TissueGrowth {
+            reach: Reach::Radial {
+                min_distance: config.min_distance,
+            },
+            max_distance: config.max_distance,
+            replacements_per_cell: config.replacements_per_cell,
+            max_active_bins: config.max_active_bins,
+        })
+    }
+
+    fn set_tissue_growth(&mut self, config: TissueGrowth) -> Result<(), SystemError> {
         config.validate()?;
-        self.directed = Some(config);
+        self.tissue_growth = Some(config);
         Ok(())
     }
 
@@ -241,6 +304,10 @@ impl SynapticGrowth {
             observation_windows,
             confirmations,
         });
+    }
+
+    pub fn require_temporal_lead(&mut self) {
+        self.require_temporal_lead = true;
     }
 
     pub fn set_evidence_weight_gain(&mut self, gain: f32) -> Result<(), SystemError> {
@@ -325,7 +392,7 @@ impl SynapticGrowth {
             .filter_map(|&id| net.neuron(id))
             .filter(|cell| cell.role() == Some(NeuronRole::Processing))
             .collect();
-        if self.directed.is_some() {
+        if self.tissue_growth.is_some() {
             active_tissue.sort_unstable_by(|a, b| {
                 a.position()
                     .x
@@ -338,18 +405,18 @@ impl SynapticGrowth {
                 continue;
             }
             let response = history(row.target);
-            let directed = self
-                .directed
+            let bounded = self
+                .tissue_growth
                 .filter(|_| matches!(row.sources, Sources::Tissue));
-            let competition = self.competition.filter(|_| directed.is_some());
+            let competition = self.competition.filter(|_| bounded.is_some());
             let spent =
-                directed.is_some_and(|config| row.replacements >= config.replacements_per_cell);
+                bounded.is_some_and(|config| row.replacements >= config.replacements_per_cell);
             if (spent && competition.is_none())
-                || directed.is_some_and(|config| response.count_ones() > config.max_active_bins)
+                || bounded.is_some_and(|config| response.count_ones() > config.max_active_bins)
             {
                 continue;
             }
-            let protection = self.protection.filter(|_| directed.is_some());
+            let protection = self.protection.filter(|_| bounded.is_some());
             let post = net.neuron(row.target).unwrap();
             let lag_and_arrivals = |edge: &Synapse| {
                 let lag = (edge.delay_us() / self.sample).min(64) as u32;
@@ -379,14 +446,14 @@ impl SynapticGrowth {
                 };
             }
             if spent {
-                if let (Some(competition), Some(directed), Some(rule)) = (
+                if let (Some(competition), Some(growth), Some(rule)) = (
                     competition,
-                    directed,
+                    bounded,
                     simulation.plasticity_rule().rule_for(row.target),
                 ) && let Some(updates) = competition.transfer(
                     row,
                     net,
-                    directed,
+                    growth,
                     response,
                     rule.maximum_weight(),
                     lag_and_arrivals,
@@ -434,7 +501,7 @@ impl SynapticGrowth {
                 .collect();
             let mut rng = DeterministicRng::new(seed ^ window.rotate_left(32) ^ old.id().0);
             let old_polarity = net.neuron(old.pre()).unwrap().polarity();
-            if directed.is_some() && old_polarity != Polarity::Excitatory {
+            if bounded.is_some() && old_polarity != Polarity::Excitatory {
                 continue;
             }
             let valid = |cell: &&crate::core::Neuron| {
@@ -443,10 +510,10 @@ impl SynapticGrowth {
                     && !occupied.contains(&cell.id())
                     && !proposed.contains(&(cell.id(), row.target))
                     && cell.position().distance_to(post.position()).is_finite()
-                    && directed.is_none_or(|config| config.admits(cell, post))
+                    && bounded.is_none_or(|config| config.admits(cell, post))
             };
-            let candidates: Vec<_> = match &row.sources {
-                Sources::Tissue => directed
+            let mut candidates: Vec<_> = match &row.sources {
+                Sources::Tissue => bounded
                     .map_or(active_tissue.as_slice(), |config| {
                         config.candidates(&active_tissue, post)
                     })
@@ -463,6 +530,11 @@ impl SynapticGrowth {
             };
             if candidates.is_empty() {
                 continue;
+            }
+            if bounded.is_some_and(|config| matches!(config.reach, Reach::Radial { .. })) {
+                // The slab shortlists candidates. IDs make seeded draws independent
+                // of their order along the indexing axis.
+                candidates.sort_unstable_by_key(|cell| cell.id());
             }
             let pool = topology::select(
                 &candidates,
@@ -503,6 +575,7 @@ impl SynapticGrowth {
             let incumbent = evidence(old.pre(), old.delay_us());
             let protection = 100 * i64::from(rules.protection) * i64::from(row.support[slot]);
             let required = (incumbent.score(&rules) + protection).max(0);
+            let lead_lag = (row.synapses.delay_us / self.sample).clamp(1, 64) as u32;
             let mut best = None;
             let mut best_score = 0;
             for pre in pool {
@@ -511,6 +584,9 @@ impl SynapticGrowth {
                 if candidate.coincidence > 0
                     && score > best_score
                     && (score - required) as f64 * f64::from(row.profile.adaptation) > 800.
+                    && (!self.require_temporal_lead
+                        || bounded.is_none()
+                        || leads(history(pre.id()), response, lead_lag))
                 {
                     best_score = score;
                     best = Some(pre);
@@ -519,7 +595,7 @@ impl SynapticGrowth {
             if let Some(pre) = best {
                 let mut profile = row.synapses;
                 let lag = (profile.delay_us / self.sample).min(64) as u32;
-                if directed.is_some()
+                if bounded.is_some()
                     && profile.plastic
                     && self.evidence_weight_gain > 0.
                     && let Some(rule) = simulation.plasticity_rule().rule_for(row.target)
@@ -540,7 +616,7 @@ impl SynapticGrowth {
                 row.slots[slot] = edge.id();
                 row.support[slot] = 0;
                 row.confirmations[slot] = 0;
-                if directed.is_some() {
+                if bounded.is_some() {
                     row.replacements += 1;
                 }
                 added.push(edge);
@@ -555,5 +631,29 @@ impl SynapticGrowth {
         self.start = None;
         self.spikes.clear();
         Ok(())
+    }
+}
+
+fn leads(source: u64, target: u64, lag: u32) -> bool {
+    let forward = covariance(source.checked_shl(lag).unwrap_or(0), target, lag);
+    let backward = covariance(target.checked_shl(lag).unwrap_or(0), source, lag);
+    forward > backward.max(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn temporal_lead_distinguishes_precedence_from_symmetric_coactivity() {
+        let target = (3..60).step_by(4).fold(0, |bits, bin| bits | 1_u64 << bin);
+        let earlier = target >> 1;
+        let later = target << 1;
+        let symmetric = earlier | later;
+        assert!(covariance(symmetric << 1, target, 1) > 0);
+        assert!(leads(earlier, target, 1));
+        assert!(!leads(later, target, 1));
+        assert!(!leads(symmetric, target, 1));
+        assert!(!leads(target, symmetric, 1));
     }
 }
