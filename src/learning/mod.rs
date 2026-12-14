@@ -45,7 +45,7 @@ pub use context_contact::ContextContact;
 pub use context_support::ContextSupport;
 pub use excitatory_utility::{ExcitatoryCausalUtility, ExcitatoryRecruitmentUtility};
 pub use homeostasis::{HomeostasisError, HomeostaticChange, LocalHomeostasis};
-pub use pair_stdp::{PairStdp, PairStdpError, ThreeFactorConfig};
+pub use pair_stdp::{PairStdp, PairStdpError, SubthresholdPlasticity, ThreeFactorConfig};
 pub use rule::{DelayedLearningUpdate, NoPlasticity, PlasticityRule};
 pub use sensory_trace::{SensoryTrace, SensoryTransition};
 pub use spatial::SpatialPlasticity;

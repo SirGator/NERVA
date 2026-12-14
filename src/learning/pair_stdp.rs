@@ -30,6 +30,40 @@ use super::{
 /// exponential kernel is unchanged.
 const WINDOW_TAPER_FRACTION: f32 = 1.0 / 16.0;
 
+/// Optional potentiation on arrival at an already depolarized cell.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
+pub struct SubthresholdPlasticity {
+    /// Minimum fraction of the interval from rest to the current threshold.
+    pub onset: f32,
+    /// Upper bound on the requested step for one arrival.
+    pub gain: f32,
+}
+
+impl SubthresholdPlasticity {
+    pub fn validate(self) -> Result<(), PairStdpError> {
+        if !(0. ..1.).contains(&self.onset) || !valid_amplitude(self.gain) {
+            return Err(PairStdpError::InvalidSubthresholdPlasticity);
+        }
+        Ok(())
+    }
+
+    fn potentiation(self, post: &Neuron, time: SimTime) -> Option<f32> {
+        if time < post.refractory_until() {
+            return None;
+        }
+        let rest = f64::from(post.params().resting_potential);
+        let potential = f64::from(post.membrane_potential());
+        let threshold = f64::from(post.threshold());
+        let level = (potential - rest) / (threshold - rest);
+        let onset = f64::from(self.onset);
+        if level <= onset || level >= 1. {
+            return None;
+        }
+        Some((f64::from(self.gain) * (level - onset) / (1. - onset)) as f32)
+    }
+}
+
 /// Optional delayed local learning: signed pair tags are integrated against
 /// the postsynaptic receptor signal rather than immediately changing weights.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -75,6 +109,8 @@ pub enum PairStdpError {
     InvalidThreeFactorConfig,
     /// A learning-only diagnostic override must be finite and bounded.
     InvalidLearningSignal,
+    /// Voltage-gated potentiation requires a valid threshold fraction and gain.
+    InvalidSubthresholdPlasticity,
     /// Potentiation and depression amplitudes must be finite and non-negative.
     InvalidLearningAmplitude,
     /// Trace time constants must be finite and strictly positive.
@@ -109,6 +145,10 @@ pub struct PairStdp {
     three_factor: Option<ThreeFactorConfig>,
     learning_signal_override: Option<f32>,
     learning_signal_gain: f32,
+    #[cfg_attr(feature = "checkpoint", serde(default))]
+    subthreshold: Option<SubthresholdPlasticity>,
+    #[cfg_attr(feature = "checkpoint", serde(default))]
+    modulate_pair_steps: bool,
     contribution: WeightContribution,
     weight_update_mode: WeightUpdateMode,
     a_plus: f32,
@@ -268,6 +308,8 @@ impl PairStdp {
             three_factor: None,
             learning_signal_override: None,
             learning_signal_gain: 1.,
+            subthreshold: None,
+            modulate_pair_steps: false,
             contribution: WeightContribution::All,
             weight_update_mode: WeightUpdateMode::DirectF32,
             a_plus: config.a_plus,
@@ -362,6 +404,22 @@ impl PairStdp {
         self.weight_update_mode
     }
 
+    /// Sets voltage-gated potentiation and optional immediate receptor gain.
+    /// The gain scales immediate updates. Delayed three-factor learning keeps
+    /// using the receptor signal at the time of consolidation.
+    pub fn set_local_pair_options(
+        &mut self,
+        subthreshold: Option<SubthresholdPlasticity>,
+        modulate_pair_steps: bool,
+    ) -> Result<(), PairStdpError> {
+        if let Some(config) = subthreshold {
+            config.validate()?;
+        }
+        self.subthreshold = subthreshold;
+        self.modulate_pair_steps = modulate_pair_steps;
+        Ok(())
+    }
+
     fn apply_weight_delta(&self, synapse: &mut Synapse, delta: f64) {
         let update = publish(
             synapse.weight,
@@ -380,7 +438,12 @@ impl PairStdp {
             synapse.learning_eligibility = (synapse.learning_eligibility + delta)
                 .clamp(-config.max_abs_eligibility, config.max_abs_eligibility);
         } else {
-            self.apply_weight_delta(synapse, f64::from(delta));
+            let gain = if self.modulate_pair_steps {
+                (1. + f64::from(self.learning_signal(post))).max(0.)
+            } else {
+                1.
+            };
+            self.apply_weight_delta(synapse, f64::from(delta) * gain);
         }
     }
 
@@ -713,6 +776,13 @@ impl PlasticityRule for PairStdp {
         });
         if let Some(delta) =
             self.pair_delta(elapsed_us, -self.a_minus, self.tau_minus_us, expectation)
+        {
+            self.apply_pair_delta(synapse, post, time, delta);
+        }
+        if elapsed_us.is_none()
+            && let Some(delta) = self
+                .subthreshold
+                .and_then(|rule| rule.potentiation(post, time))
         {
             self.apply_pair_delta(synapse, post, time, delta);
         }

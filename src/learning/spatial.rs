@@ -18,6 +18,11 @@ impl SpatialPlasticity {
     pub fn rule_for(&self, post: NeuronId) -> Option<&PairStdp> {
         self.rules.get(&post)
     }
+
+    #[cfg(feature = "development")]
+    pub(crate) fn rule_for_mut(&mut self, post: NeuronId) -> Option<&mut PairStdp> {
+        self.rules.get_mut(&post)
+    }
 }
 
 impl PlasticityRule for SpatialPlasticity {

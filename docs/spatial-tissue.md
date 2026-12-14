@@ -1024,3 +1024,364 @@ for seed in {180..195}; do
     learn "$seed" "$cut"
 done
 ```
+
+## Acquisition of an initially weak connection
+
+The A–H comparison uses the 4,096-cell reference with three permitted
+directional replacements per cell, four observation windows and four
+coactivity confirmations. Within each seed, all arms use the same
+initialized connectivity, 48 cue pairs, three sensory volleys, weight
+cap 1.05, Pair-STDP scale 16, threshold adaptation 0.04 and the same
+decoder. Initially present weights are frozen in the primary study.
+The test uses unseen cue variants, two reference signatures and blank
+intervals. A complete pass requires all four test cues to decode and
+the required signatures and quiet windows to pass. Learning and
+structural growth are frozen before the test.
+
+`--learning-evidence` traces the acquisition stages through visual
+spikes, positive visual-to-association arrivals, distinct receiving
+cells, association spikes within the Pair-STDP window after a visual
+arrival, published visual weight increases and new contacts. Temporal
+pair counts use a same-cell arrival within the current episode and
+include simultaneous events. This measures a learning opportunity
+even when the arriving synapse is frozen. A published increase without
+a spike is counted when the target emits no spike at that timestamp.
+Interruption of learned routes, resetting their weights and delayed
+testing probe the contribution and persistence of the trained circuit.
+
+| Arm, seeds 196–207 | Training support | Receiving cells per seed | Cells with a paired spike per seed | New excitatory direct contacts per seed | Intact cues and passes | Original excitatory direct contacts cut, cues and passes |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| A | 0.55 association pulse per volley at 2,450 µs | 1,862–1,929 | 1,812–1,904 | 3,772–4,071 | 45/48, 9/12 | 45/48, 9/12 |
+| B | Sensory input alone | 238–500 | 0–3 | 0–3 | 0/48, 0/12 | 0/48, 0/12 |
+| C | Same pulse dose with a random offset per episode | 1,748–1,891 | 1,669–1,842 | 2,750–3,765 | 43/48, 10/12 | 39/48, 9/12 |
+| D | Association homeostasis with a target of 6 Hz | 650–1,441 | 483–1,235 | 585–2,835 | 41/48, 4/12 | 31/48, 4/12 |
+| E | Association intrinsic drive 100 | 360–1,878 | 64–1,847 | 69–3,006 | 24/48, 0/12 | 17/48, 0/12 |
+| F | Subthreshold potentiation at onset 0.2 and gain 0.03 | 238–500 | 0–3 | 0–3 | 0/48, 0/12 | 0/48, 0/12 |
+| G | Endogenous local dopamine signal | 238–500 | 0–3 | 0–3 | 0/48, 0/12 | 0/48, 0/12 |
+| H | Association intrinsic drive and homeostasis from the reference | 944–1,664 | 732–1,416 | 681–3,046 | 37/48, 6/12 | 19/48, 0/12 |
+
+B produced 16,811–36,595 positive arrivals per seed, with at most
+three association cells firing. The transition from arriving input to
+postsynaptic activity is therefore a measured bottleneck in B. C
+applied the same number, amplitude and spacing of association pulses
+as A, with the first volley offset drawn from 500–28,499 µs without
+reading the cue identity. The random pulse remains shared by the
+association cells and occurs inside the training episode. C still
+produced 14,990–51,262 paired spikes per seed, compared with
+108,903–168,420 in A.
+Both forms of external activation were confined to training.
+
+F raises an excitatory plastic contact's weight on arrival when the
+target is already between the onset fraction of its rest-to-threshold
+interval and threshold. It skips refractory cells and arrivals with a
+previous postsynaptic spike in the pair window. The increment increases
+linearly with the pre-arrival depolarization in that interval, up to
+the configured gain, and uses the existing soft weight bound. A native
+single-connection test demonstrates weight gain before the first
+postsynaptic spike and later recall with learning frozen. That test
+supplies subthreshold background depolarization. In the tissue probe,
+F recorded at most three visual potentiations per seed without a same-time
+target spike when only newly grown contacts could learn.
+
+The matched eligibility control enabled initially present plastic
+contacts whose forward displacement is at least 3.5 in both B and F.
+With that gate, F produced 3,021–6,349 visual potentiations without a
+same-time target spike per seed and formed 2–31 new direct contacts.
+B with the same eligible contacts grew 0–8 and recorded no
+potentiations without a spike. Both arms decoded 0/48 test cues. The
+voltage rule supplied a measurable weight update before a spike in the
+control circuit and increased weight changes in the tissue, while
+reliable routing still failed in this treatment.
+
+G uses eight fixed visual processing cells that release dopamine on
+their own spikes. The association field has D1 sensitivity 4. Each
+release has mass 5, spatial width 1.7 and clearance time constant 20 ms.
+The receptor response affects threshold, and the optional immediate
+Pair-STDP gain scales the update by `max(0, 1 + learning_signal)`.
+The threshold-only control keeps the same sources and field and leaves
+the immediate update gain disabled. G alone yielded no complete
+signatures. Combining F with H in the initial cohort gave 1/12 full
+passes after the original contacts were cut. Combining G with H gave
+5/12, and those additional effects were checked in the second cohort.
+
+In `CheckAutonomousAcquisition.lean`, a single fixed background
+voltage and positive transmission gain define the weight needed for a
+spike. With spike-only potentiation an initially weaker connection
+stays at its starting weight. In the real-valued soft-bound model, a
+strictly positive lower bound on local learning requests makes the
+remaining distance to the cap decrease at least geometrically. Under
+that premise the connection reaches its required weight in finite
+time exactly when the required weight lies strictly below the cap.
+The premise specifies when opportunities suffice. The tissue runs
+are needed to test whether a local mechanism supplies them.
+
+### Validation and retention controls
+
+The next cohort used seeds 208–223 with unchanged A, B, C, D, E and H
+settings. Additional interventions on A, C and D kept the same trained
+state and intervened on the excitatory visual-to-association contacts.
+All arms in the table except the intact column interrupt the original
+projection. The reset additionally sets new direct weights to 0.52 and
+leaves the remaining trained tissue available.
+
+| Arm, seeds 208–223 | Intact cues and passes | Original interrupted, cues and passes | Both projections interrupted | Original interrupted and new weights reset |
+| --- | ---: | ---: | ---: | ---: |
+| A, fixed timing | 60/64, 12/16 | 60/64, 12/16 | 0/64, 0/16 | 58/64, 12/16 |
+| B, sensory input alone | 0/64, 0/16 | 0/64, 0/16 | — | — |
+| C, random timing | 60/64, 14/16 | 60/64, 14/16 | 0/64, 0/16 | 3/64, 0/16 |
+| D, homeostasis | 58/64, 6/16 | 44/64, 3/16 | 0/64, 0/16 | 13/64, 0/16 |
+| E, intrinsic drive | 34/64, 0/16 | 30/64, 1/16 | — | — |
+| H, homeostasis and intrinsic drive | 49/64, 9/16 | 19/64, 3/16 | — | — |
+
+After cutting the original projection in A and C, the new contacts were
+necessary for decoding. A retained 12 full passes when the new direct
+weights were reset, with a different set of passing seeds. C lost all
+14 passes with the same reset and all test pauses remained quiet.
+These interventions distinguish the contribution of the new paths
+from that of their differentiated direct weights. In D, keeping only
+the new direct tissue projection yielded 0/64 correct cues. That arm
+isolates the projection from the surrounding trained circuit.
+
+| Autonomous follow-up, seeds 208–223 | Complete signatures | Test cues decoded | Quiet cue tails | Empty episodes quiet | Full passes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| D, original interrupted after 100 ms of settling | 87/96 | 44/64 | 87/96 | 47/48 | 3/16 |
+| D, original interrupted after 1 s of settling | 92/96 | 55/64 | 87/96 | 48/48 | 4/16 |
+| D, both projections interrupted after 1 s of settling | 0/96 | 0/64 | 96/96 | 48/48 | 0/16 |
+| H, original interrupted | 66/96 | 19/64 | 91/96 | 48/48 | 3/16 |
+| H plus G, intact | 89/96 | 53/64 | 90/96 | 47/48 | 8/16 |
+| H plus G, original interrupted | 69/96 | 26/64 | 91/96 | 47/48 | 3/16 |
+| Same H plus G networks, both projections interrupted | 0/96 | 0/64 | 96/96 | 48/48 | 0/16 |
+| Same H plus G networks, original interrupted and new weights reset | 44/96 | 3/64 | 93/96 | 47/48 | 0/16 |
+| H plus threshold-only modulation, intact | 81/96 | 41/64 | 89/96 | 48/48 | 5/16 |
+| H plus threshold-only modulation, original interrupted | 67/96 | 23/64 | 90/96 | 48/48 | 3/16 |
+
+Homeostasis stayed active during the settling interval with learning
+frozen. In D, seeds 208 and 219 passed at both delays and required
+the new contacts at both. Seeds 210 and 215 passed only at the longer
+delay, while seed 217 decoded all four cues at both delays but met the
+quiet-window criterion only at the shorter delay. The additional
+settling therefore changed retrieval conditions while preserving the
+trained weights. H plus G increased cue accuracy after the cut on
+both cohorts. In the first cohort H plus G gave five full passes after
+the cut. In the second cohort, H, threshold-only modulation and
+combined modulation each gave three full cut passes.
+The threshold-only arm separates the immediate Pair-STDP gain from the
+receptor effect on excitability, with the same endogenous release rule.
+
+```bash
+cargo build --locked --offline --release --features development --example spatial_tissue
+probe=./target/release/examples/spatial_tissue
+common=(--volleys 3 --adapt 0.04 --cap 1.05 --directed-growth 3 --protect-coactive 4 4 --learning-evidence)
+cut=--cut-initial-visual
+d=(--homeostasis 6)
+h=("${d[@]}" --intrinsic-drive 100)
+f=(--subthreshold 0.2 0.03)
+g=(--local-modulation)
+learn() {
+    local seed=$1 mode=$2
+    shift 2
+    "$probe" --learn-transfer "$seed" "$mode" 48 16 "${common[@]}" "$@"
+}
+new_contacts() {
+    local seed=$1 mode=$2
+    shift 2
+    learn "$seed" "$mode" --new-plastic-only "$@"
+}
+for seed in {196..223}; do
+    for lesion in intact cut; do
+        test_args=()
+        if [[ $lesion == cut ]]; then test_args=("$cut"); fi
+        new_contacts "$seed" paired --pulse 0.55 "${test_args[@]}"
+        new_contacts "$seed" autonomous "${test_args[@]}"
+        new_contacts "$seed" random --pulse 0.55 "${test_args[@]}"
+        new_contacts "$seed" autonomous "${d[@]}" "${test_args[@]}"
+        new_contacts "$seed" autonomous --intrinsic-drive 100 "${test_args[@]}"
+        new_contacts "$seed" autonomous "${h[@]}" "${test_args[@]}"
+        new_contacts "$seed" autonomous "${h[@]}" "${g[@]}" "${test_args[@]}"
+        if (( seed <= 207 )); then
+            new_contacts "$seed" autonomous "${f[@]}" "${test_args[@]}"
+            new_contacts "$seed" autonomous "${g[@]}" "${test_args[@]}"
+            new_contacts "$seed" autonomous "${h[@]}" "${f[@]}" "${test_args[@]}"
+            learn "$seed" autonomous --min-dx 3.5 "${test_args[@]}"
+            learn "$seed" autonomous --min-dx 3.5 "${f[@]}" "${test_args[@]}"
+        else
+            new_contacts "$seed" autonomous "${h[@]}" --local-threshold-modulation "${test_args[@]}"
+        fi
+    done
+    if (( seed >= 208 )); then
+        for mode in paired random; do
+            new_contacts "$seed" "$mode" --pulse 0.55 "$cut" --cut-new-visual
+            new_contacts "$seed" "$mode" --pulse 0.55 "$cut" --reset-new-visual
+        done
+        new_contacts "$seed" autonomous "${d[@]}" "$cut" --cut-new-visual
+        new_contacts "$seed" autonomous "${d[@]}" "$cut" --reset-new-visual
+        new_contacts "$seed" autonomous "${d[@]}" --isolate-new-visual
+        new_contacts "$seed" autonomous "${d[@]}" "$cut" --settle-episodes 20
+        new_contacts "$seed" autonomous "${d[@]}" "$cut" --settle-episodes 20 --cut-new-visual
+        new_contacts "$seed" autonomous "${h[@]}" "${g[@]}" "$cut" --cut-new-visual
+        new_contacts "$seed" autonomous "${h[@]}" "${g[@]}" "$cut" --reset-new-visual
+    fi
+done
+```
+
+## Voltage-gated amplification of local input
+
+The probe can amplify positive inputs to an association cell using the
+cell's own voltage after passive advancement and before integration of
+the entire timestamp batch. `--voltage-gain ONSET MAXIMUM` uses the
+fraction of the rest-to-effective-threshold interval occupied by the
+voltage. The multiplier is one below onset and rises linearly to
+`1 + MAXIMUM` at threshold. A separate constant multiplier is available
+as `--input-gain EXTRA`. The CPU probe applies the scale to the positive
+components of a nonrefractory target's row before canonical integration.
+It uses no stimulus labels, sends no extra impulses and leaves learning
+and growth to the ordinary local rules. Simultaneous input cannot prime
+its own batch. The Rust probe test exercises that case.
+
+The effective voltage is transient because the ordinary membrane decay
+continues between inputs. The opt-in amplification applies to input
+already reaching a cell. In the formal one-batch model, if a cue is
+initially subthreshold, a gain can bring it across while leaving a foil
+subthreshold exactly when its activation deficit, relative to its
+amplifiable input, is smaller. The Lean proof also covers a foil with
+zero amplifiable input and a closed voltage gate.
+
+Calibration used seeds 196–203, the previous 48-pair acquisition
+reference and a budget of three replacements per cell. With homeostasis
+at 6 Hz, the screen crossed onset 0.1 and 0.35 with maximum gain
+0.5, 1 and 2. Onset 0.35 and maximum 1 gave 7/8 intact full passes and
+3/8 after interrupting the original excitatory direct projection,
+compared with 3/8 and 3/8 for homeostasis alone. This setting gave the
+highest intact pass count and tied for the most passes after cutting
+the original projection. The pooled additional positive input during
+training was 10.77 percent, so the constant control used a calibrated
+extra gain of 0.108.
+
+| Matched validation, seeds 224–239 | Intact cues and passes | Original excitatory direct contacts cut, cues and passes | Quiet tails in the cut test |
+| --- | ---: | ---: | ---: |
+| Sensory input alone | 0/64, 0/16 | 0/64, 0/16 | 96/96 |
+| Voltage gate alone | 0/64, 0/16 | 0/64, 0/16 | 96/96 |
+| Homeostasis alone | 50/64, 2/16 | 37/64, 1/16 | 81/96 |
+| Homeostasis and constant gain | 48/64, 4/16 | 26/64, 0/16 | 85/96 |
+| Homeostasis and voltage gate in both phases | 61/64, 6/16 | 44/64, 1/16 | 84/96 |
+| Homeostasis and voltage gate during training only | 39/64, 6/16 | 20/64, 2/16 | 93/96 |
+| Homeostasis and voltage gate after training only | 40/64, 1/16 | 25/64, 0/16 | 82/96 |
+
+The two phase controls change the amplifier before settling and the
+frozen test. The cut is applied after settling. Training-only runs have
+the same training state as runs that use the gate throughout. The
+post-training-only runs start from the homeostasis-only training state.
+In the final cohort, the gate alone amplified 1.30 percent of positive
+nonrefractory batches at association cells and added 0.26 percent of
+the positive input. With homeostasis the gate amplified 36.94 percent
+of these batches and added 10.51 percent of the positive input. The
+constant control added 10.8 percent across the positive batches. This
+matches the approximate mean increase and allows the timing and
+distribution of positive input to vary with the two mechanisms.
+
+| Projection controls, seeds 224–239 | Complete signatures | Test cues decoded | Quiet cue tails | Empty episodes quiet | Full passes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Homeostasis alone, both projections cut | 0/96 | 0/64 | 96/96 | 48/48 | 0/16 |
+| Homeostasis alone, original cut and new weights reset | 51/96 | 9/64 | 88/96 | 46/48 | 0/16 |
+| Homeostasis and gate in both phases, new contacts cut | 71/96 | 26/64 | 88/96 | 44/48 | 2/16 |
+| Same trained networks, both projections cut | 0/96 | 0/64 | 96/96 | 48/48 | 0/16 |
+| Same trained networks, original cut and new weights reset | 67/96 | 13/64 | 85/96 | 44/48 | 0/16 |
+| Same trained networks, only the new direct projection retained | 4/96 | 0/64 | 96/96 | 48/48 | 0/16 |
+| Homeostasis and gate during training only, both projections cut | 0/96 | 0/64 | 96/96 | 48/48 | 0/16 |
+| Same training-only networks, original cut and new weights reset | 39/96 | 3/64 | 96/96 | 48/48 | 0/16 |
+
+Seed 225 passed the cut test with the gate throughout. It went from
+4/4 to 0/4 when its learned contacts were cut or reset. With the gate
+restricted to training, seeds 236 and 237 passed after removing the
+original projection. Interrupting their new contacts reduced both to
+0/4. Resetting the new direct weights gave 0/4 and 3/4 respectively.
+Seed 237 also passed with homeostasis alone. These results establish a
+case of learned retrieval after turning the gate off, and the matched
+cohort shows how its use at test time can change decoding and quiet tails.
+
+### Independent phase replication
+
+The next cohort used seeds 240–255 with the same settings. After
+interrupting the original projection, the voltage gate and the
+constant-gain control both passed seven seeds. Relative to homeostasis
+alone, these conditions had more quiet test tails. The pooled number
+of correct cues stayed close to the homeostasis control. Introducing
+the voltage gate only after training gave 0/16 full passes after the
+cut in both cohorts.
+
+| Phase replication, seeds 240–255 | Intact cues and passes | Original excitatory direct contacts cut, cues and passes | Quiet tails in the cut test |
+| --- | ---: | ---: | ---: |
+| Homeostasis alone | 38/64, 1/16 | 40/64, 1/16 | 82/96 |
+| Homeostasis and constant gain | 52/64, 5/16 | 41/64, 7/16 | 91/96 |
+| Homeostasis and voltage gate in both phases | 51/64, 9/16 | 38/64, 7/16 | 92/96 |
+| Homeostasis and voltage gate during training only | 36/64, 6/16 | 22/64, 4/16 | 95/96 |
+| Homeostasis and voltage gate after training only | 33/64, 0/16 | 19/64, 0/16 | 81/96 |
+
+Cutting both projections reduced both persistent-gain conditions to
+0/64 correct cues. With the original projection still cut, resetting
+the new weights gave 3/64 correct cues and 0/16 full passes for the
+voltage gate. The constant control gave 7/64 and 1/16 after the same
+reset. In the training-only gate condition, seeds 241, 248, 250 and
+254 passed after cutting the original projection. Each scored 0/4
+after either cutting its new excitatory direct contacts or resetting
+their weights. These post-training interventions kept the gain off,
+matching the corresponding test in which each of these seeds passed.
+
+```bash
+cargo build --locked --offline --release --features development --example spatial_tissue
+probe=./target/release/examples/spatial_tissue
+common=(--volleys 3 --adapt 0.04 --cap 1.05 --directed-growth 3 --protect-coactive 4 4 --learning-evidence --new-plastic-only)
+homeo=(--homeostasis 6)
+gate=(--voltage-gain 0.35 1)
+cut=--cut-initial-visual
+learn() {
+    local seed=$1
+    shift
+    "$probe" --learn-transfer "$seed" autonomous 48 16 "${common[@]}" "$@"
+}
+intact_and_cut() {
+    learn "$@"
+    learn "$@" "$cut"
+}
+for seed in {196..203}; do
+    intact_and_cut "$seed" "${homeo[@]}" --input-gain 0
+    for onset in 0.1 0.35; do
+        for maximum in 0.5 1 2; do
+            intact_and_cut "$seed" "${homeo[@]}" --voltage-gain "$onset" "$maximum"
+        done
+        intact_and_cut "$seed" --voltage-gain "$onset" 2
+    done
+done
+for seed in {224..239}; do
+    intact_and_cut "$seed"
+    intact_and_cut "$seed" "${homeo[@]}" --input-gain 0
+    intact_and_cut "$seed" "${gate[@]}"
+    intact_and_cut "$seed" "${homeo[@]}" "${gate[@]}"
+    intact_and_cut "$seed" "${homeo[@]}" "${gate[@]}" --train-gain-only
+    intact_and_cut "$seed" "${homeo[@]}" "${gate[@]}" --test-gain-only
+    intact_and_cut "$seed" "${homeo[@]}" --input-gain 0.108
+    for lesion in --cut-new-visual --reset-new-visual; do
+        learn "$seed" "${homeo[@]}" --input-gain 0 "$cut" "$lesion"
+        learn "$seed" "${homeo[@]}" "${gate[@]}" "$cut" "$lesion"
+        learn "$seed" "${homeo[@]}" "${gate[@]}" --train-gain-only "$cut" "$lesion"
+    done
+    learn "$seed" "${homeo[@]}" "${gate[@]}" --cut-new-visual
+    learn "$seed" "${homeo[@]}" "${gate[@]}" --isolate-new-visual
+done
+for seed in {240..255}; do
+    intact_and_cut "$seed" "${homeo[@]}"
+    intact_and_cut "$seed" "${homeo[@]}" --input-gain 0.108
+    intact_and_cut "$seed" "${homeo[@]}" "${gate[@]}"
+    intact_and_cut "$seed" "${homeo[@]}" "${gate[@]}" --train-gain-only
+    intact_and_cut "$seed" "${homeo[@]}" "${gate[@]}" --test-gain-only
+    for lesion in --cut-new-visual --reset-new-visual; do
+        learn "$seed" "${homeo[@]}" --input-gain 0.108 "$cut" "$lesion"
+        learn "$seed" "${homeo[@]}" "${gate[@]}" "$cut" "$lesion"
+    done
+done
+for seed in 241 248 250 254; do
+    for lesion in --cut-new-visual --reset-new-visual; do
+        learn "$seed" "${homeo[@]}" "${gate[@]}" --train-gain-only "$cut" "$lesion"
+    done
+done
+```

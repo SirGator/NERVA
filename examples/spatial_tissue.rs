@@ -19,6 +19,9 @@ use std::{
 #[cfg(feature = "development")]
 #[path = "spatial_tissue/diagnostics.rs"]
 mod diagnostics;
+#[cfg(feature = "development")]
+#[path = "spatial_tissue/input_gain.rs"]
+mod input_gain;
 #[path = "spatial_tissue/transfer.rs"]
 mod transfer;
 #[cfg(feature = "development")]
@@ -118,6 +121,8 @@ struct TissueParameters {
     growth_evidence_gain: f32,
     #[cfg(feature = "development")]
     growth_competition: Option<nerva::system::GrowthCompetitionConfig>,
+    #[cfg(feature = "development")]
+    association_dopamine_sensitivity: f32,
 }
 
 impl Default for TissueParameters {
@@ -137,6 +142,8 @@ impl Default for TissueParameters {
             growth_evidence_gain: 0.,
             #[cfg(feature = "development")]
             growth_competition: None,
+            #[cfg(feature = "development")]
+            association_dopamine_sensitivity: 0.,
         }
     }
 }
@@ -187,6 +194,12 @@ fn trial(
     #[cfg(feature = "development")]
     {
         sites[1].neurons.base.intrinsic.intrinsic_drive = parameters.association_intrinsic_drive;
+        if parameters.association_dopamine_sensitivity > 0. {
+            sites[1].neurons.receptors = Some(nerva::core::ReceptorProfile {
+                dopamine_d1_like: parameters.association_dopamine_sensitivity,
+                ..Default::default()
+            });
+        }
     }
     for site in &mut sites {
         site.regulation.inhibitory_gain *= parameters.inhibition_scale;

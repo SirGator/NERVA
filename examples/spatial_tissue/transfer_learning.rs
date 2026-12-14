@@ -1,5 +1,6 @@
 use super::{
     TissueParameters, TransferPlasticity,
+    input_gain::{Gain, GainStats, InputGain},
     transfer::{
         EPISODE_US, QUIET_FROM_US, Route, Stimulus, apply_route, cue_exposures, evaluate,
         test_exposures,
@@ -8,16 +9,21 @@ use super::{
 };
 use nerva::{
     SystemConfig,
+    compute::CpuCompute,
     config::HomeostasisConfig,
-    core::{Polarity, SimTime},
+    core::{ChemicalSpecies, NeuronId, Polarity, ReleaseProfile, SimTime, SynapseId},
+    learning::SubthresholdPlasticity,
+    neuromodulation::ChemicalConfig,
     primitives::Weight,
     runtime::ObservationEvent,
     system::{DirectedGrowthConfig, GrowthCompetitionConfig},
 };
 use std::{
+    cell::Cell,
     collections::{BTreeMap, BTreeSet},
     error::Error,
     num::{NonZeroU8, NonZeroU16},
+    rc::Rc,
 };
 
 #[derive(Clone, Copy, Debug)]
@@ -25,12 +31,20 @@ enum Training {
     Autonomous,
     Paired,
     Delayed,
+    Random,
 }
 
 #[derive(Clone, Copy, Debug)]
 enum ProjectionAge {
     Initial,
     New,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum GainPhase {
+    Both,
+    Training,
+    Test,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -53,12 +67,93 @@ impl ProjectionFade {
 }
 
 impl Training {
-    fn pulse_us(self) -> Option<u64> {
+    fn pulse_us(self, seed: u64, episode: u64) -> Option<u64> {
         match self {
             Self::Autonomous => None,
             Self::Paired => Some(2_450),
             Self::Delayed => Some(26_000),
+            Self::Random => {
+                let mut value =
+                    seed.wrapping_add((episode + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15));
+                value = (value ^ (value >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+                value = (value ^ (value >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+                Some(500 + (value ^ (value >> 31)) % 28_000)
+            }
         }
+    }
+}
+
+#[derive(Default)]
+struct LearningEvidence {
+    visual_spikes: usize,
+    receiving_cells: BTreeSet<NeuronId>,
+    paired_cells: BTreeSet<NeuronId>,
+    paired_spikes: usize,
+    visual_afferents: BTreeMap<SynapseId, NeuronId>,
+    potentiations: usize,
+    potentiations_without_spike: usize,
+}
+
+impl LearningEvidence {
+    fn record_episode(
+        &mut self,
+        events: &[ObservationEvent],
+        sites: &BTreeMap<NeuronId, usize>,
+        window_us: u64,
+    ) {
+        let mut last_arrival = BTreeMap::new();
+        let mut spikes = BTreeSet::new();
+        let mut potentiations = Vec::new();
+        for event in events {
+            match *event {
+                ObservationEvent::SynapticArrival {
+                    time,
+                    synapse_id,
+                    source,
+                    target,
+                    amplitude,
+                } if amplitude > 0.
+                    && sites.get(&source) == Some(&0)
+                    && sites.get(&target) == Some(&1) =>
+                {
+                    self.receiving_cells.insert(target);
+                    self.visual_afferents.insert(synapse_id, target);
+                    last_arrival.insert(target, time);
+                }
+                ObservationEvent::SpikeEmitted(spike) => match sites.get(&spike.neuron_id) {
+                    Some(0) => self.visual_spikes += 1,
+                    Some(1) => {
+                        spikes.insert((spike.time, spike.neuron_id));
+                        if let Some(&arrival) = last_arrival.get(&spike.neuron_id)
+                            && spike
+                                .time
+                                .duration_since(arrival)
+                                .is_some_and(|age| age < window_us)
+                        {
+                            self.paired_cells.insert(spike.neuron_id);
+                            self.paired_spikes += 1;
+                        }
+                    }
+                    _ => {}
+                },
+                ObservationEvent::WeightChanged {
+                    time,
+                    synapse_id,
+                    old_weight,
+                    new_weight,
+                } if new_weight > old_weight => {
+                    if let Some(&target) = self.visual_afferents.get(&synapse_id) {
+                        potentiations.push((time, target));
+                    }
+                }
+                _ => {}
+            }
+        }
+        self.potentiations += potentiations.len();
+        self.potentiations_without_spike += potentiations
+            .iter()
+            .filter(|update| !spikes.contains(update))
+            .count();
     }
 }
 
@@ -72,7 +167,8 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<(), Box<dyn 
         None | Some("autonomous") => Training::Autonomous,
         Some("paired") => Training::Paired,
         Some("delayed") => Training::Delayed,
-        _ => return Err("Expected autonomous, paired or delayed".into()),
+        Some("random") => Training::Random,
+        _ => return Err("Expected autonomous, paired, delayed or random".into()),
     };
     let pairs: u64 = args
         .next()
@@ -107,9 +203,52 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<(), Box<dyn 
     let mut cut_initial_visual = false;
     let mut reset_new_visual = false;
     let mut fade_initial_visual = None;
+    let mut subthreshold = None;
+    let mut local_modulation = false;
+    let mut modulate_pair_steps = false;
+    let mut learning_evidence = false;
+    let mut settle_episodes: u64 = 2;
+    let mut input_gain = None;
+    let mut gain_phase = GainPhase::Both;
     while let Some(flag) = args.next() {
         match flag.as_str() {
             "--growth" => growth = true,
+            "--input-gain" => {
+                input_gain = Some(Gain::Constant(
+                    args.next().ok_or("Missing input gain")?.parse()?,
+                ));
+            }
+            "--voltage-gain" => {
+                input_gain = Some(Gain::Voltage {
+                    onset: args.next().ok_or("Missing voltage gain onset")?.parse()?,
+                    maximum: args.next().ok_or("Missing voltage gain maximum")?.parse()?,
+                });
+            }
+            "--train-gain-only" => gain_phase = GainPhase::Training,
+            "--test-gain-only" => gain_phase = GainPhase::Test,
+            "--learning-evidence" => learning_evidence = true,
+            "--settle-episodes" => {
+                settle_episodes = args
+                    .next()
+                    .ok_or("Missing settling episode count")?
+                    .parse()?;
+            }
+            "--local-modulation" => {
+                local_modulation = true;
+                modulate_pair_steps = true;
+            }
+            "--local-threshold-modulation" => {
+                local_modulation = true;
+                modulate_pair_steps = false;
+            }
+            "--subthreshold" => {
+                let rule = SubthresholdPlasticity {
+                    onset: args.next().ok_or("Missing subthreshold onset")?.parse()?,
+                    gain: args.next().ok_or("Missing subthreshold gain")?.parse()?,
+                };
+                rule.validate()?;
+                subthreshold = Some(rule);
+            }
             "--silent-training" => silent_training = true,
             "--isolate-initial-visual" => isolated_projection = Some(ProjectionAge::Initial),
             "--isolate-new-visual" => isolated_projection = Some(ProjectionAge::New),
@@ -188,6 +327,11 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<(), Box<dyn 
     if !(1..=3).contains(&volleys) {
         return Err("Training supports one to three volleys per episode".into());
     }
+    if let Some(gain) = input_gain {
+        gain.validate()?;
+    } else if gain_phase != GainPhase::Both {
+        return Err("A gain phase requires --input-gain or --voltage-gain".into());
+    }
     if growth_competition.is_some() && (directed_budget.is_none() || !new_plastic_only) {
         return Err(
             "--growth-competition requires --directed-growth and --new-plastic-only".into(),
@@ -206,9 +350,12 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<(), Box<dyn 
     }
     let episodes = pairs
         .checked_mul(2)
-        .filter(|&n| n <= u64::MAX / EPISODE_US - 11)
         .ok_or("Training horizon overflows simulation time")?;
-    let test_start = (episodes + 2) * EPISODE_US;
+    let test_start = episodes
+        .checked_add(settle_episodes)
+        .filter(|&n| (1..=u64::MAX / EPISODE_US - 9).contains(&n))
+        .map(|n| n * EPISODE_US)
+        .ok_or("Training and settling must fit in the simulation horizon before the test")?;
     let training_exposures = (0..episodes).filter(|_| !silent_training).flat_map(|i| {
         cue_exposures(
             i * EPISODE_US,
@@ -226,6 +373,14 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<(), Box<dyn 
     if !growth {
         config.growth_sample_us = None;
     }
+    if local_modulation {
+        let mut chemistry = ChemicalConfig::default();
+        let dopamine = &mut chemistry.species[ChemicalSpecies::Dopamine.index()];
+        dopamine.initial_sigma = 1.7;
+        dopamine.decay_tau_us = 20_000.;
+        config.chemistry = Some(chemistry);
+    }
+    const PAIR_WINDOW_US: u64 = 2_000;
     let mut trial = trial(
         config,
         TissueParameters {
@@ -234,6 +389,7 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<(), Box<dyn 
             growth_protection: protection,
             growth_evidence_gain: evidence_weight_gain,
             growth_competition,
+            association_dopamine_sensitivity: if local_modulation { 4. } else { 0. },
             directed_growth: directed_budget.map(|replacements_per_cell| DirectedGrowthConfig {
                 min_dx: growth_dx,
                 max_distance: 6.5,
@@ -243,7 +399,7 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<(), Box<dyn 
             transfer_plasticity: Some(TransferPlasticity {
                 rate_scale,
                 max_weight,
-                window_us: 2_000,
+                window_us: PAIR_WINDOW_US,
             }),
             ..Default::default()
         },
@@ -252,6 +408,33 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<(), Box<dyn 
             .collect(),
     )?;
     let association = trial.system.regions()[1].neurons.clone();
+    let gain_stats = input_gain.map(|_| Rc::new(Cell::new(GainStats::default())));
+    if let (Some(gain), Some(stats)) = (input_gain, &gain_stats)
+        && gain_phase != GainPhase::Test
+    {
+        let backend = InputGain::new(association.iter().copied(), gain, Rc::clone(stats));
+        trial.system = trial.system.with_compute_backend(backend);
+    }
+    if subthreshold.is_some() || local_modulation {
+        trial
+            .system
+            .set_local_pair_options(&association, subthreshold, modulate_pair_steps)?;
+    }
+    if local_modulation {
+        let sources: Vec<_> = trial.system.regions()[0]
+            .neurons
+            .iter()
+            .step_by(128)
+            .copied()
+            .collect();
+        trial.system.set_spike_release(
+            &sources,
+            ReleaseProfile {
+                dopamine: 5.,
+                ..Default::default()
+            },
+        )?;
+    }
     if let Some(target_rate_hz) = homeostasis_target {
         trial.system = trial.system.with_homeostasis(
             HomeostasisConfig {
@@ -307,6 +490,7 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<(), Box<dyn 
     let mut training_visual_arrivals = 0;
     let mut training_quiet_tails = 0;
     let mut first_active_tail = None;
+    let mut evidence = learning_evidence.then(LearningEvidence::default);
     for i in 0..episodes {
         let start = i * EPISODE_US;
         if i % 2 == 0
@@ -322,7 +506,7 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<(), Box<dyn 
                 trial.system.set_synapse_weights(&updates)?;
             }
         }
-        if !silent_training && let Some(offset) = training.pulse_us() {
+        if !silent_training && let Some(offset) = training.pulse_us(seed, i) {
             for volley in 0..volleys {
                 for &id in &association {
                     trial.system.schedule_external_input(
@@ -336,7 +520,11 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<(), Box<dyn 
         trial.system.run_until(SimTime(start + EPISODE_US - 1))?;
         let quiet_from = start + QUIET_FROM_US;
         let mut tail_active = false;
-        for event in trial.system.drain_event_log().into_events() {
+        let events = trial.system.drain_event_log();
+        if let Some(evidence) = &mut evidence {
+            evidence.record_episode(events.events(), &trial.site_of, PAIR_WINDOW_US);
+        }
+        for event in events.into_events() {
             match event {
                 ObservationEvent::SpikeEmitted(spike) => {
                     if let Some(&site) = trial.site_of.get(&spike.neuron_id) {
@@ -369,6 +557,20 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<(), Box<dyn 
         training_quiet_tails += usize::from(!tail_active);
         if tail_active {
             first_active_tail.get_or_insert(i);
+        }
+    }
+    let training_gain = gain_stats
+        .as_ref()
+        .filter(|_| gain_phase != GainPhase::Test)
+        .map(|stats| stats.get());
+    if let (Some(gain), Some(stats)) = (input_gain, &gain_stats) {
+        match gain_phase {
+            GainPhase::Both => {}
+            GainPhase::Training => trial.system = trial.system.with_compute_backend(CpuCompute),
+            GainPhase::Test => {
+                let backend = InputGain::new(association.iter().copied(), gain, Rc::clone(stats));
+                trial.system = trial.system.with_compute_backend(backend);
+            }
         }
     }
     trial.system.set_learning_enabled(false);
@@ -487,7 +689,40 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<(), Box<dyn 
             config.fraction, config.confirmations,
         );
     }
+    if let Some(evidence) = evidence {
+        println!(
+            "visual_train={} receiving_cells={} paired_cells={} paired_spikes={} visual_potentiations={} potentiations_without_spike={} local_modulation={local_modulation} subthreshold={subthreshold:?}",
+            evidence.visual_spikes,
+            evidence.receiving_cells.len(),
+            evidence.paired_cells.len(),
+            evidence.paired_spikes,
+            evidence.potentiations,
+            evidence.potentiations_without_spike,
+        );
+    }
+    if local_modulation {
+        let pulses = trial
+            .system
+            .simulation()
+            .chemical_field()
+            .unwrap()
+            .pulse_count();
+        println!("pair_modulation={modulate_pair_steps} retained_chemical_pulses={pulses}");
+    }
+    if settle_episodes != 2 {
+        println!("settle_episodes={settle_episodes}");
+    }
     let score = evaluate(&mut trial, seed, test_start, probe_route)?;
+    let measured_gain = training_gain.or_else(|| gain_stats.map(|stats| stats.get()));
+    if let Some(stats) = measured_gain {
+        println!(
+            "input_gain={input_gain:?} gain_phase={gain_phase:?} positive_batches={} amplified_batches={} positive_input={} extra_input={}",
+            stats.positive_batches,
+            stats.amplified_batches,
+            stats.positive_input,
+            stats.extra_input,
+        );
+    }
     println!(
         "seed={seed} training={training:?} pairs={pairs} rate={rate_scale} pulse={pulse} volleys={volleys} \
          growth={growth} min_dx={min_dx:?} cap={max_weight} adapt={threshold_adaptation} probe_route={probe_route:?} \

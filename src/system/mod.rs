@@ -27,6 +27,8 @@ use crate::{
     runtime::{ObservationEvent, RunReport, Simulation, SimulationError},
 };
 #[cfg(feature = "development")]
+use crate::{core::ReleaseProfile, learning::SubthresholdPlasticity};
+#[cfg(feature = "development")]
 use std::num::{NonZeroU8, NonZeroU16, NonZeroU64};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -243,6 +245,52 @@ impl NervousSystem {
     ) -> Result<Self, SystemError> {
         self.growth.set_competition(config)?;
         Ok(self)
+    }
+
+    /// Configures the existing local learning rules of selected processing cells.
+    #[cfg(feature = "development")]
+    pub fn set_local_pair_options(
+        &mut self,
+        ids: &[NeuronId],
+        subthreshold: Option<SubthresholdPlasticity>,
+        modulate_pair_steps: bool,
+    ) -> Result<(), SystemError> {
+        let rules = self.simulation.plasticity_rule_mut();
+        if ids.iter().any(|&id| rules.rule_for(id).is_none()) {
+            return Err(SystemError::Invalid(
+                "local learning requires a processing cell",
+            ));
+        }
+        for &id in ids {
+            rules
+                .rule_for_mut(id)
+                .unwrap()
+                .set_local_pair_options(subthreshold, modulate_pair_steps)
+                .map_err(|_| SystemError::Invalid("invalid subthreshold plasticity"))?;
+        }
+        Ok(())
+    }
+
+    /// Sets endogenous release on selected sources without injecting a pulse.
+    #[cfg(feature = "development")]
+    pub fn set_spike_release(
+        &mut self,
+        ids: &[NeuronId],
+        profile: ReleaseProfile,
+    ) -> Result<(), SystemError> {
+        profile.validate().map_err(SimulationError::Chemical)?;
+        self.simulation.transaction(|simulation| {
+            for &id in ids {
+                simulation.update_neuron_inner(id, |neuron| {
+                    neuron
+                        .set_release_profile(profile)
+                        .expect("validated release profile");
+                    Ok(())
+                })?;
+            }
+            Ok(())
+        })?;
+        Ok(())
     }
 
     pub fn space(&self) -> &NeuralSpace {

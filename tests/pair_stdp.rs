@@ -1,7 +1,7 @@
 use nerva::{
     config::{LearningConfig, NeuronConfig, RuntimeConfig},
     core::{Network, Neuron, NeuronId, Polarity, SimTime, Synapse, SynapseId},
-    learning::{DecayingTrace, PairStdp},
+    learning::{DecayingTrace, PairStdp, SubthresholdPlasticity},
     math::Position3D,
     primitives::Weight,
     runtime::{ObservationEvent, Simulation},
@@ -58,6 +58,68 @@ fn learning_config() -> LearningConfig {
         min_weight: 0.2,
         max_weight: 0.8,
         ..LearningConfig::default()
+    }
+}
+
+#[test]
+fn subthreshold_learning_bootstraps_a_connection_before_the_first_postsynaptic_spike() {
+    let voltage_rule = SubthresholdPlasticity {
+        onset: 0.2,
+        gain: 0.2,
+    };
+    let initial = Weight::new(0.45).unwrap();
+    for (subthreshold, background) in [
+        (None, 0.4),
+        (Some(voltage_rule), 0.),
+        (Some(voltage_rule), 0.4),
+    ] {
+        let should_learn = subthreshold.is_some() && background > 0.;
+        let mut network = Network::new();
+        network.add_neuron(neuron(PRE)).unwrap();
+        network.add_neuron(neuron(POST)).unwrap();
+        network
+            .add_synapse(Synapse::new(CONNECTION, PRE, POST, initial, 10, true).unwrap())
+            .unwrap();
+        let mut rule = PairStdp::new(&learning_config());
+        rule.set_local_pair_options(subthreshold, false).unwrap();
+        let mut simulation = Simulation::new(network, rule, RuntimeConfig::default(), 1.).unwrap();
+
+        for episode in 0..6 {
+            let start = episode * 10_000_000;
+            simulation
+                .schedule_external_input(SimTime(start), POST, background)
+                .unwrap();
+            simulation
+                .schedule_external_input(SimTime(start + 100), PRE, 1.)
+                .unwrap();
+            simulation.run_until(SimTime(start + 110)).unwrap();
+            let post = simulation.network().neuron(POST).unwrap();
+            let weight = simulation.network().synapse(CONNECTION).unwrap().weight();
+            if episode == 0 {
+                assert_eq!(post.spike_count(), 0);
+                assert_eq!(weight > initial, should_learn);
+            }
+        }
+
+        let learned = simulation.network().synapse(CONNECTION).unwrap().weight();
+        let preceding = simulation.network().neuron(POST).unwrap().spike_count();
+        simulation.freeze_learning();
+        simulation
+            .schedule_external_input(SimTime(60_000_000), POST, background)
+            .unwrap();
+        simulation
+            .schedule_external_input(SimTime(60_000_100), PRE, 1.)
+            .unwrap();
+        simulation.run_until(SimTime(60_000_110)).unwrap();
+        let recalled = simulation.network().neuron(POST).unwrap().spike_count() - preceding;
+        assert_eq!(recalled, u64::from(should_learn));
+        assert_eq!(
+            simulation.network().synapse(CONNECTION).unwrap().weight(),
+            learned
+        );
+        if !should_learn {
+            assert_eq!(learned, initial);
+        }
     }
 }
 
