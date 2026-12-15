@@ -26,6 +26,8 @@ before restoring a checkpoint from LR-0077 or LR-0078.
 Run `cargo run --features development --example aesm`.
 [Selective development](docs/selective-development.md) adds opt-in local
 contact exchange, starting weights and multi-input births.
+[Local contact budgets](docs/contact-budget.md) optionally limit incoming
+or outgoing magnitudes at explicit simulation boundaries.
 
 ## Configurable nervous systems
 

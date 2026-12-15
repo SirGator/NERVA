@@ -20,6 +20,8 @@ their birth positions during growth, rewiring and delay learning. The
 describe compatible stationary states and the older research snapshots.
 For the LR-0078 mechanisms, install an optional [development plan](selective-development.md)
 before the first window and keep its owner for subsequent forks and checkpoints.
+The optional [contact budget](contact-budget.md) applies local competition
+to incoming or outgoing synapses on an explicit graph.
 
 ## Minimal spatial model
 

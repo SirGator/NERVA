@@ -7,6 +7,7 @@
 
 #[cfg(feature = "development")]
 pub mod aesm;
+pub mod budget;
 pub mod relations;
 pub use relations::RegionalRelations;
 
