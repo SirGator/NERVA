@@ -42,7 +42,7 @@ by one minus 0.96 times the mean normalized surround. Missing neighbours
 contribute zero. Horizontal coordinates never wrap to another row.
 
 `RetinalProjection::new` uses a seeded independent endpoint per contact.
-`with_layout` also accepts two branching layouts. At each of four neighbours,
+`with_layout` also accepts four branching layouts. At each of four neighbours,
 a local conductance g divides current into g and 1−g shares. Sixteen branches
 can conduct. `Branches` samples their endpoints independently by location.
 `RepeatedBranches` gives homologous branches the same initial target at all
@@ -50,6 +50,24 @@ locations. This introduces spatial symmetry. The weights of two locations
 can still develop differently. Total current is conserved before weighting
 up to floating-point rounding. Convergence and spike thresholds can discard
 information. No visual category or comparison score enters the projection.
+
+For the LR-0074 comparisons, `TiledBranches` gives homologous contacts
+the same initial endpoint within a 16 × 16 tile. `NestedBranches` uses that
+scale for the near surround and a 64 × 64 tile for the far surround.
+Tiles are indexed in row-major order, including partial tiles at the edge.
+Different tiles may converge on the same target. Contact identity, both
+weight registers and the eligibility trace remain address-specific.
+All four branching layouts use the same local update.
+
+With the `checkpoint` feature, `RetinalProjection` can be serialized along
+with its contacts, pending eligibility trace and last projection time.
+Use trusted snapshots from the same build. After deserialization, call
+`validate_checkpoint(&expected_targets)` with the original ordered endpoints.
+Check the graph and its current time separately. For live camera input,
+also retain the current RGB image and exposure time or reconstruct them
+from the initial frame and complete journal. The LR-0074 CPU harness in
+`NERVA_Modell/research/neural_scaling/` tests resumption with and without
+relay gain and replays the remaining inputs against the original branch.
 
 Schedule arrivals on existing cells and pass absolute postsynaptic spike
 times to `finish` before projecting the next volley. A new volley expires

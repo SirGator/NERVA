@@ -204,3 +204,36 @@ fn current_splits_conservatively_and_repeated_layout_does_not_share_learning() {
         assert!(sum(&p.project(&a, SimTime(8)).unwrap()) < sum(&shifted));
     }
 }
+
+#[test]
+fn branches_share_targets_at_only_the_selected_spatial_scale() {
+    use nerva::development::retina::AfferentLayout::{NestedBranches, TiledBranches};
+    let project = |layout, x| {
+        let mut eye =
+            RetinalProjection::with_layout(128, 4, (0..1024).map(NeuronId).collect(), 42, layout)
+                .unwrap();
+        eye.project(&[(x, [120, 0, 0])], SimTime(1)).unwrap()
+    };
+    assert_eq!(project(TiledBranches, 0), project(TiledBranches, 15));
+    let a = project(NestedBranches, 0);
+    let b = project(NestedBranches, 16);
+    assert_eq!(a.len(), 2);
+    assert_ne!(a[0], b[0]);
+    assert_eq!(a[1], b[1]);
+    assert_ne!(a[1], project(NestedBranches, 64)[1]);
+    assert_ne!(a[1], project(TiledBranches, 16)[1]);
+}
+
+#[cfg(feature = "checkpoint")]
+#[test]
+fn retinal_validation_checks_target_identity_with_pending_contacts() {
+    let ports = vec![NeuronId(3), NeuronId(4)];
+    let mut eye = RetinalProjection::new(8, 8, ports.clone(), 12).unwrap();
+    eye.project(&[(0, [1, 0, 0])], SimTime(1)).unwrap();
+    let copy = eye.clone();
+    copy.validate_checkpoint(&ports).unwrap();
+    assert!(
+        copy.validate_checkpoint(&[NeuronId(4), NeuronId(3)])
+            .is_err()
+    );
+}

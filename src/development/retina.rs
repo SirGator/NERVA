@@ -106,6 +106,7 @@ fn validate(size: usize, changes: &[Change]) -> Result<(), &'static str> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 struct Contact {
     rapid: f32,
     stable: f32,
@@ -135,6 +136,7 @@ impl Contact {
 
 /// Initial afferent geometry. Each branch always has its own local weight.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub enum AfferentLayout {
     /// One target per address, polarity, colour and radius.
     #[default]
@@ -144,11 +146,16 @@ pub enum AfferentLayout {
     /// Homologous branches at different addresses share an initial endpoint,
     /// never a plastic state. This is a deliberate spatial prior.
     RepeatedBranches,
+    /// Homologous branches share targets within 16 by 16 receptor tiles.
+    TiledBranches,
+    /// The wider surround pools 64 by 64 tiles, the narrow one 16 by 16.
+    NestedBranches,
 }
 
 /// A distinct ON/OFF contact for each colour, location and dendritic reach.
 /// Latent contacts have unit efficacy. They need storage only after learning.
 #[derive(Clone, Debug)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub struct RetinalProjection {
     width: usize,
     height: usize,
@@ -265,10 +272,21 @@ impl RetinalProjection {
                         for (branch, share) in shares.into_iter().enumerate() {
                             if share > 0. {
                                 let contact = 16 * key + branch as u64;
-                                let endpoint = if self.layout == AfferentLayout::RepeatedBranches {
-                                    contact % 192
-                                } else {
-                                    contact
+                                let endpoint = match self.layout {
+                                    AfferentLayout::RepeatedBranches => contact % 192,
+                                    AfferentLayout::TiledBranches
+                                    | AfferentLayout::NestedBranches => {
+                                        let side = if self.layout == AfferentLayout::NestedBranches
+                                            && band == 1
+                                        {
+                                            64
+                                        } else {
+                                            16
+                                        };
+                                        let tile = y / side * self.width.div_ceil(side) + x / side;
+                                        tile as u64 * 192 + contact % 192
+                                    }
+                                    _ => contact,
                                 };
                                 self.transmit(contact, endpoint, share, &mut output);
                             }
@@ -340,6 +358,37 @@ impl RetinalProjection {
             w.stable += 0.125 * (w.rapid - w.stable);
             w.rapid += 0.0625 * (w.stable - w.rapid);
         }
+    }
+
+    /// Validate a trusted decoded snapshot before resuming the projection.
+    /// The caller checks that the targets still belong to the same network.
+    #[cfg(feature = "checkpoint")]
+    pub fn validate_checkpoint(&self, targets: &[NeuronId]) -> Result<(), &'static str> {
+        Self::with_layout(
+            self.width,
+            self.height,
+            self.targets.clone(),
+            self.seed,
+            self.layout,
+        )?;
+        let limit = (self.width * self.height) as u64
+            * if self.layout == AfferentLayout::Independent {
+                12
+            } else {
+                192
+            };
+        if self.targets != targets
+            || self.weights.iter().any(|(i, w)| {
+                *i >= limit || !(0.5..=1.5).contains(&w.rapid) || !(0.5..=1.5).contains(&w.stable)
+            })
+            || (!self.eligibility.is_empty() && self.last.is_none())
+            || self.eligibility.iter().any(|(i, id, p)| {
+                *i >= limit || !self.targets.contains(id) || !(0.0..=1.0).contains(p)
+            })
+        {
+            return Err("invalid retinal checkpoint");
+        }
+        Ok(())
     }
 
     pub fn learned(&self) -> impl Iterator<Item = (u64, f32, f32)> + '_ {
