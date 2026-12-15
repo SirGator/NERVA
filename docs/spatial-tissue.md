@@ -93,6 +93,10 @@ connectivity. The convenience API supports live extension in memory.
 Persistence of the full system, including adapters and adaptation windows,
 is outside its current API.
 
+The optional [development field](development-field.md) lets processing
+cells compete for shared resources as the tissue changes. Its sources
+can move between experimental arms without changing the initial graph.
+
 ## Matched reference probe
 
 The reference example places 1,024 visual cells, 2,048 association cells and

@@ -1,6 +1,6 @@
 //! Native coactivity-driven replacement at a fixed incoming contact budget.
 
-use super::{GrowthField, SynapseProfile, SystemError, topology};
+use super::{DevelopmentField, GrowthField, SynapseProfile, SystemError, topology};
 use crate::{
     core::{
         Network, Neuron, NeuronId, NeuronRole, Polarity, ShortTermConfig, SimTime, Spike, Synapse,
@@ -357,6 +357,7 @@ pub(super) struct SynapticGrowth {
     spikes: BTreeMap<NeuronId, u64>,
     rows: Vec<Row>,
     tissue_growth: Option<TissueGrowth>,
+    field: Option<DevelopmentField>,
     protection: Option<GrowthProtection>,
     require_temporal_lead: bool,
     evidence_weight_gain: f32,
@@ -379,6 +380,7 @@ impl SynapticGrowth {
             spikes: BTreeMap::new(),
             rows: Vec::new(),
             tissue_growth: None,
+            field: None,
             protection: None,
             require_temporal_lead: false,
             evidence_weight_gain: 0.,
@@ -414,6 +416,20 @@ impl SynapticGrowth {
         config.validate()?;
         self.tissue_growth = Some(config);
         Ok(())
+    }
+
+    pub fn set_field(&mut self, field: DevelopmentField) -> Result<(), SystemError> {
+        if !self.is_enabled() || self.field.is_some() {
+            return Err(SystemError::Invalid(
+                "expected active growth windows and no existing field",
+            ));
+        }
+        self.field = Some(field);
+        Ok(())
+    }
+
+    pub fn field(&self) -> Option<&DevelopmentField> {
+        self.field.as_ref()
     }
 
     pub fn protect(&mut self, observation_windows: NonZeroU16, confirmations: Option<NonZeroU8>) {
@@ -527,7 +543,10 @@ impl SynapticGrowth {
                     .then(a.id().cmp(&b.id()))
             });
         }
-        for row in &mut rows {
+        let mut field = self.field.clone();
+        let mut requests = Vec::new();
+        let mut proposals = Vec::new();
+        for (row_index, row) in rows.iter_mut().enumerate() {
             if window < row.first_window {
                 continue;
             }
@@ -743,17 +762,37 @@ impl SynapticGrowth {
                         profile.weight = profile.weight.min(ceiling);
                     }
                 }
-                let edge = profile.edge(&mut next_id, pre, row.target, row.gain)?;
+                let request =
+                    (field.is_some() && matches!(row.sources, Sources::Tissue)).then(|| {
+                        requests.push((row.target, post.position()));
+                        requests.len() - 1
+                    });
                 proposed.insert((pre.id(), row.target));
-                removed.push(row.slots[slot]);
-                row.slots[slot] = edge.id();
-                row.support[slot] = 0;
-                row.confirmations[slot] = 0;
-                if bounded.is_some() {
-                    row.replacements += 1;
-                }
-                added.push(edge);
+                proposals.push((row_index, slot, pre, profile, request, bounded.is_some()));
             }
+        }
+        // Only successful local proposals compete. Stage supply, slots and IDs
+        // together until the simulation has accepted the entire mutation.
+        let grants = field.as_mut().map(|f| {
+            f.replenish(self.last_window.map(|last| window.saturating_sub(last)));
+            f.allocate(&requests, seed, window)
+        });
+        for (index, slot, pre, profile, request, bounded) in proposals {
+            if let (Some(i), Some(winners)) = (request, &grants)
+                && !winners[i]
+            {
+                continue;
+            }
+            let row = &mut rows[index];
+            let edge = profile.edge(&mut next_id, pre, row.target, row.gain)?;
+            removed.push(row.slots[slot]);
+            row.slots[slot] = edge.id();
+            row.support[slot] = 0;
+            row.confirmations[slot] = 0;
+            if bounded {
+                row.replacements += 1;
+            }
+            added.push(edge);
         }
         if let Some(regulation) = self.regulation
             && self.tissue_growth.is_some()
@@ -774,6 +813,7 @@ impl SynapticGrowth {
         if !removed.is_empty() || !weights.is_empty() {
             simulation.apply_growth_changes(&removed, added, &weights)?;
         }
+        self.field = field;
         self.rows = rows;
         *next = next_id;
         self.last_window = Some(window);

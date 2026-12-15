@@ -21,6 +21,10 @@ with matched cell counts and synapse budgets.
 
 [Spatial tissue guide](docs/spatial-tissue.md)
 
+[Local resources in developing tissue](docs/development-field.md)
+describes overlapping renewable supplies, their effect on synapse
+replacement and a test of return paths from cells added during learning.
+
 [Competition, recovery and retention](docs/competitive-recovery.md)
 introduces a bounded population of competitive dendrites and reports
 paired tests of local input recovery in homogeneous spiking tissue.

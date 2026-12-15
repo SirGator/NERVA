@@ -4,6 +4,8 @@ mod devices;
 #[cfg(feature = "development")]
 mod growth;
 mod region;
+#[cfg(feature = "development")]
+mod supply;
 mod topology;
 
 pub use devices::{ChannelBinding, EffectorConfig, SensorConfig};
@@ -16,6 +18,8 @@ pub use region::{
     PlasticityConfig, PopulationConfig, Region, RegionConfig, RegionField, RegionId,
     RegulationConfig, SynapseProfile, SynapticFieldSample,
 };
+#[cfg(feature = "development")]
+pub use supply::{DevelopmentField, GrowthSupply, SupplyState};
 
 use crate::{
     cell_profiles::ProfileError,
@@ -213,6 +217,20 @@ impl NervousSystem {
     pub fn with_radial_growth(mut self, config: RadialGrowthConfig) -> Result<Self, SystemError> {
         self.growth.set_radial(config)?;
         Ok(self)
+    }
+
+    /// Constrain future tissue replacements by shared, renewable supplies.
+    /// This does not resample cells, initialize projections or affect sensors.
+    #[cfg(feature = "development")]
+    pub fn with_development_field(mut self, field: DevelopmentField) -> Result<Self, SystemError> {
+        self.growth.set_field(field)?;
+        Ok(self)
+    }
+
+    /// The current local budgets and cumulative allocation counters.
+    #[cfg(feature = "development")]
+    pub fn development_field(&self) -> Option<&DevelopmentField> {
+        self.growth.field()
     }
 
     /// Regulates incoming tissue weights in the same local windows as bounded growth.
