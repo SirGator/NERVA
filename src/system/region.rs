@@ -12,6 +12,8 @@ use std::num::NonZeroUsize;
 
 /// Stable identifier for a construction site and its spawn record.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "checkpoint", serde(deny_unknown_fields))]
 pub struct RegionId(pub usize);
 
 /// Cells born in one operation, in grid order.
@@ -23,6 +25,8 @@ pub struct Region {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "checkpoint", serde(deny_unknown_fields))]
 pub struct PopulationConfig {
     pub size: usize,
     /// Local probability of inhibitory polarity at the field centre.
@@ -30,6 +34,8 @@ pub struct PopulationConfig {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "checkpoint", serde(deny_unknown_fields))]
 pub struct GeometryConfig {
     pub center: Position3D,
     /// Gaussian standard deviation along each axis, in geometry units.
@@ -79,6 +85,8 @@ impl GeometryConfig {
 /// Electrical and chemical construction settings. Optional area weights reuse
 /// the existing continuous cell profiles before mixing across fields.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "checkpoint", serde(deny_unknown_fields))]
 pub struct NeuronProfile {
     pub base: NeuronConfig,
     pub area: Option<AreaWeights>,
@@ -87,6 +95,8 @@ pub struct NeuronProfile {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "checkpoint", serde(deny_unknown_fields))]
 pub struct SynapseProfile {
     pub weight: f32,
     pub delay_us: u64,
@@ -107,6 +117,8 @@ impl Default for SynapseProfile {
 
 /// Local Pair-STDP parameters, applied to all eligible inputs to the cell.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "checkpoint", serde(deny_unknown_fields))]
 pub struct PlasticityConfig {
     pub learning_rate: f32,
     pub depression_rate: f32,
@@ -148,6 +160,8 @@ impl PlasticityConfig {
 
 /// Local conditions for selecting short- and long-distance connections.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "checkpoint", serde(deny_unknown_fields))]
 pub struct GrowthField {
     /// Probability of favouring nearby sources, in [0, 1].
     pub locality: f32,
@@ -168,6 +182,8 @@ impl Default for GrowthField {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "checkpoint", serde(deny_unknown_fields))]
 pub struct RegulationConfig {
     pub inhibitory_gain: f32,
 }
@@ -181,6 +197,8 @@ impl Default for RegulationConfig {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "checkpoint", serde(deny_unknown_fields))]
 pub struct RegionConfig {
     pub population: PopulationConfig,
     pub geometry: GeometryConfig,
@@ -216,6 +234,8 @@ impl RegionConfig {
 
 /// Interpretation of the same field geometry for controlled comparisons.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "checkpoint", serde(deny_unknown_fields))]
 pub enum FieldMode {
     #[default]
     Smooth,
@@ -496,6 +516,8 @@ impl NeuralSpace {
 
 /// Optional explicit seeded projection between sets of birth sites.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "checkpoint", serde(deny_unknown_fields))]
 pub struct LinkConfig {
     pub fan_in: usize,
     pub synapses: SynapseProfile,

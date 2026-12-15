@@ -4,7 +4,7 @@
 //! **incoming growth demand** signal, and M1.2/M1.3 may form at most one
 //! incoming synapse per target cell and explicit development step. There is
 //! no global objective, population statistic, field, or topology command in
-//! that mechanism. The separate optional [`regionalization`] experiment uses
+//! that mechanism. The separate optional [`regionalization`](crate::development::regionalization) experiment uses
 //! a scalar field transported along the incoming contacts of a sparse graph.
 //!
 //! ## Direction
@@ -14,11 +14,11 @@
 //! not `i → source` (outgoing). A separate outgoing-growth drive may be
 //! introduced later for axonal growth. Negative structural drive values
 //! carry no pruning semantics; they are clamped to zero by
-//! [`structural_drive::IncomingGrowthDrive`].
+//! [`structural_drive::IncomingGrowthDrive`](crate::development::IncomingGrowthDrive).
 //!
 //! ## Atomicity
 //!
-//! [`plan::DevelopmentPlan`] builds all topology changes against an unmodified
+//! [`plan::DevelopmentPlan`](crate::development::DevelopmentPlan) builds all topology changes against an unmodified
 //! network, validates them, and commits them atomically. This prevents a
 //! partial failure from leaving half-applied mutations and stops earlier
 //! formations from contaminating the candidate search of later neurons in the

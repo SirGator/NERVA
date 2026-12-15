@@ -2,14 +2,14 @@
 //!
 //! This module separates **utility evidence** (what just happened that makes a
 //! connection locally useful?) from **utility memory** (the synapse's smoothed,
-//! decaying estimate `U_ij`, owned by [`Synapse`]). The memory side lives in
-//! the core and is updated through [`Synapse::update_utility`]; the evidence
+//! decaying estimate `U_ij`, owned by [`Synapse`](crate::core::Synapse)). The memory side lives in
+//! the core and is updated through [`Synapse::update_utility`](crate::core::Synapse::update_utility); the evidence
 //! side is a runtime-facing boundary implemented by [`UtilityRule`].
 //!
 //! The split keeps NERVA's event-driven shape: there is no global tick that
 //! decays every synapse. Instead, the decayed value is computed lazily inside
 //! `update_utility` and read without mutation through
-//! [`Synapse::utility_at`], so the pruning controller can observe the current
+//! [`Synapse::utility_at`](crate::core::Synapse::utility_at), so the pruning controller can observe the current
 //! memory state at any simulation time without forcing an evidence event.
 //!
 //! ## EMA on the decayed value

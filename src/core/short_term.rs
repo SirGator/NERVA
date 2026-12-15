@@ -103,7 +103,7 @@ impl ShortTermState {
 pub enum ShortTermError {
     /// Fractions/time constants do not satisfy the documented finite bounds.
     InvalidConfig,
-    /// Resource/utilization fractions must be finite and in [0,1].
+    /// Resource/utilization fractions must be finite and in `[0, 1]`.
     InvalidState,
     /// A release preceded this connection's last release.
     TimeWentBackwards,

@@ -136,6 +136,8 @@ impl Default for NeuronConfig {
 /// Technical event-processing safeguards; these do not define simulation
 /// dynamics or introduce a global tick.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "checkpoint", serde(deny_unknown_fields))]
 pub struct RuntimeConfig {
     /// Maximum number of events accepted in one exact-timestamp batch.
     pub max_events_per_batch: usize,

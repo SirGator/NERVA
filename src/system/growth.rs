@@ -20,6 +20,8 @@ use std::{
 
 /// Limits optional excitatory replacement in the positive x direction.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "checkpoint", serde(deny_unknown_fields))]
 pub struct DirectedGrowthConfig {
     /// Minimum positive displacement along x, in geometry units.
     pub min_dx: f32,
@@ -33,6 +35,8 @@ pub struct DirectedGrowthConfig {
 
 /// Limits optional excitatory replacement by Euclidean distance in any direction.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "checkpoint", serde(deny_unknown_fields))]
 pub struct RadialGrowthConfig {
     /// Minimum Euclidean distance, in geometry units.
     pub min_distance: f32,
@@ -46,6 +50,8 @@ pub struct RadialGrowthConfig {
 
 /// Local regulation at the boundary of each observed growth window.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "checkpoint", serde(deny_unknown_fields))]
 pub struct TissueRegulationConfig {
     /// Optional upper bound on the sum of incoming excitatory tissue weights.
     pub excitatory_budget: Option<f32>,

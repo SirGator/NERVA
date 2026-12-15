@@ -43,6 +43,8 @@ use std::{
 };
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "checkpoint", serde(deny_unknown_fields))]
 pub struct SystemConfig {
     pub runtime: RuntimeConfig,
     pub distance_decay_length: f32,
@@ -364,6 +366,10 @@ impl NervousSystem {
         Ok(())
     }
 
+    /// Original construction parameters, independent of later growth and learning.
+    pub fn config(&self) -> &SystemConfig {
+        &self.config
+    }
     pub fn space(&self) -> &NeuralSpace {
         &self.space
     }

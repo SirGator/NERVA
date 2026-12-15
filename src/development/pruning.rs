@@ -45,7 +45,7 @@
 //! which the synapse was still above the threshold, which would prune a
 //! decaying-but-still-useful connection far too early.
 //!
-//! The decayed utility is evaluated through [`Synapse::utility_at`] so that
+//! The decayed utility is evaluated through [`Synapse::utility_at`](crate::core::Synapse::utility_at) so that
 //! even a synapse that has not received a new evidence sample for a while is
 //! judged by its current decayed value, not the stale stored one. This keeps
 //! pruning consistent with NERVA's no-global-tick, event-driven design.

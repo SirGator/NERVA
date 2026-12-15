@@ -11,6 +11,13 @@ simulation tick, backpropagation, global loss, or reward signal.
 [Intrinsic Motivation](docs/intrinsic-motivation.md) tracks experiments on novelty,
 habituation and the choice of what to explore.
 
+## Construction framework
+
+[Build a tissue plan or use an explicit graph](docs/framework.md) and run
+the [minimal example](examples/framework_minimal.rs). The
+[architecture audit](docs/framework-audit.md) documents the two construction
+paths, native state ownership and reproducibility checks.
+
 ## Configurable nervous systems
 
 Use `NervousSystem` to compose overlapping spatial fields in one simulation.

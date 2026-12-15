@@ -61,6 +61,8 @@ pub mod config;
 pub mod core;
 /// Reproducible experiment assembly and M0 comparisons.
 pub mod experiment;
+/// Versioned construction plans and native simulation lifecycle.
+pub mod framework;
 /// Device-neutral receptor, effector, and channel primitives.
 pub mod io;
 /// Local synaptic and cellular plasticity rules.

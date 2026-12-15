@@ -4,6 +4,8 @@ use super::{ConfigError, non_negative, ordered_range, positive};
 
 /// Parameters for local cellular and structural homeostasis.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "checkpoint", serde(deny_unknown_fields))]
 pub struct HomeostasisConfig {
     /// Whether local maintenance events are active.
     pub enabled: bool,

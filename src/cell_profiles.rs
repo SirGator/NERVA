@@ -10,6 +10,8 @@ use std::{error::Error, fmt};
 
 /// Convex developmental influences; they are not neural activity or rewards.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "checkpoint", serde(deny_unknown_fields))]
 pub struct AreaWeights {
     pub cortex: f32,
     pub dg: f32,

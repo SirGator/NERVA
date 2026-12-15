@@ -6,6 +6,8 @@ use crate::{core::NeuronId, math::Position3D, rng::DeterministicRng};
 
 /// One renewable supply. A successful tissue replacement costs one unit.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "checkpoint", serde(deny_unknown_fields))]
 pub struct GrowthSupply {
     pub center: Position3D,
     pub radius: f32,

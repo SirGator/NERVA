@@ -4,7 +4,7 @@
 //! **incoming** input. Formation creates `source → i` (incoming). Negative
 //! structural drive values carry no pruning semantics; they are clamped to
 //! zero. Pruning is a synapse-local decision owned by the `PruningController`
-//! based on smoothed utility (see [`super::pruning`]).
+//! based on smoothed utility (see [`super::pruning`](crate::development::pruning)).
 
 use std::{error::Error, fmt};
 
