@@ -19,6 +19,10 @@ Add new tissue to a running system while retaining existing state and queued
 events. The guide includes an example and a three-condition reference probe
 with matched cell counts and synapse budgets.
 
+[RGB receptors and activity-dependent relay gain](docs/retinal-field.md)
+covers lossless receptor changes, plastic branches and feedback through
+ordinary synapses in a continuous depth field.
+
 [Spatial tissue guide](docs/spatial-tissue.md)
 
 [Local resources in developing tissue](docs/development-field.md)

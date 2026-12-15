@@ -49,6 +49,10 @@ pub mod plan;
 pub mod pruning;
 /// Activity-dependent local replacement at a fixed incoming contact budget.
 pub mod regionalization;
+/// Optional graded, activity-dependent modulation of incoming excitation.
+pub mod relay;
+/// Graded RGB receptors and plastic, overlapping retinal afferents.
+pub mod retina;
 /// Adaptive sensory projection and recurrent contacts in independent spike episodes.
 pub mod sensory;
 /// Splits a signed local structural signal into growth and pruning requests.
