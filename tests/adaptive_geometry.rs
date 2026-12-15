@@ -84,7 +84,7 @@ fn reject(sim: &mut Simulation<Recorder>, at: u64, plan: GeometryUpdate) {
 }
 
 #[test]
-fn travelling_spikes_keep_emission_geometry_and_can_be_overtaken() {
+fn travelling_spikes_keep_emission_time_and_amplitude_and_can_be_overtaken() {
     let mut sim = graph();
     for t in [10, 30, 50] {
         sim.schedule_external_input(SimTime(t), NeuronId(0), 2.)
@@ -95,12 +95,13 @@ fn travelling_spikes_keep_emission_geometry_and_can_be_overtaken() {
     sim.apply_geometry(
         SimTime(20),
         GeometryUpdate {
-            positions: vec![(NeuronId(0), Position3D::new(5., 0., 0.))],
             delays: vec![(SynapseId(0), 10)],
             ..Default::default()
         },
     )
     .unwrap();
+    sim.update_synapse(SynapseId(0), |s| s.set_weight(Weight::new(0.5).unwrap()))
+        .unwrap();
     assert_eq!(sim.current_time(), SimTime(20));
     assert_eq!(
         sim.network().neuron(NeuronId(0)).unwrap().last_spike(),
@@ -135,7 +136,7 @@ fn travelling_spikes_keep_emission_geometry_and_can_be_overtaken() {
                 _ => None,
             })
             .collect();
-        assert_eq!(arrivals, vec![(40, 1.5 * (-1_f32).exp()), (110, 1.5)]);
+        assert_eq!(arrivals, vec![(40, 0.5), (110, 1.5)]);
         assert_eq!(
             state.network().neuron(NeuronId(1)).unwrap().last_spike(),
             Some(SimTime(110))
@@ -193,14 +194,13 @@ fn removal_is_local_and_never_discards_deliveries_or_inputs() {
 }
 
 #[test]
-fn failed_birth_rolls_back_deletions_moves_time_and_clock_bookings() {
+fn failed_birth_rolls_back_deletions_delays_time_and_clock_bookings() {
     let mut sim = graph();
     sim.schedule_external_input(SimTime(200), NeuronId(0), 2.)
         .unwrap();
     let mut birth = cell(4, 100);
     birth.set_intrinsic_current(1_000_000.).unwrap();
     let mut plan = GeometryUpdate {
-        positions: vec![(NeuronId(0), Position3D::new(1., 2., 3.))],
         delays: vec![(SynapseId(0), 500)],
         enabled: vec![(SynapseId(0), false)],
         neurons: vec![birth],
@@ -285,16 +285,17 @@ fn invalid_properties_or_unprocessed_timestamps_are_atomic_failures() {
     reject(&mut sim, 41, edit.clone());
     sim.apply_geometry(SimTime(30), edit.clone()).unwrap();
     reject(&mut sim, 29, edit.clone());
-    for x in [f32::NAN, f32::INFINITY, f32::MAX] {
-        reject(
-            &mut sim,
-            35,
-            GeometryUpdate {
-                positions: vec![(NeuronId(2), Position3D::new(x, 0., 0.))],
-                ..edit.clone()
-            },
-        );
-    }
+    // A remove-and-add pair cannot replace a survivor under its old identity.
+    reject(
+        &mut sim,
+        35,
+        GeometryUpdate {
+            removals: vec![NeuronId(2)],
+            remove_synapses: vec![SynapseId(1)],
+            neurons: vec![cell(2, 35)],
+            ..Default::default()
+        },
+    );
     for pair in [
         (SynapseId(0), 0),
         (SynapseId(0), u64::MAX),

@@ -60,7 +60,7 @@ pub struct Reservoir {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(
     feature = "checkpoint",
-    derive(serde::Serialize, serde::Deserialize),
+    derive(serde::Deserialize),
     serde(deny_unknown_fields)
 )]
 pub struct Prices {
@@ -72,8 +72,18 @@ pub struct Prices {
     pub weight: u64,
     pub delay: u64,
     pub formation: u64,
-    pub movement: u64,
+    /// Opaque version-1 binary price slot. Never charged.
+    #[doc(hidden)]
+    #[cfg_attr(
+        feature = "checkpoint",
+        serde(rename = "movement", default = "legacy_price")
+    )]
+    pub reserved_v1: u64,
     pub birth: u64,
+}
+
+fn legacy_price() -> u64 {
+    4
 }
 
 impl Default for Prices {
@@ -87,7 +97,7 @@ impl Default for Prices {
             weight: 1,
             delay: 2,
             formation: 8,
-            movement: 4,
+            reserved_v1: legacy_price(),
             birth: 16,
         }
     }
@@ -177,28 +187,6 @@ impl Default for Protection {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-#[cfg_attr(
-    feature = "checkpoint",
-    derive(serde::Serialize, serde::Deserialize),
-    serde(deny_unknown_fields)
-)]
-pub struct Mobility {
-    pub window_us: u64,
-    pub confirmations: u16,
-    pub max_step: f32,
-}
-
-impl Default for Mobility {
-    fn default() -> Self {
-        Self {
-            window_us: 3_500,
-            confirmations: 3,
-            max_step: 0.01,
-        }
-    }
-}
-
 /// A bounded first generation. A cell can fund one new neighbor at a time.
 /// The child starts with one incident contact and an empty local account.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -235,12 +223,13 @@ impl Default for Growth {
 
 /// Optional experiments on one graph. Defaults preserve native weight learning
 /// and measure its nominal cost without enforcing an energy limit.
+/// Positions are fixed for the lifetime of each cell.
+///
+/// ```compile_fail,E0560
+/// use nerva::framework::aesm::AesmConfig;
+/// let _ = AesmConfig { mobility: None, ..Default::default() };
+/// ```
 #[derive(Clone, Debug, PartialEq)]
-#[cfg_attr(
-    feature = "checkpoint",
-    derive(serde::Serialize, serde::Deserialize),
-    serde(deny_unknown_fields)
-)]
 pub struct AesmConfig {
     pub version: u16,
     pub weight_plasticity: bool,
@@ -250,7 +239,6 @@ pub struct AesmConfig {
     pub conduction: Option<Conduction>,
     pub wiring: Option<Wiring>,
     pub protection: Option<Protection>,
-    pub mobility: Option<Mobility>,
     pub growth: Option<Growth>,
 }
 
@@ -265,7 +253,6 @@ impl Default for AesmConfig {
             conduction: None,
             wiring: None,
             protection: None,
-            mobility: None,
             growth: None,
         }
     }
@@ -309,12 +296,6 @@ impl AesmConfig {
             .is_some_and(|p| p.window_us == 0 || p.confirmations == 0 || p.hold_windows == 0)
         {
             return Err(AesmError::Invalid("invalid protection parameters"));
-        }
-        if self
-            .mobility
-            .is_some_and(|m| m.window_us == 0 || m.confirmations == 0 || !positive(m.max_step))
-        {
-            return Err(AesmError::Invalid("invalid mobility parameters"));
         }
         if self.growth.is_some_and(|g| {
             g.min_arrivals == 0

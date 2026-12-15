@@ -54,20 +54,6 @@ fn suggest_delay(
     (next != delay).then_some(next)
 }
 
-fn toward(from: Position3D, to: Position3D, step: f32) -> Option<Position3D> {
-    let d = from.distance_to(to);
-    if !d.is_finite() || d == 0. {
-        return None;
-    }
-    let k = (step / d).min(1.);
-    let p = Position3D::new(
-        from.x + (to.x - from.x) * k,
-        from.y + (to.y - from.y) * k,
-        from.z + (to.z - from.z) * k,
-    );
-    (p != from).then_some(p)
-}
-
 pub(super) fn develop(
     sim: &Simulation<PairStdp>,
     cfg: &AesmConfig,
@@ -79,7 +65,6 @@ pub(super) fn develop(
 ) -> Result<GeometryUpdate> {
     let net = sim.network();
     let mut update = GeometryUpdate::default();
-    let mut moved = BTreeSet::new();
     let mut pruned = BTreeSet::new();
     let mut donors = BTreeMap::new();
     for e in net.synapses().filter(|e| e.is_enabled()) {
@@ -110,25 +95,6 @@ pub(super) fn develop(
         {
             update.delays.push((e.id(), delay));
             credit(&mut stats.delay_changes, 1)?;
-        }
-        if let Some(m) = cfg.mobility {
-            trace.coactive = count(
-                trace.coactive,
-                arrival.is_some_and(|a| following(posts, a, m.window_us)),
-            );
-            if trace.coactive >= m.confirmations
-                && !moved.contains(&post)
-                && let Some(p) = toward(
-                    net.neuron(post).unwrap().position(),
-                    source.position(),
-                    m.max_step,
-                )
-                && cell.pay(cfg.prices.movement, true, stats)?
-            {
-                moved.insert(post);
-                update.positions.push((post, p));
-                credit(&mut stats.moved, 1)?;
-            }
         }
         if let Some(w) = cfg.wiring
             && w.prune_after > 0

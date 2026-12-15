@@ -14,8 +14,11 @@ graph.
 The [AESM extension](aesm.md) adds a windowed lifecycle to the explicit
 graph path with `GraphBuilder<PairStdp>::build_aesm`. It owns local
 development state alongside the native simulation. Use this entry point
-for LR-0077 or for paired interventions on an exact diagnostic fork.
-For LR-0078, install an optional [development plan](selective-development.md)
+for paired interventions on an exact diagnostic fork. Existing cells retain
+their birth positions during growth, rewiring and delay learning. The
+[LR-0079 migration notes](aesm.md#stationary-geometry-and-older-archives)
+describe compatible stationary states and the older research snapshots.
+For the LR-0078 mechanisms, install an optional [development plan](selective-development.md)
 before the first window and keep its owner for subsequent forks and checkpoints.
 
 ## Minimal spatial model

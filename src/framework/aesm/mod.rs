@@ -3,6 +3,8 @@
 //! Use [`GraphBuilder::build_aesm`] to start and [`Aesm::fork`] for matched probes.
 //! Each completed interval is one accounting and development window.
 //! Only impulses, positions, local traces and resource balances enter the rules.
+#[cfg(feature = "checkpoint")]
+mod compat;
 mod config;
 mod energy;
 mod growth;
@@ -63,6 +65,7 @@ pub struct WindowStats {
     pub delay_changes: u64,
     pub formed: u64,
     pub pruned: u64,
+    /// Retained for the LR-0077 report format. Always zero in new windows.
     pub moved: u64,
     pub born: u64,
     pub removed: u64,
@@ -95,14 +98,12 @@ pub struct Cell {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub struct Trace {
     pub idle: u32,
     pub pairs: u16,
     pub hold: u32,
     pub sign: i8,
     pub streak: u16,
-    pub coactive: u16,
 }
 
 #[derive(Clone, Default)]

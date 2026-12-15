@@ -224,18 +224,9 @@ impl Neuron {
         self.id
     }
 
-    /// Spatial location used only for geometry and propagation.
+    /// Fixed lifetime location used for geometry and propagation.
     pub const fn position(&self) -> Position3D {
         self.position
-    }
-
-    /// Only a live geometry transaction may relocate an existing cell.
-    /// Position does not enter the electrical state or its crossing prediction.
-    #[cfg(feature = "development")]
-    pub(crate) fn relocate(&mut self, position: Position3D) -> Result<(), NeuronError> {
-        position.validate().map_err(NeuronError::InvalidPosition)?;
-        self.position = position;
-        Ok(())
     }
 
     /// Sign shared by every outgoing synapse.

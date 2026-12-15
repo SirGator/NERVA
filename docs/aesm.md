@@ -63,6 +63,42 @@ The native pre-AESM checkpoint formats are unchanged. The host tests in
 `NERVA_Modell/research/tests/aesm_checkpoint.rs` cover continued execution
 with an in-flight impulse, new cell, contact proposal, reservoir and traces.
 
+## Stationary geometry and older archives
+
+As of LR-0079, every cell keeps its original coordinates from construction
+or birth until removal. A founder pays for each new contact at its fixed
+endpoint distance. New cells can occupy new sites. Wiring, the conduction
+rule and weight learning can all change while the sites stay fixed.
+The same distance controls spatial attenuation and the rounded length
+charge, including on long connections.
+
+The live API no longer exposes `Mobility`, `AesmConfig.mobility` or
+`GeometryUpdate.positions`. `Simulation::update_neuron` checks both identity
+and site after the callback, including whole-cell replacement. A violation
+rolls back the transaction. Raw `Network` construction remains editable
+before ownership passes to the simulation. Identities for later additions
+are allocated by the host or by AESM. Editing a raw graph, reusing an ID
+after deletion or forging a snapshot falls outside this lifetime guarantee.
+
+* New JSON recipes omit the legacy movement option and price. Version 1
+  JSON with `"mobility": null` or no such field can still load. The old
+  `prices.movement` is accepted as unused data. A JSON rewrite omits it.
+* The [compatibility module](../src/framework/aesm/compat.rs) keeps the
+  positional Postcard layout for stationary version 1 configurations and
+  live states. A reserved price stores even a nondefault old value. The
+  old optional policy slot encodes absence and the old per-contact counter
+  encodes zero. Neither contributes to any decision. `WindowStats.moved`
+  remains zero for newly simulated windows to preserve the reporting schema.
+* An active legacy policy fails on decode even if no cell had moved yet.
+  A nonzero retired contact counter also fails. Always validate the decoded
+  owner before use. An ordinary graph snapshot on its own cannot establish
+  its historical trajectory.
+* To reproduce a run that used changing positions, pair the [archived
+  core](https://github.com/SirGator/NERVA/tree/9e2a88fac41fdf9ca448ffda0b512b10578aa93d)
+  with its original harness and manifest. Disabling the old option for a
+  fresh run changes the experimental condition. Retain the original bytes
+  for historical comparisons.
+
 ## Local decisions
 
 All rules are optional and share the same 3D geometry. They have no
@@ -76,16 +112,13 @@ available to that contact. Pairing never crosses a window boundary.
 | `weight_plasticity` | Allow the native pair rule on eligible contacts, subject to the temporary local mask below. |
 | `conduction` | For an excitatory contact, pair its first positive arrival with the nearest receiver spike in range. Earlier spike wins a tie. Lengthen if the arrival is early, shorten if late. Require a recurring nonzero sign. Clip by absolute error, step and limits. A delay initially outside the interval stays unchanged. |
 | `protection` | Repeated positive arrivals followed by a receiver spike within the interval, including coincidence, renew a finite hold for subsequent learning windows. During the hold the edge survives pruning. Optional lock also masks STDP and delay edits. |
-| `mobility` | Repeated causal coincidences permit a receiver to move once toward a source, by at most the configured step. No movement automatically changes a delay. |
 | `wiring` | A nearby active excitatory source with its first spike followed by a target spike in range can propose a new contact. Choose the most repeated candidate, then lowest source ID. Exclude self and existing pairs. At most one addition per target below its active input cap. Prune at most one enabled excitatory contact per target after consecutive windows without arrivals. Queued and protected contacts are spared. |
 | `growth` | Founders with repeated local input load and firing may fund one neighbor per window, up to their lifetime limit. A child inherits polarity and electrical parameters, has one starter contact, an empty account under a budget and no descendants. The offset direction is seeded by parent ID and birth ordinal. Retirement requires inactivity, no outgoing or foreign contacts, no protected starter, no conflicting edits and no pending reference. Founders remain available to devices. |
 
-Decision order is deterministic. Delay edits and movement are considered
-in stable contact order, followed by wiring and then births. Contact
-proposals, their prices and mobility decisions use pre-edit positions.
-Simultaneous movement can leave a newly formed edge longer than the
-proposal radius. Birth uses the proposed position of the parent.
-Subsequent maintenance uses the new length. Tie-breaking, one proposal
+Decision order is deterministic. Delay edits are considered in stable
+contact order, followed by wiring and then births. The same coordinates
+apply to candidate selection, birth offsets, attenuation and subsequent
+maintenance. Tie-breaking, one proposal
 per target, the window phase and the lifetime cap are experimental
 assumptions. They can bias later organization.
 
@@ -95,8 +128,8 @@ Units are model quanta. `Prices` sets per-event amounts. The defaults
 charge one per cell, one per enabled incoming contact plus one per
 rounded-up unit of length, three per emitted spike, one per synaptic
 arrival and one per observed weight change. A delay edit costs two,
-a move four, contact formation eight plus length and birth sixteen plus
-the full starter price. Removal gives no refund. One charge for a
+contact formation eight plus length and birth sixteen plus the full
+price of every starter. Removal gives no refund. One charge for a
 contact represents the joint wiring expense. Axon and dendrite are
 not separate physical objects. Long edges are permitted within the
 chosen proposal radius. Their costs confer no direct functional benefit.

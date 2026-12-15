@@ -101,7 +101,7 @@ impl DevelopmentPlan {
 
 /// External intervention at a window boundary. Closed gates suppress the
 /// indicated wiring edits. Evidence continues to accumulate during learning.
-/// Growth, conduction, movement, accounting and STDP have separate switches.
+/// Growth, conduction, accounting and STDP have separate switches.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WiringGate {
     pub formation: bool,

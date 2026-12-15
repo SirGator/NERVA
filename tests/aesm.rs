@@ -10,12 +10,16 @@ use nerva::{
 };
 
 fn builder(delay: Option<u64>) -> GraphBuilder<PairStdp> {
+    builder_at(delay, 0.5)
+}
+
+fn builder_at(delay: Option<u64>, distance: f32) -> GraphBuilder<PairStdp> {
     let mut net = Network::new();
     for i in 0..2 {
         net.add_neuron(
             Neuron::new(
                 NeuronId(i),
-                Position3D::new(i as f32 * 0.5, 0., 0.),
+                Position3D::new(i as f32 * distance, 0., 0.),
                 Polarity::Excitatory,
                 None,
                 NeuronConfig::default(),
@@ -120,21 +124,58 @@ fn delay_learns_both_directions_requires_recurrence_and_clips() {
 }
 
 #[test]
-fn movement_uses_causal_activity_and_does_not_change_delay() {
+fn delay_adapts_while_sites_and_spatial_attenuation_stay_fixed() {
+    let mut a = builder(Some(2000))
+        .build_aesm(AesmConfig {
+            conduction: Some(Conduction::default()),
+            ..Default::default()
+        })
+        .unwrap();
+    let factor = a.network().synaptic_attenuation(SynapseId(1), 10.).unwrap();
+    for _ in 0..8 {
+        assert_eq!(pair(&mut a, 2300, true).stats.moved, 0);
+        assert_eq!(
+            a.network().neuron(NeuronId(0)).unwrap().position(),
+            Position3D::ORIGIN
+        );
+        assert_eq!(
+            a.network().neuron(NeuronId(1)).unwrap().position(),
+            Position3D::new(0.5, 0., 0.)
+        );
+        assert_eq!(
+            a.network().synaptic_attenuation(SynapseId(1), 10.).unwrap(),
+            factor
+        );
+    }
+    assert_eq!(delay(&a), 2300);
+}
+
+#[test]
+fn distant_new_contact_keeps_its_length_charge_and_impulse_attenuation() {
     let cfg = AesmConfig {
-        mobility: Some(Mobility {
-            max_step: 0.125,
-            confirmations: 2,
+        weight_plasticity: false,
+        wiring: Some(Wiring {
+            radius: 2.5,
+            confirmations: 1,
+            delay_us: 1_000,
+            weight: 0.4,
             ..Default::default()
         }),
         ..Default::default()
     };
-    let mut a = builder(Some(2000)).build_aesm(cfg).unwrap();
-    pair(&mut a, 1500, true);
-    assert_eq!(pair(&mut a, 2100, true).stats.moved, 0);
-    assert_eq!(pair(&mut a, 2100, true).stats.moved, 1);
-    assert_eq!(a.network().neuron(NeuronId(1)).unwrap().position().x, 0.375);
-    assert_eq!(delay(&a), 2000);
+    let mut a = builder_at(None, 2.5).build_aesm(cfg).unwrap();
+    let creation = pair(&mut a, 2000, true).stats;
+    assert_eq!((creation.formed, creation.spent), (1, 2 + 6 + 8 + 3));
+    let r = pair(&mut a, 2000, true);
+    assert_eq!((r.stats.arrivals, r.stats.spent), (1, 2 + 6 + 1 + 3 + 1));
+    assert!(
+        r.events
+            .iter()
+            .any(|e| matches!(e, ObservationEvent::SynapticArrival {
+        amplitude, ..
+    } if (*amplitude - 0.4 * (-0.25f32).exp()).abs()<1e-6))
+    );
+    assert_eq!(a.network().neuron(NeuronId(1)).unwrap().position().x, 2.5);
 }
 
 #[test]
@@ -332,13 +373,6 @@ fn invalid_options_rejected_at_construction() {
         AesmConfig {
             wiring: Some(Wiring {
                 radius: f32::NAN,
-                ..Default::default()
-            }),
-            ..Default::default()
-        },
-        AesmConfig {
-            mobility: Some(Mobility {
-                confirmations: 0,
                 ..Default::default()
             }),
             ..Default::default()

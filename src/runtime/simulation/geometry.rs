@@ -3,10 +3,7 @@
 use super::{
     Neuron, NeuronId, PlasticityRule, SimTime, Simulation, SimulationError, Synapse, SynapseId,
 };
-use crate::{
-    core::{EventKind, NeuronError},
-    math::Position3D,
-};
+use crate::core::{EventKind, NeuronError};
 use std::collections::BTreeSet;
 
 /// One proposed geometry change. All times and delays use microseconds.
@@ -14,11 +11,15 @@ use std::collections::BTreeSet;
 /// Edits refer to surviving, pre-existing objects. Supply fresh identities
 /// for births. An edge can change both delay and enabled state, but duplicate
 /// assignments to any one property are rejected. The caller owns identity
-/// allocation across windows and any external spatial indices.
+/// allocation across windows and any external spatial indices. Positions
+/// are fixed at birth. This operation cannot change an existing cell's site.
+///
+/// ```compile_fail,E0560
+/// use nerva::runtime::GeometryUpdate;
+/// let _ = GeometryUpdate { positions: vec![], ..Default::default() };
+/// ```
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct GeometryUpdate {
-    /// Absolute positions. Moving a cell changes future attenuation only.
-    pub positions: Vec<(NeuronId, Position3D)>,
     /// Positive delays for future emissions, independent of position.
     pub delays: Vec<(SynapseId, u64)>,
     /// Enable or silence future emissions without deleting the contact.
@@ -124,7 +125,6 @@ impl<R: PlasticityRule> Simulation<R> {
 
         self.ensure_not_poisoned()?;
         let GeometryUpdate {
-            positions,
             delays,
             enabled,
             neurons,
@@ -139,7 +139,7 @@ impl<R: PlasticityRule> Simulation<R> {
                 return Err(InvalidGeometry("pending event references a deletion"));
             }
         }
-        if !unique(&positions) || !unique(&delays) || !unique(&enabled) {
+        if !unique(&delays) || !unique(&enabled) {
             return Err(InvalidGeometry("duplicate property assignment"));
         }
         if neurons
@@ -170,12 +170,6 @@ impl<R: PlasticityRule> Simulation<R> {
                     selected.remove(&id);
                 }
             }
-            for &(id, position) in &positions {
-                sim.network
-                    .neuron_mut(id)
-                    .ok_or(SimulationError::UnknownNeuron(id))?
-                    .relocate(position)?;
-            }
             for (id, delay) in delays {
                 if at.checked_add_us(delay).is_none() {
                     return Err(InvalidGeometry("delay exceeds remaining time"));
@@ -187,20 +181,6 @@ impl<R: PlasticityRule> Simulation<R> {
                     edge.set_enabled(active);
                     Ok(())
                 })?;
-            }
-            // Validate after all moves. Two cells may translate together
-            // even if an intermediate distance would overflow f32.
-            for (id, _) in positions {
-                for &edge in sim
-                    .network
-                    .incoming_synapse_ids(id)
-                    .iter()
-                    .chain(sim.network.outgoing_synapse_ids(id))
-                {
-                    sim.network
-                        .synaptic_attenuation(edge, sim.distance_decay_length)
-                        .map_err(SimulationError::InvalidNetwork)?;
-                }
             }
             for cell in neurons {
                 if cell.last_update() != at {

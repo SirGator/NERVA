@@ -3,8 +3,10 @@
 [LR-0078](https://github.com/SirGator/NERVA_Math/blob/main/research/investigations/LR-0078.md)
 studies competition for input contacts, their starting weights and the first spikes
 of new cells. These are optional experiments on the [existing AESM lifecycle](aesm.md).
-The feature is `development`. Neither the crate defaults nor the original
-`AesmConfig` and `Aesm` checkpoint layout change.
+The feature is `development`. The current runtime keeps each cell at its
+birth site. The [LR-0079 compatibility notes](aesm.md#stationary-geometry-and-older-archives)
+cover the original stationary checkpoints and the archived experiments
+that used moving cells.
 
 ## Construct and run
 

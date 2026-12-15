@@ -1518,6 +1518,37 @@ fn update_neuron_refreshes_the_autonomous_prediction() {
 }
 
 #[test]
+fn a_live_neuron_cannot_change_site_or_identity_by_whole_value_replacement() {
+    let mut sim = simulation(one_neuron_network(), NoPlasticity);
+    sim.schedule_external_input(SimTime(50), NeuronId(1), 2.)
+        .unwrap();
+    let before = sim.diagnostic_fork().unwrap();
+    for (id, site) in [(1, Position3D::new(1., 2., 3.)), (2, Position3D::ORIGIN)] {
+        let result = sim.update_neuron(NeuronId(1), |cell| {
+            *cell = Neuron::new(
+                NeuronId(id),
+                site,
+                Polarity::Excitatory,
+                None,
+                neuron_params(),
+                SimTime::ZERO,
+            )?;
+            Ok(())
+        });
+        assert!(matches!(result, Err(SimulationError::InvalidGeometry(_))));
+        assert_eq!(sim.network(), before.network());
+        assert_eq!(sim.current_time(), before.current_time());
+        assert_eq!(sim.pending_event_count(), before.pending_event_count());
+        assert_eq!(sim.next_event_time(), before.next_event_time());
+    }
+    sim.run_until(SimTime(50)).unwrap();
+    assert_eq!(
+        sim.network().neuron(NeuronId(1)).unwrap().last_spike(),
+        Some(SimTime(50))
+    );
+}
+
+#[test]
 fn failed_neuron_mutation_rolls_back_cell_and_booking_state() {
     let mut simulation = simulation(one_neuron_network(), NoPlasticity);
     let before = simulation.network().neuron(NeuronId(1)).unwrap().clone();

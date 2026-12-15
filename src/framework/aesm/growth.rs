@@ -3,7 +3,7 @@
 //! voltage, traces or learned connections.
 use super::*;
 use crate::rng::DeterministicRng;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 /// A reproducible local offset on the sphere. The direction for a given
 /// founder and birth ordinal is independent of unrelated growth decisions.
@@ -76,7 +76,6 @@ pub(super) fn grow(
         return Ok(());
     };
     let net = sim.network();
-    let moved: BTreeMap<_, _> = update.positions.iter().copied().collect();
     let mut candidates = Vec::new();
     if let Some(birth) = birth_contacts.filter(|b| b.count > 1) {
         for n in net.neurons() {
@@ -85,7 +84,7 @@ pub(super) fn grow(
                 && state.cells[&id].parent.is_none()
                 && (!birth.active_only || activity.spikes.contains_key(&id))
             {
-                candidates.push((id, moved.get(&id).copied().unwrap_or(n.position())));
+                candidates.push((id, n.position()));
             }
         }
     }
@@ -93,7 +92,6 @@ pub(super) fn grow(
     // An earlier mechanism may have selected an apparently isolated child.
     // Defer retirement rather than invalidating a planned edit or connection.
     let mut busy: BTreeSet<_> = update.removals.iter().copied().collect();
-    busy.extend(moved.keys().copied());
     for edge in &update.synapses {
         busy.extend([edge.pre(), edge.post()]);
     }
@@ -163,7 +161,7 @@ pub(super) fn grow(
         if local.overload < policy.confirmations {
             continue;
         }
-        let origin = moved.get(&id).copied().unwrap_or(cell.position());
+        let origin = cell.position();
         let target = neighbor(origin, id, local.children, policy.offset)?;
         let Some(sources) = donors(
             (id, origin),

@@ -19,8 +19,10 @@ the [minimal example](examples/framework_minimal.rs). The
 paths, native state ownership and reproducibility checks.
 
 [Energy-constrained development](docs/aesm.md) adds an optional graph
-lifecycle for local energy budgets, changing contacts, positions and
-delays, first-generation growth and isolated pathway interventions.
+lifecycle for local energy budgets, changing contacts and delays,
+first-generation growth and isolated pathway interventions. Every cell
+retains its 3D birth position. See the [LR-0079 migration notes](docs/aesm.md#stationary-geometry-and-older-archives)
+before restoring a checkpoint from LR-0077 or LR-0078.
 Run `cargo run --features development --example aesm`.
 [Selective development](docs/selective-development.md) adds opt-in local
 contact exchange, starting weights and multi-input births.
@@ -318,8 +320,9 @@ as one complete path instead of mixing representations within one invariant.
 Weights are non-negative magnitudes whose type validates finiteness and sign
 at construction. Excitatory or inhibitory effect is always derived from the
 presynaptic neuron's polarity when a signed signal amplitude is formed, so
-learning cannot flip a connection's sign. Positions affect geometry,
-attenuation, and delay; only `NeuronId` defines identity.
+learning cannot flip a connection's sign. A cell retains its coordinates
+for life. Distance affects attenuation. Each contact has its own delay.
+Only `NeuronId` defines identity.
 
 A live `Simulation` is only mutated through controlled methods
 (`add_neuron`, `remove_neuron`, `add_synapse`, `remove_synapse`,

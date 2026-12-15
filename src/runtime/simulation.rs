@@ -232,8 +232,7 @@ pub enum SimulationError {
     /// An observation-driven growth configuration is invalid.
     #[cfg(feature = "development")]
     ConfirmedGrowth(&'static str),
-    /// A requested geometry edit cannot be committed at this boundary.
-    #[cfg(feature = "development")]
+    /// The edit violates neuron identity, fixed sites or a geometry boundary.
     InvalidGeometry(&'static str),
     /// A local maintenance deadline could not be represented in simulation time.
     HomeostasisTimeOverflow {
@@ -321,7 +320,6 @@ impl fmt::Display for SimulationError {
             Self::Development(error) => write!(formatter, "local development error: {error}"),
             #[cfg(feature = "development")]
             Self::ConfirmedGrowth(reason) => write!(formatter, "confirmed growth error: {reason}"),
-            #[cfg(feature = "development")]
             Self::InvalidGeometry(reason) => write!(formatter, "invalid geometry update: {reason}"),
             Self::RunRequiresDeadline => formatter.write_str(
                 "local clocks or autonomous firing are active; use run_until with an explicit horizon",
@@ -1278,6 +1276,8 @@ impl<R: PlasticityRule> Simulation<R> {
     /// cancels a superseded queue entry, the scheduler stays bounded and
     /// consistent. This is the supported path for controlled interventions
     /// such as homeostatic-style external edits during a paused experiment.
+    /// The transaction rejects changes to a cell's ID or birth position,
+    /// including whole-value replacement through the callback.
     pub fn update_neuron(
         &mut self,
         neuron_id: NeuronId,
@@ -1369,7 +1369,13 @@ impl<R: PlasticityRule> Simulation<R> {
             .network
             .neuron_mut(neuron_id)
             .ok_or(SimulationError::UnknownNeuron(neuron_id))?;
+        let site = neuron.position();
         operation(neuron)?;
+        if neuron.id() != neuron_id || neuron.position() != site {
+            return Err(SimulationError::InvalidGeometry(
+                "a live cell must retain its identity and birth position",
+            ));
+        }
         let now = self.current_time();
         self.refresh_intrinsic_spike(neuron_id, now)
     }

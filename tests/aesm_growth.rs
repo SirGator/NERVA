@@ -5,9 +5,7 @@ use nerva::{
     core::{Network, Neuron, NeuronId, Polarity, SimTime, Synapse, SynapseId},
     framework::{
         GraphBuilder,
-        aesm::{
-            Aesm, AesmConfig, AesmError, Budget, Growth, Mobility, Protection, WindowStats, Wiring,
-        },
+        aesm::{Aesm, AesmConfig, AesmError, Budget, Growth, Protection, WindowStats, Wiring},
     },
     learning::PairStdp,
     math::Position3D,
@@ -232,20 +230,22 @@ fn pruning_a_starter_then_retiring_its_cell_never_double_counts() {
 }
 
 #[test]
-fn growth_uses_the_moved_founder_in_the_same_window() {
+fn repeated_birth_keeps_founder_and_earlier_child_at_their_original_sites() {
     let mut cfg = config();
-    cfg.mobility = Some(Mobility {
-        window_us: 1_000,
-        confirmations: 1,
-        max_step: 0.125,
-    });
-    let mut a = build_at(cfg, Position3D::new(0.5, 0., 0.));
+    cfg.growth.as_mut().unwrap().max_children = 2;
+    let origin = Position3D::new(0.5, 0., 0.);
+    let mut a = build_at(cfg, origin);
+    assert_eq!(step(&mut a, true).born, 1);
+    let first = a.network().neuron(CHILD).unwrap().position();
     let stats = step(&mut a, true);
-    assert_eq!((stats.born, stats.moved), (1, 1));
-    let founder = a.network().neuron(FOUNDER).unwrap().position();
-    let child = a.network().neuron(CHILD).unwrap().position();
-    assert_eq!(founder.x, 0.375);
-    assert!((child.distance_to(founder) - 0.25).abs() < 1e-6);
+    assert_eq!((stats.born, stats.moved), (1, 0));
+    assert_eq!(a.network().neuron(FOUNDER).unwrap().position(), origin);
+    assert_eq!(a.network().neuron(CHILD).unwrap().position(), first);
+    let second = a.network().neuron(NeuronId(5)).unwrap().position();
+    assert_ne!(first, second);
+    for site in [first, second] {
+        assert!((site.distance_to(origin) - 0.25).abs() < 1e-6);
+    }
 }
 
 #[test]
