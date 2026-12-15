@@ -31,3 +31,7 @@ required-features = ["development"]
 [[example]]
 name = "confirmed_route_cycle_profile"
 required-features = ["development"]
+
+[[example]]
+name = "aesm"
+required-features = ["development"]

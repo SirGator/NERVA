@@ -18,6 +18,13 @@ the [minimal example](examples/framework_minimal.rs). The
 [architecture audit](docs/framework-audit.md) documents the two construction
 paths, native state ownership and reproducibility checks.
 
+[Energy-constrained development](docs/aesm.md) adds an optional graph
+lifecycle for local energy budgets, changing contacts, positions and
+delays, first-generation growth and isolated pathway interventions.
+Run `cargo run --features development --example aesm`.
+[Selective development](docs/selective-development.md) adds opt-in local
+contact exchange, starting weights and multi-input births.
+
 ## Configurable nervous systems
 
 Use `NervousSystem` to compose overlapping spatial fields in one simulation.

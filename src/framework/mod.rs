@@ -5,6 +5,8 @@
 //! Both return the original runtime types. A plan describes initial conditions
 //! only. Resumption belongs to the native checkpoint path.
 
+#[cfg(feature = "development")]
+pub mod aesm;
 pub mod relations;
 pub use relations::RegionalRelations;
 

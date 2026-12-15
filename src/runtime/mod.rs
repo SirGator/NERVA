@@ -24,6 +24,8 @@ pub use profile::{HISTOGRAM_LABELS, Histogram, PhaseProfile, ProfilePhase, Runti
 pub use propagation::{PlannedTransmission, PropagationError, plan_spike_propagation};
 pub use recruitment::{RecruitmentMatch, RecruitmentPool};
 pub use scheduler::{EventScheduler, SchedulerError};
+#[cfg(feature = "development")]
+pub use simulation::GeometryUpdate;
 pub use simulation::{
     BatchReport, EventLog, ObservationEvent, RunReport, Simulation, SimulationError,
 };

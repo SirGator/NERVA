@@ -11,6 +11,13 @@ graph.
 | Spatial fields and birth cohorts | `TissuePlan::build` | `NervousSystem` | LR-0072, LR-0073 |
 | Explicitly generated graph and local rule | `GraphBuilder::build` | `Simulation<R>` | LR-0074, the visual VM model, time and geometry probes |
 
+The [AESM extension](aesm.md) adds a windowed lifecycle to the explicit
+graph path with `GraphBuilder<PairStdp>::build_aesm`. It owns local
+development state alongside the native simulation. Use this entry point
+for LR-0077 or for paired interventions on an exact diagnostic fork.
+For LR-0078, install an optional [development plan](selective-development.md)
+before the first window and keep its owner for subsequent forks and checkpoints.
+
 ## Minimal spatial model
 
 Run `cargo run --offline --locked --example framework_minimal` from the crate

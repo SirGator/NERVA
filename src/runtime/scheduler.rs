@@ -121,9 +121,21 @@ impl<E> EventScheduler<E> {
             })
     }
 
-    /// Current scheduler time, advanced only when a batch is removed.
+    /// Latest removed batch or explicitly committed geometry boundary.
     pub fn current_time(&self) -> SimTime {
         self.current_time
+    }
+
+    /// Seal a completed interval without inserting an artificial neural event.
+    /// Only called inside a topology transaction. Never skip queued work.
+    #[cfg(feature = "development")]
+    pub(super) fn close_geometry_window(&mut self, at: SimTime) -> bool {
+        if at < self.current_time || self.next_time().is_some_and(|next| next <= at) {
+            return false;
+        }
+        self.current_time = at;
+        self.last_processed_time = Some(at);
+        true
     }
 
     pub(super) fn has_processed_batch(&self) -> bool {

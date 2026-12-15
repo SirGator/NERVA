@@ -75,7 +75,7 @@ pub struct HomeostaticState {
     pub structural_drive: f32,
 }
 
-/// One LIF cell with immutable identity/geometry/parameters and local state.
+/// One LIF cell with immutable identity and parameters, geometry and local state.
 #[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub struct Neuron {
@@ -227,6 +227,15 @@ impl Neuron {
     /// Spatial location used only for geometry and propagation.
     pub const fn position(&self) -> Position3D {
         self.position
+    }
+
+    /// Only a live geometry transaction may relocate an existing cell.
+    /// Position does not enter the electrical state or its crossing prediction.
+    #[cfg(feature = "development")]
+    pub(crate) fn relocate(&mut self, position: Position3D) -> Result<(), NeuronError> {
+        position.validate().map_err(NeuronError::InvalidPosition)?;
+        self.position = position;
+        Ok(())
     }
 
     /// Sign shared by every outgoing synapse.

@@ -49,6 +49,10 @@ use super::{
 #[cfg(feature = "checkpoint")]
 mod checkpoint;
 mod chemistry;
+#[cfg(feature = "development")]
+mod geometry;
+#[cfg(feature = "development")]
+pub use geometry::GeometryUpdate;
 
 /// Immutable diagnostic output published by the runtime.
 #[derive(Clone, Debug, PartialEq)]
@@ -228,6 +232,9 @@ pub enum SimulationError {
     /// An observation-driven growth configuration is invalid.
     #[cfg(feature = "development")]
     ConfirmedGrowth(&'static str),
+    /// A requested geometry edit cannot be committed at this boundary.
+    #[cfg(feature = "development")]
+    InvalidGeometry(&'static str),
     /// A local maintenance deadline could not be represented in simulation time.
     HomeostasisTimeOverflow {
         /// Last successfully processed maintenance timestamp.
@@ -314,6 +321,8 @@ impl fmt::Display for SimulationError {
             Self::Development(error) => write!(formatter, "local development error: {error}"),
             #[cfg(feature = "development")]
             Self::ConfirmedGrowth(reason) => write!(formatter, "confirmed growth error: {reason}"),
+            #[cfg(feature = "development")]
+            Self::InvalidGeometry(reason) => write!(formatter, "invalid geometry update: {reason}"),
             Self::RunRequiresDeadline => formatter.write_str(
                 "local clocks or autonomous firing are active; use run_until with an explicit horizon",
             ),
@@ -1226,12 +1235,16 @@ impl<R: PlasticityRule> Simulation<R> {
             simulation.cancel_neuron_events(neuron_id);
             Ok(removed)
         })?;
+        self.notify_neuron_removed(neuron_id);
+        Ok(removed)
+    }
+
+    fn notify_neuron_removed(&mut self, neuron_id: NeuronId) {
         self.plasticity_rule.on_neuron_removed(neuron_id);
         #[cfg(feature = "development")]
         if let Some(growth) = &mut self.confirmed_growth {
             growth.forget_neuron(neuron_id);
         }
-        Ok(removed)
     }
 
     /// Adds one validated synapse to the live network atomically.
@@ -1596,7 +1609,8 @@ impl<R: PlasticityRule> Simulation<R> {
         });
     }
 
-    /// Current time of the most recently removed batch.
+    /// Latest processed batch or explicitly committed geometry boundary.
+    /// A plain `run_until` still leaves silent intervals unsealed.
     pub fn current_time(&self) -> SimTime {
         self.scheduler.current_time()
     }
