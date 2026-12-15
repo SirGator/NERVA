@@ -34,6 +34,7 @@ const GROUP_SIZE: usize = 16;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Condition {
+    Naive,
     Learn,
     Frozen,
     Lesion,
@@ -191,6 +192,8 @@ fn matched_group(
 
 #[derive(Default)]
 struct Reading {
+    distal: usize,
+    tail: usize,
     templates: [Vec<NeuronId>; 2],
     preference: [i64; 2],
     correct: usize,
@@ -222,6 +225,8 @@ fn read_family(
     for (i, stimulus) in episodes(seed).into_iter().enumerate() {
         let observed = sample(trial, eligible, offset + i as u64)?;
         if let Some(stimulus) = stimulus {
+            reading.distal += observed.early.len();
+            reading.tail += observed.late;
             reading.complete += usize::from(observed.signature.len() == 8);
             reading.quiet += usize::from(observed.late == 0);
             if stimulus.variation == 0 {
@@ -257,23 +262,46 @@ fn show(label: &str, reading: &Reading) {
         reading.preference,
         reading.specialized()
     );
+    println!(
+        "response={label} distal={} tail={}",
+        reading.distal, reading.tail
+    );
 }
 
 pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<(), Box<dyn Error>> {
     let seed = args.next().ok_or("Missing continuation seed")?.parse()?;
-    let (radial, joint, half_release, voltage_gain) = match args.next().as_deref() {
-        Some("shell") => (false, false, false, false),
-        Some("joint") => (true, true, false, false),
-        Some("release") => (true, false, true, false),
-        Some("release-gain") => (true, false, true, true),
-        _ => return Err("Expected shell, joint, release or release-gain".into()),
+    let (radial, joint, half_release, gain) = match args.next().as_deref() {
+        Some("shell") => (false, false, false, None),
+        Some("joint") => (true, true, false, None),
+        Some("release") => (true, false, true, None),
+        Some("release-gain") => (
+            true,
+            false,
+            true,
+            Some(Gain::Voltage {
+                onset: 0.35,
+                maximum: 1.,
+            }),
+        ),
+        Some("tonic") => (true, false, true, Some(Gain::Constant(1.))),
+        Some("recovered") => (
+            true,
+            false,
+            true,
+            Some(Gain::Recovered {
+                quiet_us: 12_000,
+                maximum: 1.,
+            }),
+        ),
+        _ => return Err("Expected shell, joint, release, release-gain, tonic or recovered".into()),
     };
     let condition = match args.next().as_deref() {
+        Some("naive") => Condition::Naive,
         Some("learn") => Condition::Learn,
         Some("frozen") => Condition::Frozen,
         Some("lesion") => Condition::Lesion,
         Some("matched") => Condition::Matched,
-        _ => return Err("Expected learn, frozen, lesion or matched".into()),
+        _ => return Err("Expected naive, learn, frozen, lesion or matched".into()),
     };
     if args.next().is_some() {
         return Err("Unexpected continuation argument".into());
@@ -323,13 +351,11 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<(), Box<dyn 
                 facilitation_tau_us: 1.,
             })?;
     }
-    if voltage_gain {
+    if let Some(gain) = gain {
+        gain.validate()?;
         let backend = InputGain::new(
             trial.site_of.keys().copied(),
-            Gain::Voltage {
-                onset: 0.35,
-                maximum: 1.,
-            },
+            gain,
             Rc::new(Cell::new(Default::default())),
         );
         trial.system = trial.system.with_compute_backend(backend);
@@ -366,6 +392,9 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<(), Box<dyn 
         .map(|edge| edge.id())
         .collect();
     trial.system.set_synapses_plastic(&fixed, false)?;
+    if condition == Condition::Naive {
+        trial.system.set_learning_enabled(false);
+    }
 
     let mut masks = BTreeMap::<NeuronId, u16>::new();
     for epoch in 0..TRAIN {
@@ -385,7 +414,7 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<(), Box<dyn 
     let before_b = read_family(&mut trial, &eligible, seed, BEFORE_B, None, None)?;
     trial
         .system
-        .set_learning_enabled(condition != Condition::Frozen);
+        .set_learning_enabled(!matches!(condition, Condition::Frozen | Condition::Naive));
     for epoch in SECOND..SECOND + TRAIN {
         sample(&mut trial, &eligible, epoch)?;
     }

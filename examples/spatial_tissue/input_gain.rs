@@ -1,4 +1,4 @@
-//! Opt-in input amplification using only a cell's pre-batch voltage.
+//! Opt-in amplification from a cell's pre-batch voltage or last spike.
 
 use nerva::{
     compute::{ComputeBackend, ComputeError, CpuCompute, DenseNeuronBatch, FlatNeuronInputs},
@@ -10,12 +10,19 @@ use std::{cell::Cell, collections::BTreeSet, rc::Rc};
 pub(super) enum Gain {
     Constant(f32),
     Voltage { onset: f32, maximum: f32 },
+    Recovered { quiet_us: u64, maximum: f32 },
 }
 
 impl Gain {
     pub(super) fn validate(self) -> Result<(), &'static str> {
         let maximum = match self {
             Self::Constant(maximum) => maximum,
+            Self::Recovered { quiet_us, maximum } => {
+                if quiet_us == 0 {
+                    return Err("Missing recovery interval");
+                }
+                maximum
+            }
             Self::Voltage { onset, maximum } => {
                 if !(0. ..1.).contains(&onset) {
                     return Err("Input-gain onset must be in [0, 1)");
@@ -29,9 +36,16 @@ impl Gain {
         Ok(())
     }
 
-    fn extra(self, level: f64) -> f64 {
+    fn extra(self, level: f64, elapsed: Option<u64>) -> f64 {
         match self {
             Self::Constant(maximum) => f64::from(maximum),
+            Self::Recovered { quiet_us, maximum } => {
+                if elapsed.is_none_or(|age| age >= quiet_us) {
+                    f64::from(maximum)
+                } else {
+                    0.
+                }
+            }
             Self::Voltage { onset, maximum } => {
                 let onset = f64::from(onset);
                 f64::from(maximum) * ((level - onset) / (1. - onset)).clamp(0., 1.)
@@ -112,7 +126,9 @@ impl ComputeBackend for InputGain {
                 state.threshold + state.threshold_modulation + state.threshold_adaptation,
             );
             let level = (f64::from(state.membrane_potential) - rest) / (threshold - rest);
-            let factor = 1. + self.gain.extra(level);
+            let elapsed =
+                (state.last_spike_valid != 0).then(|| time.0.saturating_sub(state.last_spike_time));
+            let factor = 1. + self.gain.extra(level, elapsed);
             let mut positive = 0.;
             let mut extra = 0.;
             for value in inputs.row_mut(row).expect("validated input layout") {
@@ -144,6 +160,17 @@ mod tests {
         math::Position3D,
         runtime::Simulation,
     };
+
+    #[test]
+    fn recovery_gates_only_the_surplus_and_includes_first_input() {
+        let rule = Gain::Recovered {
+            maximum: 1.,
+            quiet_us: 12_000,
+        };
+        assert_eq!(rule.extra(0., None), 1.);
+        assert_eq!(rule.extra(1., Some(11_999)), 0.);
+        assert_eq!(rule.extra(0., Some(12_000)), 1.);
+    }
 
     #[test]
     fn gain_uses_the_voltage_before_the_simultaneous_input_batch() {

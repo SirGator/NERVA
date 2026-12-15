@@ -35,6 +35,8 @@
 
 /// Finds and scores nearby, not-yet-connected local formation candidates.
 pub mod candidate_search;
+/// Competitive local recruitment and one-window eligibility.
+pub mod coincidence_pool;
 /// Formation of locally coincident afferents after native spike batches.
 pub mod coincident;
 /// Sparse growth of delay-aligned prediction afferents.
@@ -55,6 +57,7 @@ pub mod structural_drive;
 pub use candidate_search::{
     Candidate, CandidateSearchConfig, CandidateSearchError, local_candidates, local_candidates_in,
 };
+pub use coincidence_pool::{Burst, CoincidencePool};
 pub use coincident::{
     CoincidentDevelopmentConfig, CoincidentDevelopmentError, CoincidentGrowthPool,
     DevelopmentChange, DevelopmentEdge, DevelopmentPruning,

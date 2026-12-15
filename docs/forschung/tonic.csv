@@ -1,0 +1,321 @@
+profile,seed,joint_regulation,condition,activity_cells,discovered,matched,cut,both_passed,phase,correct,complete,quiet,blank,passed,group_preference,specialized,distal,tail
+tonic,429,false,Naive,159,false,None,0,false,old_before,4,6,6,3,true,"[0, 0]",false,389,0
+tonic,429,false,Naive,159,false,None,0,false,new_before,4,6,5,3,false,"[0, 0]",false,617,3
+tonic,429,false,Naive,159,false,None,0,false,old_after,0,2,5,3,false,"[0, 0]",false,1682,5701
+tonic,429,false,Naive,159,false,None,0,false,new_after,0,2,6,3,false,"[0, 0]",false,35,0
+tonic,429,false,Learn,457,true,"Some([3, 16])",0,false,old_before,1,3,5,3,false,"[-6, 2]",false,1469,4846
+tonic,429,false,Learn,457,true,"Some([3, 16])",0,false,new_before,0,5,6,3,false,"[0, 0]",false,103,0
+tonic,429,false,Learn,457,true,"Some([3, 16])",0,false,old_after,2,4,5,3,false,"[-13, -1]",false,136,85
+tonic,429,false,Learn,457,true,"Some([3, 16])",0,false,new_after,0,5,6,3,false,"[0, 0]",false,130,0
+tonic,429,false,Frozen,457,true,"Some([3, 11])",0,false,old_before,1,3,5,3,false,"[-6, 2]",false,1469,4846
+tonic,429,false,Frozen,457,true,"Some([3, 11])",0,false,new_before,0,5,6,3,false,"[0, 0]",false,103,0
+tonic,429,false,Frozen,457,true,"Some([3, 11])",0,false,old_after,1,3,5,3,false,"[-6, 2]",false,1499,6115
+tonic,429,false,Frozen,457,true,"Some([3, 11])",0,false,new_after,0,5,6,3,false,"[0, 0]",false,76,0
+tonic,429,false,Lesion,457,true,"Some([3, 16])",171,false,old_before,1,3,5,3,false,"[-6, 2]",false,1469,4846
+tonic,429,false,Lesion,457,true,"Some([3, 16])",171,false,new_before,0,5,6,3,false,"[0, 0]",false,103,0
+tonic,429,false,Lesion,457,true,"Some([3, 16])",171,false,old_after,1,2,5,2,false,"[-7, -1]",false,85,1843
+tonic,429,false,Lesion,457,true,"Some([3, 16])",171,false,new_after,0,4,6,3,false,"[0, 0]",false,82,0
+tonic,429,false,Matched,457,true,"Some([3, 16])",152,false,old_before,1,3,5,3,false,"[-6, 2]",false,1469,4846
+tonic,429,false,Matched,457,true,"Some([3, 16])",152,false,new_before,0,5,6,3,false,"[0, 0]",false,103,0
+tonic,429,false,Matched,457,true,"Some([3, 16])",152,false,old_after,2,4,5,3,false,"[-13, 0]",false,133,86
+tonic,429,false,Matched,457,true,"Some([3, 16])",152,false,new_after,0,5,6,3,false,"[0, 0]",false,118,0
+tonic,430,false,Naive,19,false,None,0,false,old_before,4,6,6,3,true,"[0, 0]",false,161,0
+tonic,430,false,Naive,19,false,None,0,false,new_before,4,6,6,3,true,"[0, 0]",false,204,0
+tonic,430,false,Naive,19,false,None,0,false,old_after,3,6,6,3,false,"[0, 0]",false,177,0
+tonic,430,false,Naive,19,false,None,0,false,new_after,4,6,6,3,true,"[0, 0]",false,269,0
+tonic,430,false,Learn,36,false,None,0,false,old_before,2,6,6,3,false,"[0, 0]",false,372,0
+tonic,430,false,Learn,36,false,None,0,false,new_before,4,6,5,3,false,"[0, 0]",false,546,37
+tonic,430,false,Learn,36,false,None,0,false,old_after,1,2,6,3,false,"[0, 0]",false,59,0
+tonic,430,false,Learn,36,false,None,0,false,new_after,0,4,5,3,false,"[0, 0]",false,174,268
+tonic,430,false,Frozen,36,false,None,0,false,old_before,2,6,6,3,false,"[0, 0]",false,372,0
+tonic,430,false,Frozen,36,false,None,0,false,new_before,4,6,5,3,false,"[0, 0]",false,546,37
+tonic,430,false,Frozen,36,false,None,0,false,old_after,3,6,5,3,false,"[0, 0]",false,1278,156
+tonic,430,false,Frozen,36,false,None,0,false,new_after,0,6,5,2,false,"[0, 0]",false,3043,7657
+tonic,430,false,Lesion,36,false,None,0,false,old_before,2,6,6,3,false,"[0, 0]",false,372,0
+tonic,430,false,Lesion,36,false,None,0,false,new_before,4,6,5,3,false,"[0, 0]",false,546,37
+tonic,430,false,Lesion,36,false,None,0,false,old_after,1,2,6,3,false,"[0, 0]",false,59,0
+tonic,430,false,Lesion,36,false,None,0,false,new_after,0,4,5,3,false,"[0, 0]",false,174,268
+tonic,430,false,Matched,36,false,None,0,false,old_before,2,6,6,3,false,"[0, 0]",false,372,0
+tonic,430,false,Matched,36,false,None,0,false,new_before,4,6,5,3,false,"[0, 0]",false,546,37
+tonic,430,false,Matched,36,false,None,0,false,old_after,1,2,6,3,false,"[0, 0]",false,59,0
+tonic,430,false,Matched,36,false,None,0,false,new_after,0,4,5,3,false,"[0, 0]",false,174,268
+tonic,431,false,Naive,55,false,None,0,false,old_before,4,6,6,3,true,"[0, 0]",false,274,0
+tonic,431,false,Naive,55,false,None,0,false,new_before,4,6,6,3,true,"[0, 0]",false,386,0
+tonic,431,false,Naive,55,false,None,0,false,old_after,4,6,6,3,true,"[0, 0]",false,741,0
+tonic,431,false,Naive,55,false,None,0,false,new_after,2,4,5,2,false,"[0, 0]",false,1250,9416
+tonic,431,false,Learn,162,false,None,0,false,old_before,4,6,6,3,true,"[0, 0]",false,1003,0
+tonic,431,false,Learn,162,false,None,0,false,new_before,2,4,5,2,false,"[0, 0]",false,1293,8300
+tonic,431,false,Learn,162,false,None,0,false,old_after,2,6,5,3,false,"[0, 0]",false,619,25
+tonic,431,false,Learn,162,false,None,0,false,new_after,3,6,6,3,false,"[0, 0]",false,992,0
+tonic,431,false,Frozen,162,false,None,0,true,old_before,4,6,6,3,true,"[0, 0]",false,1003,0
+tonic,431,false,Frozen,162,false,None,0,true,new_before,2,4,5,2,false,"[0, 0]",false,1293,8300
+tonic,431,false,Frozen,162,false,None,0,true,old_after,4,6,6,3,true,"[0, 0]",false,233,0
+tonic,431,false,Frozen,162,false,None,0,true,new_after,4,6,6,3,true,"[0, 0]",false,514,0
+tonic,431,false,Lesion,162,false,None,0,false,old_before,4,6,6,3,true,"[0, 0]",false,1003,0
+tonic,431,false,Lesion,162,false,None,0,false,new_before,2,4,5,2,false,"[0, 0]",false,1293,8300
+tonic,431,false,Lesion,162,false,None,0,false,old_after,2,6,5,3,false,"[0, 0]",false,619,25
+tonic,431,false,Lesion,162,false,None,0,false,new_after,3,6,6,3,false,"[0, 0]",false,992,0
+tonic,431,false,Matched,162,false,None,0,false,old_before,4,6,6,3,true,"[0, 0]",false,1003,0
+tonic,431,false,Matched,162,false,None,0,false,new_before,2,4,5,2,false,"[0, 0]",false,1293,8300
+tonic,431,false,Matched,162,false,None,0,false,old_after,2,6,5,3,false,"[0, 0]",false,619,25
+tonic,431,false,Matched,162,false,None,0,false,new_after,3,6,6,3,false,"[0, 0]",false,992,0
+tonic,432,false,Naive,59,false,None,0,true,old_before,3,6,6,3,false,"[0, 0]",false,264,0
+tonic,432,false,Naive,59,false,None,0,true,new_before,4,6,6,3,true,"[0, 0]",false,363,0
+tonic,432,false,Naive,59,false,None,0,true,old_after,4,6,6,3,true,"[0, 0]",false,311,0
+tonic,432,false,Naive,59,false,None,0,true,new_after,4,6,6,3,true,"[0, 0]",false,567,0
+tonic,432,false,Learn,84,false,None,0,false,old_before,3,6,6,3,false,"[0, 0]",false,785,0
+tonic,432,false,Learn,84,false,None,0,false,new_before,4,6,5,2,false,"[0, 0]",false,2385,6610
+tonic,432,false,Learn,84,false,None,0,false,old_after,4,6,5,3,false,"[0, 0]",false,224,1472
+tonic,432,false,Learn,84,false,None,0,false,new_after,4,6,6,3,true,"[0, 0]",false,701,0
+tonic,432,false,Frozen,84,false,None,0,false,old_before,3,6,6,3,false,"[0, 0]",false,785,0
+tonic,432,false,Frozen,84,false,None,0,false,new_before,4,6,5,2,false,"[0, 0]",false,2385,6610
+tonic,432,false,Frozen,84,false,None,0,false,old_after,2,4,6,3,false,"[0, 0]",false,71,0
+tonic,432,false,Frozen,84,false,None,0,false,new_after,0,5,5,3,false,"[0, 0]",false,329,4
+tonic,432,false,Lesion,84,false,None,0,false,old_before,3,6,6,3,false,"[0, 0]",false,785,0
+tonic,432,false,Lesion,84,false,None,0,false,new_before,4,6,5,2,false,"[0, 0]",false,2385,6610
+tonic,432,false,Lesion,84,false,None,0,false,old_after,4,6,5,3,false,"[0, 0]",false,224,1472
+tonic,432,false,Lesion,84,false,None,0,false,new_after,4,6,6,3,true,"[0, 0]",false,701,0
+tonic,432,false,Matched,84,false,None,0,false,old_before,3,6,6,3,false,"[0, 0]",false,785,0
+tonic,432,false,Matched,84,false,None,0,false,new_before,4,6,5,2,false,"[0, 0]",false,2385,6610
+tonic,432,false,Matched,84,false,None,0,false,old_after,4,6,5,3,false,"[0, 0]",false,224,1472
+tonic,432,false,Matched,84,false,None,0,false,new_after,4,6,6,3,true,"[0, 0]",false,701,0
+tonic,433,false,Naive,109,false,None,0,false,old_before,4,6,6,3,true,"[0, 0]",false,343,0
+tonic,433,false,Naive,109,false,None,0,false,new_before,4,6,5,3,false,"[0, 0]",false,646,42
+tonic,433,false,Naive,109,false,None,0,false,old_after,4,6,6,3,true,"[0, 0]",false,611,0
+tonic,433,false,Naive,109,false,None,0,false,new_after,4,6,5,3,false,"[0, 0]",false,796,194
+tonic,433,false,Learn,202,true,"Some([4, 6])",0,false,old_before,4,6,6,3,true,"[-28, -17]",false,1124,0
+tonic,433,false,Learn,202,true,"Some([4, 6])",0,false,new_before,4,6,5,2,false,"[0, 0]",false,2875,7140
+tonic,433,false,Learn,202,true,"Some([4, 6])",0,false,old_after,2,3,5,3,false,"[-19, -10]",false,209,1093
+tonic,433,false,Learn,202,true,"Some([4, 6])",0,false,new_after,3,6,5,2,false,"[0, 0]",false,563,7421
+tonic,433,false,Frozen,202,true,"Some([4, 2])",0,false,old_before,4,6,6,3,true,"[-28, -17]",false,1124,0
+tonic,433,false,Frozen,202,true,"Some([4, 2])",0,false,new_before,4,6,5,2,false,"[0, 0]",false,2875,7140
+tonic,433,false,Frozen,202,true,"Some([4, 2])",0,false,old_after,2,3,6,3,false,"[-20, -1]",false,78,0
+tonic,433,false,Frozen,202,true,"Some([4, 2])",0,false,new_after,0,3,5,3,false,"[0, 0]",false,179,559
+tonic,433,false,Lesion,202,true,"Some([4, 6])",190,false,old_before,4,6,6,3,true,"[-28, -17]",false,1124,0
+tonic,433,false,Lesion,202,true,"Some([4, 6])",190,false,new_before,4,6,5,2,false,"[0, 0]",false,2875,7140
+tonic,433,false,Lesion,202,true,"Some([4, 6])",190,false,old_after,1,3,5,3,false,"[-15, -1]",false,136,443
+tonic,433,false,Lesion,202,true,"Some([4, 6])",190,false,new_after,3,6,5,2,false,"[0, 0]",false,423,3717
+tonic,433,false,Matched,202,true,"Some([4, 6])",167,false,old_before,4,6,6,3,true,"[-28, -17]",false,1124,0
+tonic,433,false,Matched,202,true,"Some([4, 6])",167,false,new_before,4,6,5,2,false,"[0, 0]",false,2875,7140
+tonic,433,false,Matched,202,true,"Some([4, 6])",167,false,old_after,2,3,5,3,false,"[-18, -9]",false,196,380
+tonic,433,false,Matched,202,true,"Some([4, 6])",167,false,new_after,2,6,5,2,false,"[0, 0]",false,567,5312
+tonic,434,false,Naive,72,false,None,0,false,old_before,4,6,6,3,true,"[0, 0]",false,334,0
+tonic,434,false,Naive,72,false,None,0,false,new_before,4,6,5,3,false,"[0, 0]",false,673,185
+tonic,434,false,Naive,72,false,None,0,false,old_after,4,6,6,3,true,"[0, 0]",false,548,0
+tonic,434,false,Naive,72,false,None,0,false,new_after,3,6,5,3,false,"[0, 0]",false,1792,6389
+tonic,434,false,Learn,277,true,"Some([3, 5])",0,false,old_before,3,6,6,3,false,"[21, -17]",true,1443,0
+tonic,434,false,Learn,277,true,"Some([3, 5])",0,false,new_before,1,4,5,3,false,"[0, 0]",false,3095,7898
+tonic,434,false,Learn,277,true,"Some([3, 5])",0,false,old_after,3,6,5,3,false,"[3, -6]",false,813,4532
+tonic,434,false,Learn,277,true,"Some([3, 5])",0,false,new_after,4,6,5,3,false,"[0, 0]",false,757,6
+tonic,434,false,Frozen,277,true,"Some([3, 6])",0,false,old_before,3,6,6,3,false,"[21, -17]",true,1443,0
+tonic,434,false,Frozen,277,true,"Some([3, 6])",0,false,new_before,1,4,5,3,false,"[0, 0]",false,3095,7898
+tonic,434,false,Frozen,277,true,"Some([3, 6])",0,false,old_after,0,4,6,3,false,"[11, -11]",true,123,0
+tonic,434,false,Frozen,277,true,"Some([3, 6])",0,false,new_after,0,5,5,3,false,"[0, 0]",false,257,2
+tonic,434,false,Lesion,277,true,"Some([3, 5])",134,false,old_before,3,6,6,3,false,"[21, -17]",true,1443,0
+tonic,434,false,Lesion,277,true,"Some([3, 5])",134,false,new_before,1,4,5,3,false,"[0, 0]",false,3095,7898
+tonic,434,false,Lesion,277,true,"Some([3, 5])",134,false,old_after,3,6,5,3,false,"[1, -5]",false,771,4416
+tonic,434,false,Lesion,277,true,"Some([3, 5])",134,false,new_after,3,6,5,3,false,"[0, 0]",false,624,25
+tonic,434,false,Matched,277,true,"Some([3, 5])",137,false,old_before,3,6,6,3,false,"[21, -17]",true,1443,0
+tonic,434,false,Matched,277,true,"Some([3, 5])",137,false,new_before,1,4,5,3,false,"[0, 0]",false,3095,7898
+tonic,434,false,Matched,277,true,"Some([3, 5])",137,false,old_after,3,6,5,3,false,"[6, -5]",true,877,4421
+tonic,434,false,Matched,277,true,"Some([3, 5])",137,false,new_after,2,6,5,3,false,"[0, 0]",false,650,424
+tonic,435,false,Naive,52,false,None,0,false,old_before,4,6,6,3,true,"[0, 0]",false,212,0
+tonic,435,false,Naive,52,false,None,0,false,new_before,4,6,6,3,true,"[0, 0]",false,309,0
+tonic,435,false,Naive,52,false,None,0,false,old_after,4,5,6,3,false,"[0, 0]",false,92,0
+tonic,435,false,Naive,52,false,None,0,false,new_after,4,6,6,3,true,"[0, 0]",false,211,0
+tonic,435,false,Learn,140,false,None,0,false,old_before,4,6,6,3,true,"[0, 0]",false,998,0
+tonic,435,false,Learn,140,false,None,0,false,new_before,3,6,5,3,false,"[0, 0]",false,1551,7676
+tonic,435,false,Learn,140,false,None,0,false,old_after,1,6,4,2,false,"[0, 0]",false,1724,7404
+tonic,435,false,Learn,140,false,None,0,false,new_after,0,4,6,3,false,"[0, 0]",false,66,0
+tonic,435,false,Frozen,140,false,None,0,false,old_before,4,6,6,3,true,"[0, 0]",false,998,0
+tonic,435,false,Frozen,140,false,None,0,false,new_before,3,6,5,3,false,"[0, 0]",false,1551,7676
+tonic,435,false,Frozen,140,false,None,0,false,old_after,2,6,6,3,false,"[0, 0]",false,617,0
+tonic,435,false,Frozen,140,false,None,0,false,new_after,2,6,5,3,false,"[0, 0]",false,2637,8236
+tonic,435,false,Lesion,140,false,None,0,false,old_before,4,6,6,3,true,"[0, 0]",false,998,0
+tonic,435,false,Lesion,140,false,None,0,false,new_before,3,6,5,3,false,"[0, 0]",false,1551,7676
+tonic,435,false,Lesion,140,false,None,0,false,old_after,1,6,4,2,false,"[0, 0]",false,1724,7404
+tonic,435,false,Lesion,140,false,None,0,false,new_after,0,4,6,3,false,"[0, 0]",false,66,0
+tonic,435,false,Matched,140,false,None,0,false,old_before,4,6,6,3,true,"[0, 0]",false,998,0
+tonic,435,false,Matched,140,false,None,0,false,new_before,3,6,5,3,false,"[0, 0]",false,1551,7676
+tonic,435,false,Matched,140,false,None,0,false,old_after,1,6,4,2,false,"[0, 0]",false,1724,7404
+tonic,435,false,Matched,140,false,None,0,false,new_after,0,4,6,3,false,"[0, 0]",false,66,0
+tonic,436,false,Naive,14,false,None,0,false,old_before,4,6,6,3,true,"[0, 0]",false,109,0
+tonic,436,false,Naive,14,false,None,0,false,new_before,4,6,6,3,true,"[0, 0]",false,231,0
+tonic,436,false,Naive,14,false,None,0,false,old_after,3,6,6,3,false,"[0, 0]",false,364,0
+tonic,436,false,Naive,14,false,None,0,false,new_after,4,6,6,3,true,"[0, 0]",false,680,0
+tonic,436,false,Learn,166,false,None,0,false,old_before,4,6,6,3,true,"[0, 0]",false,1090,0
+tonic,436,false,Learn,166,false,None,0,false,new_before,4,6,5,2,false,"[0, 0]",false,1457,8095
+tonic,436,false,Learn,166,false,None,0,false,old_after,3,5,6,3,false,"[0, 0]",false,428,0
+tonic,436,false,Learn,166,false,None,0,false,new_after,1,5,5,2,false,"[0, 0]",false,644,2772
+tonic,436,false,Frozen,166,false,None,0,false,old_before,4,6,6,3,true,"[0, 0]",false,1090,0
+tonic,436,false,Frozen,166,false,None,0,false,new_before,4,6,5,2,false,"[0, 0]",false,1457,8095
+tonic,436,false,Frozen,166,false,None,0,false,old_after,3,6,6,3,false,"[0, 0]",false,262,0
+tonic,436,false,Frozen,166,false,None,0,false,new_after,3,6,6,3,false,"[0, 0]",false,716,0
+tonic,436,false,Lesion,166,false,None,0,false,old_before,4,6,6,3,true,"[0, 0]",false,1090,0
+tonic,436,false,Lesion,166,false,None,0,false,new_before,4,6,5,2,false,"[0, 0]",false,1457,8095
+tonic,436,false,Lesion,166,false,None,0,false,old_after,3,5,6,3,false,"[0, 0]",false,428,0
+tonic,436,false,Lesion,166,false,None,0,false,new_after,1,5,5,2,false,"[0, 0]",false,644,2772
+tonic,436,false,Matched,166,false,None,0,false,old_before,4,6,6,3,true,"[0, 0]",false,1090,0
+tonic,436,false,Matched,166,false,None,0,false,new_before,4,6,5,2,false,"[0, 0]",false,1457,8095
+tonic,436,false,Matched,166,false,None,0,false,old_after,3,5,6,3,false,"[0, 0]",false,428,0
+tonic,436,false,Matched,166,false,None,0,false,new_after,1,5,5,2,false,"[0, 0]",false,644,2772
+tonic,437,false,Naive,18,false,None,0,true,old_before,4,6,6,3,true,"[0, 0]",false,126,0
+tonic,437,false,Naive,18,false,None,0,true,new_before,4,6,6,3,true,"[0, 0]",false,253,0
+tonic,437,false,Naive,18,false,None,0,true,old_after,4,6,6,3,true,"[0, 0]",false,276,0
+tonic,437,false,Naive,18,false,None,0,true,new_after,4,6,6,3,true,"[0, 0]",false,551,0
+tonic,437,false,Learn,195,false,None,0,false,old_before,4,6,6,3,true,"[0, 0]",false,1323,0
+tonic,437,false,Learn,195,false,None,0,false,new_before,3,6,5,3,false,"[0, 0]",false,4039,8216
+tonic,437,false,Learn,195,false,None,0,false,old_after,2,5,5,3,false,"[0, 0]",false,682,341
+tonic,437,false,Learn,195,false,None,0,false,new_after,2,6,4,3,false,"[0, 0]",false,2925,6927
+tonic,437,false,Frozen,195,false,None,0,false,old_before,4,6,6,3,true,"[0, 0]",false,1323,0
+tonic,437,false,Frozen,195,false,None,0,false,new_before,3,6,5,3,false,"[0, 0]",false,4039,8216
+tonic,437,false,Frozen,195,false,None,0,false,old_after,1,6,6,3,false,"[0, 0]",false,485,0
+tonic,437,false,Frozen,195,false,None,0,false,new_after,4,6,5,2,false,"[0, 0]",false,2098,6498
+tonic,437,false,Lesion,195,false,None,0,false,old_before,4,6,6,3,true,"[0, 0]",false,1323,0
+tonic,437,false,Lesion,195,false,None,0,false,new_before,3,6,5,3,false,"[0, 0]",false,4039,8216
+tonic,437,false,Lesion,195,false,None,0,false,old_after,2,5,5,3,false,"[0, 0]",false,682,341
+tonic,437,false,Lesion,195,false,None,0,false,new_after,2,6,4,3,false,"[0, 0]",false,2925,6927
+tonic,437,false,Matched,195,false,None,0,false,old_before,4,6,6,3,true,"[0, 0]",false,1323,0
+tonic,437,false,Matched,195,false,None,0,false,new_before,3,6,5,3,false,"[0, 0]",false,4039,8216
+tonic,437,false,Matched,195,false,None,0,false,old_after,2,5,5,3,false,"[0, 0]",false,682,341
+tonic,437,false,Matched,195,false,None,0,false,new_after,2,6,4,3,false,"[0, 0]",false,2925,6927
+tonic,438,false,Naive,58,false,None,0,true,old_before,4,6,6,3,true,"[0, 0]",false,242,0
+tonic,438,false,Naive,58,false,None,0,true,new_before,4,6,6,3,true,"[0, 0]",false,364,0
+tonic,438,false,Naive,58,false,None,0,true,old_after,4,6,6,3,true,"[0, 0]",false,245,0
+tonic,438,false,Naive,58,false,None,0,true,new_after,4,6,6,3,true,"[0, 0]",false,399,0
+tonic,438,false,Learn,98,false,None,0,false,old_before,4,6,6,3,true,"[0, 0]",false,780,0
+tonic,438,false,Learn,98,false,None,0,false,new_before,4,6,6,3,true,"[0, 0]",false,1012,0
+tonic,438,false,Learn,98,false,None,0,false,old_after,3,4,6,3,false,"[0, 0]",false,319,0
+tonic,438,false,Learn,98,false,None,0,false,new_after,3,6,6,3,false,"[0, 0]",false,661,0
+tonic,438,false,Frozen,98,false,None,0,false,old_before,4,6,6,3,true,"[0, 0]",false,780,0
+tonic,438,false,Frozen,98,false,None,0,false,new_before,4,6,6,3,true,"[0, 0]",false,1012,0
+tonic,438,false,Frozen,98,false,None,0,false,old_after,1,3,5,3,false,"[0, 0]",false,2840,8816
+tonic,438,false,Frozen,98,false,None,0,false,new_after,0,2,6,3,false,"[0, 0]",false,46,0
+tonic,438,false,Lesion,98,false,None,0,false,old_before,4,6,6,3,true,"[0, 0]",false,780,0
+tonic,438,false,Lesion,98,false,None,0,false,new_before,4,6,6,3,true,"[0, 0]",false,1012,0
+tonic,438,false,Lesion,98,false,None,0,false,old_after,3,4,6,3,false,"[0, 0]",false,319,0
+tonic,438,false,Lesion,98,false,None,0,false,new_after,3,6,6,3,false,"[0, 0]",false,661,0
+tonic,438,false,Matched,98,false,None,0,false,old_before,4,6,6,3,true,"[0, 0]",false,780,0
+tonic,438,false,Matched,98,false,None,0,false,new_before,4,6,6,3,true,"[0, 0]",false,1012,0
+tonic,438,false,Matched,98,false,None,0,false,old_after,3,4,6,3,false,"[0, 0]",false,319,0
+tonic,438,false,Matched,98,false,None,0,false,new_after,3,6,6,3,false,"[0, 0]",false,661,0
+tonic,439,false,Naive,59,false,None,0,true,old_before,4,6,6,3,true,"[0, 0]",false,235,0
+tonic,439,false,Naive,59,false,None,0,true,new_before,4,6,6,3,true,"[0, 0]",false,289,0
+tonic,439,false,Naive,59,false,None,0,true,old_after,4,6,6,3,true,"[0, 0]",false,273,0
+tonic,439,false,Naive,59,false,None,0,true,new_after,4,6,6,3,true,"[0, 0]",false,396,0
+tonic,439,false,Learn,206,false,None,0,false,old_before,4,6,6,3,true,"[0, 0]",false,1110,0
+tonic,439,false,Learn,206,false,None,0,false,new_before,2,4,5,2,false,"[0, 0]",false,2048,7182
+tonic,439,false,Learn,206,false,None,0,false,old_after,0,3,4,3,false,"[0, 0]",false,364,137
+tonic,439,false,Learn,206,false,None,0,false,new_after,4,6,6,3,true,"[0, 0]",false,827,0
+tonic,439,false,Frozen,206,false,None,0,false,old_before,4,6,6,3,true,"[0, 0]",false,1110,0
+tonic,439,false,Frozen,206,false,None,0,false,new_before,2,4,5,2,false,"[0, 0]",false,2048,7182
+tonic,439,false,Frozen,206,false,None,0,false,old_after,0,4,5,3,false,"[0, 0]",false,2534,7268
+tonic,439,false,Frozen,206,false,None,0,false,new_after,0,1,6,3,false,"[0, 0]",false,30,0
+tonic,439,false,Lesion,206,false,None,0,false,old_before,4,6,6,3,true,"[0, 0]",false,1110,0
+tonic,439,false,Lesion,206,false,None,0,false,new_before,2,4,5,2,false,"[0, 0]",false,2048,7182
+tonic,439,false,Lesion,206,false,None,0,false,old_after,0,3,4,3,false,"[0, 0]",false,364,137
+tonic,439,false,Lesion,206,false,None,0,false,new_after,4,6,6,3,true,"[0, 0]",false,827,0
+tonic,439,false,Matched,206,false,None,0,false,old_before,4,6,6,3,true,"[0, 0]",false,1110,0
+tonic,439,false,Matched,206,false,None,0,false,new_before,2,4,5,2,false,"[0, 0]",false,2048,7182
+tonic,439,false,Matched,206,false,None,0,false,old_after,0,3,4,3,false,"[0, 0]",false,364,137
+tonic,439,false,Matched,206,false,None,0,false,new_after,4,6,6,3,true,"[0, 0]",false,827,0
+tonic,440,false,Naive,85,false,None,0,false,old_before,4,6,6,3,true,"[0, 0]",false,338,0
+tonic,440,false,Naive,85,false,None,0,false,new_before,4,6,6,3,true,"[0, 0]",false,583,0
+tonic,440,false,Naive,85,false,None,0,false,old_after,4,6,5,3,false,"[0, 0]",false,1063,811
+tonic,440,false,Naive,85,false,None,0,false,new_after,1,4,5,3,false,"[0, 0]",false,2221,5403
+tonic,440,false,Learn,256,true,"Some([2, 8])",0,false,old_before,3,6,5,3,false,"[-22, 10]",true,1468,2
+tonic,440,false,Learn,256,true,"Some([2, 8])",0,false,new_before,2,4,5,2,false,"[0, 0]",false,2346,6424
+tonic,440,false,Learn,256,true,"Some([2, 8])",0,false,old_after,2,6,5,2,false,"[-29, 11]",true,2442,6955
+tonic,440,false,Learn,256,true,"Some([2, 8])",0,false,new_after,0,3,6,3,false,"[0, 0]",false,152,0
+tonic,440,false,Frozen,256,true,"Some([2, 12])",0,false,old_before,3,6,5,3,false,"[-22, 10]",true,1468,2
+tonic,440,false,Frozen,256,true,"Some([2, 12])",0,false,new_before,2,4,5,2,false,"[0, 0]",false,2346,6424
+tonic,440,false,Frozen,256,true,"Some([2, 12])",0,false,old_after,4,6,6,3,true,"[-31, 29]",true,829,0
+tonic,440,false,Frozen,256,true,"Some([2, 12])",0,false,new_after,4,6,5,3,false,"[0, 0]",false,1081,99
+tonic,440,false,Lesion,256,true,"Some([2, 8])",180,false,old_before,3,6,5,3,false,"[-22, 10]",true,1468,2
+tonic,440,false,Lesion,256,true,"Some([2, 8])",180,false,new_before,2,4,5,2,false,"[0, 0]",false,2346,6424
+tonic,440,false,Lesion,256,true,"Some([2, 8])",180,false,old_after,2,6,5,3,false,"[-18, 26]",true,1375,7
+tonic,440,false,Lesion,256,true,"Some([2, 8])",180,false,new_after,2,4,5,2,false,"[0, 0]",false,2148,6923
+tonic,440,false,Matched,256,true,"Some([2, 8])",188,false,old_before,3,6,5,3,false,"[-22, 10]",true,1468,2
+tonic,440,false,Matched,256,true,"Some([2, 8])",188,false,new_before,2,4,5,2,false,"[0, 0]",false,2346,6424
+tonic,440,false,Matched,256,true,"Some([2, 8])",188,false,old_after,2,6,5,2,false,"[-25, 6]",true,1574,4863
+tonic,440,false,Matched,256,true,"Some([2, 8])",188,false,new_after,0,3,6,3,false,"[0, 0]",false,302,0
+tonic,441,false,Naive,8,false,None,0,false,old_before,0,5,6,3,false,"[0, 0]",false,103,0
+tonic,441,false,Naive,8,false,None,0,false,new_before,4,6,6,3,true,"[0, 0]",false,228,0
+tonic,441,false,Naive,8,false,None,0,false,old_after,0,0,6,3,false,"[0, 0]",false,23,0
+tonic,441,false,Naive,8,false,None,0,false,new_after,3,6,6,3,false,"[0, 0]",false,121,0
+tonic,441,false,Learn,207,false,None,0,false,old_before,4,6,6,3,true,"[0, 0]",false,749,0
+tonic,441,false,Learn,207,false,None,0,false,new_before,4,6,5,3,false,"[0, 0]",false,925,42
+tonic,441,false,Learn,207,false,None,0,false,old_after,2,5,4,3,false,"[0, 0]",false,1171,11929
+tonic,441,false,Learn,207,false,None,0,false,new_after,0,0,6,3,false,"[0, 0]",false,7,0
+tonic,441,false,Frozen,207,false,None,0,false,old_before,4,6,6,3,true,"[0, 0]",false,749,0
+tonic,441,false,Frozen,207,false,None,0,false,new_before,4,6,5,3,false,"[0, 0]",false,925,42
+tonic,441,false,Frozen,207,false,None,0,false,old_after,3,6,6,3,false,"[0, 0]",false,552,0
+tonic,441,false,Frozen,207,false,None,0,false,new_after,4,6,5,3,false,"[0, 0]",false,1038,4
+tonic,441,false,Lesion,207,false,None,0,false,old_before,4,6,6,3,true,"[0, 0]",false,749,0
+tonic,441,false,Lesion,207,false,None,0,false,new_before,4,6,5,3,false,"[0, 0]",false,925,42
+tonic,441,false,Lesion,207,false,None,0,false,old_after,2,5,4,3,false,"[0, 0]",false,1171,11929
+tonic,441,false,Lesion,207,false,None,0,false,new_after,0,0,6,3,false,"[0, 0]",false,7,0
+tonic,441,false,Matched,207,false,None,0,false,old_before,4,6,6,3,true,"[0, 0]",false,749,0
+tonic,441,false,Matched,207,false,None,0,false,new_before,4,6,5,3,false,"[0, 0]",false,925,42
+tonic,441,false,Matched,207,false,None,0,false,old_after,2,5,4,3,false,"[0, 0]",false,1171,11929
+tonic,441,false,Matched,207,false,None,0,false,new_after,0,0,6,3,false,"[0, 0]",false,7,0
+tonic,442,false,Naive,23,false,None,0,false,old_before,3,5,6,3,false,"[0, 0]",false,139,0
+tonic,442,false,Naive,23,false,None,0,false,new_before,4,6,6,3,true,"[0, 0]",false,255,0
+tonic,442,false,Naive,23,false,None,0,false,old_after,4,5,6,3,false,"[0, 0]",false,94,0
+tonic,442,false,Naive,23,false,None,0,false,new_after,4,6,6,3,true,"[0, 0]",false,248,0
+tonic,442,false,Learn,189,true,"Some([5, 4])",0,false,old_before,2,6,6,3,false,"[-18, -4]",false,848,0
+tonic,442,false,Learn,189,true,"Some([5, 4])",0,false,new_before,3,6,5,3,false,"[0, 0]",false,1903,8672
+tonic,442,false,Learn,189,true,"Some([5, 4])",0,false,old_after,0,3,5,2,false,"[-8, -8]",false,448,1656
+tonic,442,false,Learn,189,true,"Some([5, 4])",0,false,new_after,3,6,6,3,false,"[0, 0]",false,521,0
+tonic,442,false,Frozen,189,true,"Some([5, 3])",0,false,old_before,2,6,6,3,false,"[-18, -4]",false,848,0
+tonic,442,false,Frozen,189,true,"Some([5, 3])",0,false,new_before,3,6,5,3,false,"[0, 0]",false,1903,8672
+tonic,442,false,Frozen,189,true,"Some([5, 3])",0,false,old_after,0,3,6,3,false,"[-13, -3]",false,50,0
+tonic,442,false,Frozen,189,true,"Some([5, 3])",0,false,new_after,0,2,6,3,false,"[0, 0]",false,55,0
+tonic,442,false,Lesion,189,true,"Some([5, 4])",155,false,old_before,2,6,6,3,false,"[-18, -4]",false,848,0
+tonic,442,false,Lesion,189,true,"Some([5, 4])",155,false,new_before,3,6,5,3,false,"[0, 0]",false,1903,8672
+tonic,442,false,Lesion,189,true,"Some([5, 4])",155,false,old_after,0,3,5,3,false,"[-8, -5]",false,411,590
+tonic,442,false,Lesion,189,true,"Some([5, 4])",155,false,new_after,3,6,5,3,false,"[0, 0]",false,2856,7912
+tonic,442,false,Matched,189,true,"Some([5, 4])",155,false,old_before,2,6,6,3,false,"[-18, -4]",false,848,0
+tonic,442,false,Matched,189,true,"Some([5, 4])",155,false,new_before,3,6,5,3,false,"[0, 0]",false,1903,8672
+tonic,442,false,Matched,189,true,"Some([5, 4])",155,false,old_after,0,3,5,3,false,"[-12, -9]",false,462,1158
+tonic,442,false,Matched,189,true,"Some([5, 4])",155,false,new_after,3,6,6,3,false,"[0, 0]",false,498,0
+tonic,443,false,Naive,87,false,None,0,false,old_before,4,6,6,3,true,"[0, 0]",false,257,0
+tonic,443,false,Naive,87,false,None,0,false,new_before,4,6,6,3,true,"[0, 0]",false,371,0
+tonic,443,false,Naive,87,false,None,0,false,old_after,4,6,6,3,true,"[0, 0]",false,546,0
+tonic,443,false,Naive,87,false,None,0,false,new_after,1,4,5,3,false,"[0, 0]",false,1075,3853
+tonic,443,false,Learn,170,false,None,0,false,old_before,4,6,6,3,true,"[0, 0]",false,1009,0
+tonic,443,false,Learn,170,false,None,0,false,new_before,3,6,5,2,false,"[0, 0]",false,2415,7485
+tonic,443,false,Learn,170,false,None,0,false,old_after,2,5,6,3,false,"[0, 0]",false,63,0
+tonic,443,false,Learn,170,false,None,0,false,new_after,0,4,5,3,false,"[0, 0]",false,221,1184
+tonic,443,false,Frozen,170,false,None,0,false,old_before,4,6,6,3,true,"[0, 0]",false,1009,0
+tonic,443,false,Frozen,170,false,None,0,false,new_before,3,6,5,2,false,"[0, 0]",false,2415,7485
+tonic,443,false,Frozen,170,false,None,0,false,old_after,3,6,6,3,false,"[0, 0]",false,281,0
+tonic,443,false,Frozen,170,false,None,0,false,new_after,3,6,5,3,false,"[0, 0]",false,859,322
+tonic,443,false,Lesion,170,false,None,0,false,old_before,4,6,6,3,true,"[0, 0]",false,1009,0
+tonic,443,false,Lesion,170,false,None,0,false,new_before,3,6,5,2,false,"[0, 0]",false,2415,7485
+tonic,443,false,Lesion,170,false,None,0,false,old_after,2,5,6,3,false,"[0, 0]",false,63,0
+tonic,443,false,Lesion,170,false,None,0,false,new_after,0,4,5,3,false,"[0, 0]",false,221,1184
+tonic,443,false,Matched,170,false,None,0,false,old_before,4,6,6,3,true,"[0, 0]",false,1009,0
+tonic,443,false,Matched,170,false,None,0,false,new_before,3,6,5,2,false,"[0, 0]",false,2415,7485
+tonic,443,false,Matched,170,false,None,0,false,old_after,2,5,6,3,false,"[0, 0]",false,63,0
+tonic,443,false,Matched,170,false,None,0,false,new_after,0,4,5,3,false,"[0, 0]",false,221,1184
+tonic,444,false,Naive,47,false,None,0,false,old_before,4,6,6,3,true,"[0, 0]",false,234,0
+tonic,444,false,Naive,47,false,None,0,false,new_before,4,6,6,3,true,"[0, 0]",false,309,0
+tonic,444,false,Naive,47,false,None,0,false,old_after,3,6,6,3,false,"[0, 0]",false,248,0
+tonic,444,false,Naive,47,false,None,0,false,new_after,4,6,6,3,true,"[0, 0]",false,334,0
+tonic,444,false,Learn,63,false,None,0,false,old_before,4,6,6,3,true,"[0, 0]",false,649,0
+tonic,444,false,Learn,63,false,None,0,false,new_before,4,6,6,3,true,"[0, 0]",false,815,0
+tonic,444,false,Learn,63,false,None,0,false,old_after,0,3,6,3,false,"[0, 0]",false,109,0
+tonic,444,false,Learn,63,false,None,0,false,new_after,0,2,6,3,false,"[0, 0]",false,74,0
+tonic,444,false,Frozen,63,false,None,0,false,old_before,4,6,6,3,true,"[0, 0]",false,649,0
+tonic,444,false,Frozen,63,false,None,0,false,new_before,4,6,6,3,true,"[0, 0]",false,815,0
+tonic,444,false,Frozen,63,false,None,0,false,old_after,2,4,5,3,false,"[0, 0]",false,3948,8904
+tonic,444,false,Frozen,63,false,None,0,false,new_after,0,1,6,3,false,"[0, 0]",false,29,0
+tonic,444,false,Lesion,63,false,None,0,false,old_before,4,6,6,3,true,"[0, 0]",false,649,0
+tonic,444,false,Lesion,63,false,None,0,false,new_before,4,6,6,3,true,"[0, 0]",false,815,0
+tonic,444,false,Lesion,63,false,None,0,false,old_after,0,3,6,3,false,"[0, 0]",false,109,0
+tonic,444,false,Lesion,63,false,None,0,false,new_after,0,2,6,3,false,"[0, 0]",false,74,0
+tonic,444,false,Matched,63,false,None,0,false,old_before,4,6,6,3,true,"[0, 0]",false,649,0
+tonic,444,false,Matched,63,false,None,0,false,new_before,4,6,6,3,true,"[0, 0]",false,815,0
+tonic,444,false,Matched,63,false,None,0,false,old_after,0,3,6,3,false,"[0, 0]",false,109,0
+tonic,444,false,Matched,63,false,None,0,false,new_after,0,2,6,3,false,"[0, 0]",false,74,0

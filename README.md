@@ -21,6 +21,10 @@ with matched cell counts and synapse budgets.
 
 [Spatial tissue guide](docs/spatial-tissue.md)
 
+[Competition, recovery and retention](docs/competitive-recovery.md)
+introduces a bounded population of competitive dendrites and reports
+paired tests of local input recovery in homogeneous spiking tissue.
+
 ## Use as a library
 
 Run commands from this repository's root, alongside `Cargo.toml`.
