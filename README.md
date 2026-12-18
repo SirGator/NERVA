@@ -89,6 +89,18 @@ Optional Cargo features expose additional library modules:
   and [emergent functional regionalization](docs/emergent-functional-regionalization.md)
 - `checkpoint` enables Serde for CPU execution state, including queues and local plasticity
 - `cuda`: experimental CUDA neuron backend using the optional `cudarc` dependency
+- `tensor`: tensor-shaped batches over the existing numerical cell records
+- `training`: tapes, gradient buffers, a reference backward kernel, optimizers, and checkpoints
+  for iterative execution
+
+The iterative mode reuses `core::Network`, the neuron records and `ComputeBackend`; it adds
+no second neuron physics and leaves the event-driven simulation untouched. Gates are
+continuous in `[0, 1]`, polarity stays with the source neuron, and a hard step limit holds
+in every halting mode. Connections with a zero gate are skipped instead of aggregated as
+zeros, so sparse routing really saves work. Gradient training stays host-driven through
+`training::BackwardKernel`; `training::StraightThroughBackward` is the reference kernel that
+differentiates aggregation and routing exactly and transports the loss seed through the cell
+unchanged. `compute::tensor` currently runs on the CPU reference only.
 
 The default build uses no external crate dependencies. The public API is in
 early development and may change between releases.
@@ -247,6 +259,10 @@ checks fixed-history calculations against full native counterfactuals.
 - `io`, `roots`, `transduction`, and `nerves`: device-neutral external connections
 - `experiment`, including `experiment::m0`: reproducible reference orchestration
 - feature-gated `metrics`, `debug`, `visualization`, and post-M0 `development`
+- `framework::layered` and `runtime::iterative`: layered construction and a second, step-based
+  execution mode over the same graph, with gates, halting and a continuous readout
+- feature-gated `training`: forward tapes, gradient buffers, a reference backward kernel,
+  optimizers and checkpoints over iterative execution
 
 Every neuron can additionally carry a continuous intrinsic capability vector:
 constant drive, burst, adaptation, threshold adaptation, and rebound. The

@@ -42,6 +42,35 @@ impl DenseNeuronBatch {
         })
     }
 
+    /// Builds a batch from already exported records, without a graph.
+    ///
+    /// Tensor execution owns its rows. IDs must be unique and ascending, all
+    /// three arrays must have the same length, and every state must satisfy its
+    /// parameters. Such a batch has no authoritative network behind it; use a
+    /// fresh [`Self::from_network`] export before any [`Self::write_back`].
+    pub fn from_records(
+        neuron_ids: Vec<NeuronId>,
+        params: Vec<ComputeNeuronParams>,
+        states: Vec<ComputeNeuronState>,
+    ) -> Result<Self, ComputeError> {
+        validate_ids(&neuron_ids)?;
+        if params.len() != neuron_ids.len() || states.len() != neuron_ids.len() {
+            return Err(ComputeError::InvalidBatch {
+                reason: "record arrays must have equal length",
+            });
+        }
+        for (params, state) in params.iter().zip(&states) {
+            state.validate(params)?;
+        }
+        let source_states = states.clone();
+        Ok(Self {
+            neuron_ids,
+            params,
+            states,
+            source_states,
+        })
+    }
+
     /// Stable IDs corresponding to each dense row.
     pub fn neuron_ids(&self) -> &[NeuronId] {
         &self.neuron_ids

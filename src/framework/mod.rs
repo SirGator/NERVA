@@ -8,8 +8,11 @@
 #[cfg(feature = "development")]
 pub mod aesm;
 pub mod budget;
+/// Layered construction over the existing sparse graph.
+pub mod layered;
 pub mod relations;
 pub use relations::RegionalRelations;
+pub use layered::{ConnectionPlan, LayerSpec, LayeredError, LayeredNetwork, LayeredPlan};
 
 use std::collections::{BTreeMap, BTreeSet};
 

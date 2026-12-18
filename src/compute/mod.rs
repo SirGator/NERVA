@@ -20,6 +20,10 @@ pub mod dense;
 /// Flat input batches with explicit row offsets.
 pub mod inputs;
 
+/// Tensor-shaped batches over the same numerical records and kernels.
+#[cfg(feature = "tensor")]
+pub mod tensor;
+
 pub use backend::{ComputeBackend, ComputeError};
 pub use cpu::CpuCompute;
 #[cfg(feature = "cuda")]

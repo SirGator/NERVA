@@ -11,6 +11,10 @@ diagnostics = []
 visualization = []
 checkpoint = ["dep:serde"]
 cuda = ["dep:cudarc"]
+# Tensor-shaped batches over the existing numerical cell records.
+tensor = []
+# Optional gradient-training scaffolding over iterative execution.
+training = []
 
 [dependencies]
 serde = { version = "1", features = ["derive"], optional = true }

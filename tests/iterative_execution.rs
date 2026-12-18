@@ -1,0 +1,385 @@
+//! The second execution mode over the same graph as the event-driven runtime.
+
+use std::collections::BTreeMap;
+
+use nerva::{
+    config::NeuronConfig,
+    core::{Network, Neuron, NeuronId, Polarity, SimTime, Synapse, SynapseId},
+    framework::layered::{ConnectionPlan, LayerSpec, LayeredPlan},
+    math::Position3D,
+    primitives::Weight,
+    runtime::iterative::{
+        HaltReason, HaltingConfig, HaltingMode, IterativeConfig, IterativeError,
+        IterativeExecution, RoutingConfig, SignalChannel,
+    },
+};
+
+fn neuron(id: u64, polarity: Polarity) -> Neuron {
+    Neuron::new(
+        NeuronId(id),
+        Position3D::new(id as f32, 0.0, 0.0),
+        polarity,
+        None,
+        NeuronConfig::default(),
+        SimTime::ZERO,
+    )
+    .expect("valid neuron")
+}
+
+fn synapse(id: u64, pre: u64, post: u64) -> Synapse {
+    Synapse::new(
+        SynapseId(id),
+        NeuronId(pre),
+        NeuronId(post),
+        Weight::new(0.5).expect("valid magnitude"),
+        1,
+        true,
+    )
+    .expect("valid synapse")
+}
+
+/// Two layers of one neuron with a forward and a backward connection.
+fn cyclic_network() -> Network {
+    let mut network = Network::new();
+    network
+        .add_neuron(neuron(1, Polarity::Excitatory))
+        .expect("unique identity");
+    network
+        .add_neuron(neuron(2, Polarity::Excitatory))
+        .expect("unique identity");
+    network
+        .add_synapse(synapse(1, 1, 2))
+        .expect("endpoints exist");
+    network
+        .add_synapse(synapse(2, 2, 1))
+        .expect("endpoints exist");
+    network
+}
+
+fn config(steps: u32) -> IterativeConfig {
+    IterativeConfig {
+        step_us: 1_000,
+        halting: HaltingConfig::fixed(steps),
+        ..IterativeConfig::default()
+    }
+}
+
+#[test]
+fn every_connection_reads_the_previous_step() {
+    let mut execution = IterativeExecution::new(cyclic_network(), config(3)).expect("valid graph");
+
+    let first = execution
+        .step(&[(NeuronId(1), 10.0)])
+        .expect("step executes");
+
+    assert_eq!(first.step, 1);
+    assert_eq!(first.time, SimTime::from_micros(1_000));
+    assert_eq!(first.active_edges, 2);
+    assert_eq!(first.aggregated_edges, 2);
+    assert_eq!(first.gates, vec![1.0, 1.0], "static routing records full gates");
+    assert!(execution.outputs()[0] > 0.0, "external input reaches layer 0");
+    assert_eq!(
+        execution.outputs()[1],
+        0.0,
+        "layer 1 still reads the previous output of layer 0"
+    );
+
+    let second = execution.step(&[]).expect("step executes");
+    assert_eq!(second.step, 2);
+    assert!(
+        execution.outputs()[1] > 0.0,
+        "the forward connection acts one step later"
+    );
+
+    let before_feedback = execution.outputs()[0];
+    execution.step(&[]).expect("step executes");
+    assert!(
+        execution.outputs()[0] > before_feedback,
+        "the backward connection re-activates layer 0 with the changed state"
+    );
+}
+
+#[test]
+fn runs_are_deterministic() {
+    let input = [(NeuronId(1), 7.5)];
+
+    let mut first = IterativeExecution::new(cyclic_network(), config(4)).expect("valid graph");
+    let mut second = IterativeExecution::new(cyclic_network(), config(4)).expect("valid graph");
+
+    assert_eq!(
+        first.run(&input).expect("run completes"),
+        second.run(&input).expect("run completes")
+    );
+}
+
+#[test]
+fn fixed_halting_runs_exactly_the_configured_steps() {
+    let mut execution = IterativeExecution::new(cyclic_network(), config(3)).expect("valid graph");
+    let report = execution.run(&[]).expect("run completes");
+
+    assert_eq!(report.steps, 3);
+    assert_eq!(report.halt, HaltReason::FixedStepsReached);
+    assert_eq!(report.step_reports.len(), 3);
+    assert_eq!(report.updates, 3 * 2);
+    assert!(report.outputs.iter().all(|output| output.is_finite()));
+}
+
+#[test]
+fn convergence_stops_early_and_the_hard_limit_still_applies() {
+    let mut converging = IterativeExecution::new(
+        cyclic_network(),
+        IterativeConfig {
+            halting: HaltingConfig::convergence(1, 8, 1e-6),
+            ..IterativeConfig::default()
+        },
+    )
+    .expect("valid graph");
+    let report = converging.run(&[]).expect("run completes");
+
+    assert_eq!(report.halt, HaltReason::Converged);
+    assert!(report.steps < 8);
+
+    let mut bounded = IterativeExecution::new(
+        cyclic_network(),
+        IterativeConfig {
+            halting: HaltingConfig {
+                mode: HaltingMode::Learned,
+                min_steps: 1,
+                max_steps: 2,
+                ..HaltingConfig::default()
+            },
+            ..IterativeConfig::default()
+        },
+    )
+    .expect("valid graph");
+    let report = bounded.run(&[(NeuronId(1), 25.0)]).expect("run completes");
+
+    assert_eq!(report.steps, 2);
+    assert_eq!(report.halt, HaltReason::MaxStepsReached);
+}
+
+#[test]
+fn budget_halting_stops_once_updates_are_spent() {
+    let mut execution = IterativeExecution::new(
+        cyclic_network(),
+        IterativeConfig {
+            halting: HaltingConfig::budget(1, 8, 4),
+            ..IterativeConfig::default()
+        },
+    )
+    .expect("valid graph");
+    let report = execution.run(&[(NeuronId(1), 25.0)]).expect("run completes");
+
+    assert_eq!(report.halt, HaltReason::BudgetExhausted);
+    assert_eq!(report.updates, 4);
+}
+
+#[test]
+fn state_persists_only_when_configured() {
+    let input = [(NeuronId(1), 12.0)];
+
+    let mut persistent = IterativeExecution::new(cyclic_network(), config(2)).expect("valid graph");
+    let first = persistent.run(&input).expect("run completes");
+    let second = persistent.run(&input).expect("run completes");
+    assert_ne!(first.outputs, second.outputs);
+
+    let mut isolated = IterativeExecution::new(
+        cyclic_network(),
+        IterativeConfig {
+            persistent_state: false,
+            ..config(2)
+        },
+    )
+    .expect("valid graph");
+    let first = isolated.run(&input).expect("run completes");
+    let second = isolated.run(&input).expect("run completes");
+    assert_eq!(first.outputs, second.outputs);
+    assert_eq!(first.steps, second.steps);
+    assert_eq!(first.halt, second.halt);
+    assert!(
+        second.step_reports[0].time > first.step_reports[0].time,
+        "isolated runs still advance simulation time"
+    );
+}
+
+#[test]
+fn gate_channels_scale_without_contributing_an_amplitude() {
+    let mut network = cyclic_network();
+    network
+        .add_neuron(neuron(3, Polarity::Excitatory))
+        .expect("unique identity");
+    network
+        .add_synapse(synapse(3, 3, 2))
+        .expect("endpoints exist");
+
+    let mut execution = IterativeExecution::new(network, config(1)).expect("valid graph");
+    execution
+        .set_channels(BTreeMap::from([(SynapseId(3), SignalChannel::Gate)]))
+        .expect("gate channel accepts any polarity");
+
+    let report = execution
+        .step(&[(NeuronId(1), 10.0), (NeuronId(3), 10.0)])
+        .expect("step executes");
+
+    assert_eq!(report.active_edges, 3);
+    assert_eq!(
+        report.aggregated_edges, 2,
+        "the gate channel is active but aggregates no amplitude"
+    );
+    assert_eq!(
+        execution.outputs()[1],
+        0.0,
+        "a gate channel contributes no amplitude of its own"
+    );
+    assert!(
+        execution.gates()[0] < 1.0,
+        "the gate channel scales the edges into its target"
+    );
+}
+
+#[test]
+fn sparse_routing_skips_edges_instead_of_aggregating_zeros() {
+    let mut execution = IterativeExecution::new(
+        cyclic_network(),
+        IterativeConfig {
+            routing: RoutingConfig::sparse(-4.0, 1.0, 0.6),
+            ..config(2)
+        },
+    )
+    .expect("valid graph");
+
+    let report = execution
+        .run(&[(NeuronId(1), 10.0)])
+        .expect("run completes");
+
+    let first = &report.step_reports[0];
+    assert_eq!(first.active_edges, 0, "resting outputs fall below the threshold");
+    assert_eq!(first.aggregated_edges, 0);
+    assert!(first.gates.iter().all(|gate| *gate == 0.0));
+    assert!(first.delivered.iter().all(|amplitude| *amplitude == 0.0));
+
+    for step in &report.step_reports {
+        let positive = step.gates.iter().filter(|gate| **gate > 0.0).count();
+        assert_eq!(step.aggregated_edges, positive);
+        assert!(step.aggregated_edges <= step.active_edges);
+        for (edge, amplitude) in step.delivered.iter().enumerate() {
+            if step.gates[edge] <= 0.0 {
+                assert_eq!(*amplitude, 0.0, "a skipped edge delivers nothing");
+            }
+        }
+    }
+}
+
+#[test]
+fn sparse_routing_without_a_threshold_matches_soft_routing() {
+    let input = [(NeuronId(1), 9.0)];
+
+    let mut soft = IterativeExecution::new(
+        cyclic_network(),
+        IterativeConfig {
+            routing: RoutingConfig::soft(0.0, 1.0),
+            ..config(3)
+        },
+    )
+    .expect("valid graph");
+    let mut sparse = IterativeExecution::new(
+        cyclic_network(),
+        IterativeConfig {
+            routing: RoutingConfig::sparse(0.0, 1.0, 0.0),
+            ..config(3)
+        },
+    )
+    .expect("valid graph");
+
+    let soft_report = soft.run(&input).expect("run completes");
+    let sparse_report = sparse.run(&input).expect("run completes");
+
+    assert_eq!(soft_report.outputs, sparse_report.outputs);
+    assert_eq!(
+        soft_report
+            .step_reports
+            .iter()
+            .map(|step| step.aggregated_edges)
+            .collect::<Vec<_>>(),
+        sparse_report
+            .step_reports
+            .iter()
+            .map(|step| step.aggregated_edges)
+            .collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn soft_routing_keeps_gates_inside_the_unit_interval() {
+    let mut execution = IterativeExecution::new(
+        cyclic_network(),
+        IterativeConfig {
+            routing: RoutingConfig::soft(0.0, 1.0),
+            ..config(3)
+        },
+    )
+    .expect("valid graph");
+    let report = execution
+        .run(&[(NeuronId(1), 20.0)])
+        .expect("run completes");
+
+    assert!(
+        execution
+            .gates()
+            .iter()
+            .all(|gate| (0.0..=1.0).contains(gate))
+    );
+    assert!(report.outputs.iter().all(|output| output.is_finite()));
+}
+
+#[test]
+fn unknown_external_neurons_are_rejected() {
+    let mut execution = IterativeExecution::new(cyclic_network(), config(1)).expect("valid graph");
+
+    assert_eq!(
+        execution.step(&[(NeuronId(99), 1.0)]),
+        Err(IterativeError::UnknownNeuron(NeuronId(99)))
+    );
+}
+
+#[test]
+fn reset_restores_the_initial_state() {
+    let mut execution = IterativeExecution::new(cyclic_network(), config(3)).expect("valid graph");
+    let initial = execution.outputs().to_vec();
+
+    execution.run(&[(NeuronId(1), 15.0)]).expect("run completes");
+    assert_ne!(execution.outputs(), initial);
+
+    execution.reset().expect("snapshot is valid");
+    assert_eq!(execution.outputs(), initial);
+    assert_eq!(execution.state().step(), 0);
+}
+
+#[test]
+fn layered_construction_feeds_iterative_execution() {
+    let plan = LayeredPlan::new(
+        vec![
+            LayerSpec::new(3, NeuronConfig::default()),
+            LayerSpec::new(3, NeuronConfig::default()),
+        ],
+        ConnectionPlan {
+            forward: true,
+            backward: true,
+            lateral: true,
+            self_recurrent: true,
+            ..ConnectionPlan::default()
+        },
+    );
+    let built = plan.build().expect("valid plan");
+
+    let mut execution =
+        IterativeExecution::new(built.into_network(), config(4)).expect("valid graph");
+    let report = execution
+        .run(&[(NeuronId(1), 18.0), (NeuronId(2), 18.0)])
+        .expect("run completes");
+
+    assert_eq!(report.steps, 4);
+    assert_eq!(execution.neuron_ids().len(), 6);
+    assert!(report.outputs.iter().all(|output| output.is_finite()));
+    assert!(report.step_reports.iter().all(|step| step.max_output_delta.is_finite()));
+}

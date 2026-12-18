@@ -194,6 +194,10 @@ M0-Pfade verwenden teilweise weiterhin `f32` und werden jeweils vollständig
 | `debug` | Ereignisprotokolle und Snapshots erzeugen | Fachlogik besitzen |
 | `experiment` | Konfigurationen, Wiederholungen und Kontrollen orchestrieren | Lernregeln innerhalb eines Versuchs heimlich verändern |
 | `visualization` | Zustände in neutrale Exportformate schreiben | Teil der Simulation sein |
+| `framework::layered` | Schicht- und Verbindungspläne auf dem bestehenden Graphen aufbauen | Eigene Neuronen- oder Synapsentypen einführen |
+| `runtime::iterative` | Schrittbasierte Ausführung mit Gates, Abbruchregel und Readout | Die ereignisbasierte Simulation verändern |
+| `compute::tensor` | Zustände, Parameter und Kanten als flache Arrays mit Batch-Dimension bereitstellen | Eigene Übergänge rechnen; jeder Schritt läuft über `ComputeBackend` |
+| `training` | Tapes, Gradientenpuffer, Optimizer und Checkpoints bereitstellen | Eine differenzierbare Zweitimplementierung der Zellphysik enthalten |
 
 ## 6. Logik der einzelnen Slices
 
@@ -704,3 +708,70 @@ Die zuerst zu implementierende vertikale Strecke lautet damit:
 > `experiment::m0::PatternEncoder → SensoryRoot → Nerve/Fiber → EventScheduler → Core-Netz → Pair-STDP → Metrics`
 
 Erst wenn diese Strecke samt Kontrollgruppen funktioniert, wird sie um Motorwurzel, geschlossene Umgebung und später Entwicklung erweitert.
+
+## 12. Iterative Ausführungsform (zweiter Ausführungsmodus)
+
+Die ereignisbasierte `runtime::Simulation` bleibt unverändert und maßgeblich für
+spike-basierte Experimente. Daneben existiert eine zweite, schrittbasierte
+Ausführungsform für Modelle, die denselben Graphen mehrfach pro Eingabe
+durchlaufen. Sie fügt **keine** zweite Neuronenphysik hinzu und ist bewusst
+domänenfrei benannt, damit sie auch für andere Modelle nutzbar bleibt.
+
+Ein Schritt besteht aus:
+
+1. alle Zellen über das bestehende `ComputeBackend` auf den nächsten Zeitstempel
+   fortschreiben,
+2. Beiträge aus den **vorherigen** Ausgaben mit Gates und vorzeichenbehafteter
+   Amplitude aggregieren; Kanten mit Gate 0 werden übersprungen statt als Null
+   aggregiert,",
+3. integrieren und in den Graphen zurücklesen,
+4. Abbruchbedingung prüfen; ein hartes Schrittlimit ist in **allen** Modi aktiv
+   (`Fixed`, `Convergence`, `Learned`, `Budget`).
+
+Rückkopplungen wirken dadurch frühestens im nächsten Schritt; innerhalb eines
+Schrittes entstehen keine zirkulären Abhängigkeiten.
+
+### Dokumentierte Abweichungen und Grenzen
+
+- `SignalChannel` kennt aktuell `Excitatory`, `Inhibitory` und `Gate`. Ein
+  `Gate`-Kanal trägt keine Amplitude, sondern skaliert nur die Gates seines
+  Ziels. Die weiteren Signaltypen des Architekturplans (Memory, Reset,
+  Modulatory) sind noch nicht abgebildet.
+- Gradienten entstehen über einen `BackwardKernel` auf einem aufgezeichneten
+  Tape. Das Framework enthält bewusst keine differenzierbare
+  Zweitimplementierung der Dynamik; `training::StraightThroughBackward` ist der
+  Referenz-Kernel (siehe unten).
+- `IterativeExecution::reset` stellt den dynamischen Zustand wieder her,
+  verankert aber die Zeitstempel neu: die Zeit läuft nie rückwärts. Zwei
+  isolierte Läufe teilen daher Ausgaben und Schrittzahl, nicht die absoluten
+  Zeitstempel.
+- Learned-Halting und ein zellgenauer Backward-Kernel bleiben Host-Aufgaben;
+  das Framework liefert Vertrag, Referenz-Kernel und Standardmodus.
+- Für `compute::tensor` existieren noch keine GPU-Kernel; die CPU-Referenz
+  delegiert an `CpuCompute`.
+
+### Backward-Referenz
+
+`training::StraightThroughBackward` erfüllt den `BackwardKernel`-Vertrag, ohne
+eine zweite Zellphysik einzuführen:
+
+- Er differenziert exakt, was das Framework selbst hinzufügt — Kantenaggregation
+  und Gate-Routing — und transportiert den Loss-Seed unverändert durch die Zelle
+  (Straight-Through). Die Zell-Jacobi-Matrix bleibt Host-Aufgabe; ein Modell
+  kann denselben Tape mit eigenem Kernel wiederverwenden.
+- Das Tape trägt pro Schritt die verwendeten Gates. Der Kernel nutzt sie für die
+  Gewichtsgradienten und rekonstruiert nur die Gate-Steigung aus der
+  Routing-Konfiguration.
+- Gewichtsgradienten lesen `EdgeTable::weight_sensitivities`
+  (∂Amplitude/∂Gewicht = Vorzeichen × Dämpfung), damit die Amplitudenformel nicht
+  ein zweites Mal hergeleitet wird.
+- Gate-Kanäle und Kanten mit Gate 0 tragen nichts bei. Die Sparsity-Schwelle
+  wirkt als harter Cut-off, nicht als Straight-Through-Gate.
+
+### Prüfung
+
+```bash
+cargo test --features tensor
+cargo test --features training
+cargo test --features tensor,training
+```

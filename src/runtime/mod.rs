@@ -2,6 +2,8 @@
 
 /// Complete equal-timestamp event batches.
 pub mod event_batch;
+/// Synchronous iterative execution over the same graph.
+pub mod iterative;
 /// Runtime-only recurring-maintenance booking registry.
 mod homeostasis_booking;
 /// Runtime-only autonomous-spike booking registry.
@@ -20,6 +22,12 @@ pub mod scheduler;
 pub mod simulation;
 
 pub use event_batch::{EventBatch, ScheduledEvent};
+pub use iterative::{
+    EdgeTable, HaltReason, HaltScorer, HaltingConfig, HaltingController, HaltingDecision,
+    HaltingError, HaltingMode, IterativeConfig, IterativeError, IterativeExecution,
+    IterativeReport, OutputReadout, RoutingConfig, RoutingError, RoutingMode, SignalChannel,
+    StepReport, StepState,
+};
 pub use profile::{HISTOGRAM_LABELS, Histogram, PhaseProfile, ProfilePhase, RuntimeProfile};
 pub use propagation::{PlannedTransmission, PropagationError, plan_spike_propagation};
 pub use recruitment::{RecruitmentMatch, RecruitmentPool};

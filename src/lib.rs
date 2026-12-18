@@ -116,6 +116,14 @@ pub mod visualization;
 /// Continuous spatial construction profiles over the common neuron physics.
 pub mod cell_profiles;
 
+/// Optional gradient-training scaffolding over iterative execution.
+///
+/// Unrolling, gradient buffers and optimizers live here. The derivative of the
+/// shared neuron physics is supplied by the host through a backward kernel, so
+/// no second differentiable neuron implementation exists.
+#[cfg(feature = "training")]
+pub mod training;
+
 /// Randomized hash-table iteration must not change checkpoint bytes.
 #[cfg(feature = "checkpoint")]
 fn ordered_map<K: Ord + serde::Serialize, V: serde::Serialize, S: serde::Serializer>(

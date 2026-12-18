@@ -1,0 +1,25 @@
+//! Second execution mode: synchronous iterative steps over the same graph.
+//!
+//! The event-driven runtime stays authoritative for spike-based experiments.
+//! This module adds a step-based mode that reuses the same [`Network`](crate::core::Network),
+//! the same neuron records and the same numerical backend, and adds only what
+//! step-based processing needs: gates, a halting rule and a continuous readout.
+
+/// Step loop, configuration and reports.
+pub mod execution;
+/// Termination control with a hard step limit in every mode.
+pub mod halting;
+/// Connection roles and gate computation.
+pub mod routing;
+/// Read-only observation carried between steps.
+pub mod state;
+
+pub use execution::{
+    IterativeConfig, IterativeError, IterativeExecution, IterativeReport, StepReport,
+};
+pub use halting::{
+    HaltReason, HaltScorer, HaltingConfig, HaltingController, HaltingDecision, HaltingError,
+    HaltingMode,
+};
+pub use routing::{logistic, EdgeTable, RoutingConfig, RoutingError, RoutingMode, SignalChannel};
+pub use state::{OutputReadout, StepState};
