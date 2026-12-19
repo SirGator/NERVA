@@ -747,6 +747,11 @@ Schrittes entstehen keine zirkulären Abhängigkeiten.
   Zeitstempel.
 - Learned-Halting und ein zellgenauer Backward-Kernel bleiben Host-Aufgaben;
   das Framework liefert Vertrag, Referenz-Kernel und Standardmodus.
+- `development::PruningController` liest seinen Kontext über
+  `development::PruningContext` (Graph, Zeitstempel, `τ_U`, Utility-Regel).
+  Die Event-Runtime übergibt ihn aus der `Simulation`, eine schrittbasierte
+  Ausführung setzt ihn direkt zusammen. Es gibt damit eine Pruning-Politik für
+  beide Modi; die Utility-Evidenz schreibt weiterhin der Host.
 - Für `compute::tensor` existieren noch keine GPU-Kernel; die CPU-Referenz
   delegiert an `CpuCompute`.
 

@@ -57,13 +57,45 @@ use std::{
 };
 
 use crate::{
-    core::{NeuronId, SynapseError, SynapseId},
-    learning::PlasticityRule,
+    core::{Network, NeuronId, SynapseError, SynapseId},
+    learning::{PlasticityRule, UtilityRule},
     primitives::SimTime,
     runtime::Simulation,
 };
 
 use super::plan::{DevelopmentPlan, PlannedPruning};
+
+/// Everything the pruning policy reads from a runtime.
+///
+/// The policy itself is runtime-independent: it needs the graph, a timestamp,
+/// the utility time constant and the rule that decides which presynaptic
+/// polarities it can judge. The event-driven [`Simulation`] supplies all four
+/// through [`PruningContext::from_simulation`]; a step-based execution supplies
+/// them directly, so both modes share one pruning policy instead of growing a
+/// second one.
+#[derive(Clone, Copy)]
+pub struct PruningContext<'a> {
+    /// Graph the tracked synapses live in.
+    pub network: &'a Network,
+    /// Timestamp the utility decay is evaluated at.
+    pub now: SimTime,
+    /// Utility memory time constant in microseconds.
+    pub utility_tau_us: f32,
+    /// Rule that decides which presynaptic polarities can be judged.
+    pub utility_rule: &'a dyn UtilityRule,
+}
+
+impl<'a> PruningContext<'a> {
+    /// Reads the context from an event-driven simulation.
+    pub fn from_simulation<R: PlasticityRule>(simulation: &'a Simulation<R>) -> Self {
+        Self {
+            network: simulation.network(),
+            now: simulation.current_time(),
+            utility_tau_us: simulation.utility_dynamics().utility_tau_us,
+            utility_rule: simulation.utility_rule(),
+        }
+    }
+}
 
 /// Immutable parameters for synapse-local pruning.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -187,7 +219,15 @@ impl PruningController {
         &mut self,
         simulation: &Simulation<R>,
     ) -> Result<(), PruningError> {
-        self.observe_where(simulation, |_| true)
+        self.observe_in(PruningContext::from_simulation(simulation))
+    }
+
+    /// Updates the below-threshold timers from an explicit context.
+    ///
+    /// This is the entry point for runtimes that are not the event-driven
+    /// [`Simulation`]; the policy and its timers are the same.
+    pub fn observe_in(&mut self, context: PruningContext<'_>) -> Result<(), PruningError> {
+        self.observe_where(context, |_| true)
     }
 
     pub(crate) fn observe_targets<R: PlasticityRule>(
@@ -195,20 +235,28 @@ impl PruningController {
         simulation: &Simulation<R>,
         targets: &BTreeSet<NeuronId>,
     ) -> Result<(), PruningError> {
-        self.observe_where(simulation, |id| targets.contains(&id))
+        self.observe_targets_in(PruningContext::from_simulation(simulation), targets)
     }
 
-    fn observe_where<R: PlasticityRule>(
+    pub(crate) fn observe_targets_in(
         &mut self,
-        simulation: &Simulation<R>,
+        context: PruningContext<'_>,
+        targets: &BTreeSet<NeuronId>,
+    ) -> Result<(), PruningError> {
+        self.observe_where(context, |id| targets.contains(&id))
+    }
+
+    fn observe_where(
+        &mut self,
+        context: PruningContext<'_>,
         in_scope: impl Fn(NeuronId) -> bool,
     ) -> Result<(), PruningError> {
         self.config.validate()?;
-        let now = simulation.current_time();
-        let network = simulation.network();
-        let tau_u = simulation.utility_dynamics().utility_tau_us;
+        let now = context.now;
+        let network = context.network;
+        let tau_u = context.utility_tau_us;
         let threshold = self.config.pruning_threshold;
-        let utility_rule = simulation.utility_rule();
+        let utility_rule = context.utility_rule;
 
         // Use the authoritative index instead of rebuilding and scanning an
         // ID vector for every tracked timer.
@@ -294,10 +342,19 @@ impl PruningController {
         &self,
         simulation: &Simulation<R>,
     ) -> Result<Vec<PlannedPruning>, PruningError> {
+        self.candidates_in(PruningContext::from_simulation(simulation))
+    }
+
+    /// Finds all synapses currently eligible for pruning in an explicit
+    /// context. This function does not mutate the network.
+    pub fn candidates_in(
+        &self,
+        context: PruningContext<'_>,
+    ) -> Result<Vec<PlannedPruning>, PruningError> {
         self.config.validate()?;
-        let now = simulation.current_time();
-        let network = simulation.network();
-        let tau_u = simulation.utility_dynamics().utility_tau_us;
+        let now = context.now;
+        let network = context.network;
+        let tau_u = context.utility_tau_us;
         let mut candidates = Vec::new();
 
         for (synapse_id, state) in &self.states {

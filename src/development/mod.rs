@@ -69,7 +69,7 @@ pub use coincident::{
 pub use confirmed::{ConfirmedGrowthConfig, ConfirmedGrowthDomain};
 pub use formation::{CreatedSynapse, FormationConfig, FormationError};
 pub use plan::{DevelopmentPlan, DevelopmentPlanError, PlannedFormation, PlannedPruning};
-pub use pruning::{PruningConfig, PruningController, PruningError};
+pub use pruning::{PruningConfig, PruningContext, PruningController, PruningError};
 pub use sensory::{
     AdaptiveSensoryTissue, SensoryChanges, SensoryContact, SensoryError, SensoryEvidence,
     SensoryPool, SensoryRules, SensorySource,
