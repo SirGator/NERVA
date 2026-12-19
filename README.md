@@ -102,7 +102,9 @@ zeros, so sparse routing really saves work. Gradient training stays host-driven 
 differentiates aggregation and routing exactly and transports the loss seed through the cell
 unchanged. Only the last recorded step inherits the seed; earlier steps receive it from a
 backward recursion over the recorded steps, which `row_seeds` exposes for host-side input
-gradients. `compute::tensor` currently runs on the CPU reference only.
+gradients. Optimizer state follows synapse identities, so a connection that survives a
+topology change keeps its moments and its update count while a new one starts fresh.
+`compute::tensor` currently runs on the CPU reference only.
 
 The default build uses no external crate dependencies. The public API is in
 early development and may change between releases.

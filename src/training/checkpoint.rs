@@ -27,6 +27,12 @@ pub struct TrainingCheckpoint {
     pub first_moments: Vec<f32>,
     /// Second AdamW moments in parameter order.
     pub second_moments: Vec<f32>,
+    /// Updates applied to each parameter, in parameter order.
+    ///
+    /// Empty in snapshots written before per-parameter counts existed; those
+    /// describe a state in which every parameter has seen `step` updates.
+    #[cfg_attr(feature = "checkpoint", serde(default))]
+    pub parameter_updates: Vec<u64>,
 }
 
 impl TrainingCheckpoint {
@@ -44,6 +50,9 @@ impl TrainingCheckpoint {
             first_moments: optimizer.map(|state| state.first_moments().to_vec()).unwrap_or_default(),
             second_moments: optimizer
                 .map(|state| state.second_moments().to_vec())
+                .unwrap_or_default(),
+            parameter_updates: optimizer
+                .map(|state| state.parameter_updates().to_vec())
                 .unwrap_or_default(),
         }
     }
@@ -70,19 +79,29 @@ impl TrainingCheckpoint {
                 found: self.values.len(),
             });
         }
-        let parameters = ParameterBuffers::from_values(self.values.clone(), edges.len());
+        let parameters = ParameterBuffers::from_values_with_synapses(
+            self.values.clone(),
+            edges.synapse_ids().to_vec(),
+        )
+        .map_err(CheckpointError::Optimizer)?;
         parameters
             .write_back(network, edges, routing, min, max)
             .map_err(CheckpointError::Optimizer)
     }
 
-    /// Restores AdamW moments and step count.
+    /// Restores AdamW moments, per-parameter update counts and step count.
+    ///
+    /// The stored synapse identities travel with the moments, so a checkpoint
+    /// can be restored into a graph whose edge order differs from the one it
+    /// was captured with.
     pub fn restore_optimizer(&self, optimizer: &mut AdamW) -> Result<(), CheckpointError> {
         optimizer
             .restore_state(
                 self.step,
                 self.first_moments.clone(),
                 self.second_moments.clone(),
+                self.parameter_updates.clone(),
+                self.synapse_ids.iter().map(|id| SynapseId(*id)).collect(),
             )
             .map_err(CheckpointError::Optimizer)
     }

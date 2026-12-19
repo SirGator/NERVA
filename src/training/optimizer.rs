@@ -4,7 +4,7 @@
 //! magnitudes and the polarity of the source neuron stays authoritative, so an
 //! update can only move a magnitude inside its bounds.
 
-use std::{error::Error, fmt};
+use std::{collections::BTreeMap, error::Error, fmt};
 
 use crate::{
     core::{Network, SynapseError, SynapseId},
@@ -22,6 +22,7 @@ use super::gradients::{GradientError, Gradients};
 pub struct ParameterBuffers {
     values: Vec<f32>,
     edges: usize,
+    synapse_ids: Vec<SynapseId>,
 }
 
 impl ParameterBuffers {
@@ -32,16 +33,19 @@ impl ParameterBuffers {
         routing: &RoutingConfig,
     ) -> Result<Self, OptimizerError> {
         let mut values = Vec::with_capacity(edges.len() + 3);
+        let mut synapse_ids = Vec::with_capacity(edges.len());
         for id in edges.synapse_ids() {
             let synapse = network
                 .synapse(*id)
                 .ok_or(OptimizerError::UnknownSynapse(*id))?;
             values.push(synapse.weight().get());
+            synapse_ids.push(*id);
         }
         values.extend_from_slice(&[routing.gate_bias, routing.gate_gain, routing.adaptive_gain]);
         Ok(Self {
             values,
             edges: edges.len(),
+            synapse_ids,
         })
     }
 
@@ -51,7 +55,41 @@ impl ParameterBuffers {
     /// routing scalars; callers that cannot guarantee the shape validate it
     /// before writing back.
     pub fn from_values(values: Vec<f32>, edges: usize) -> Self {
-        Self { values, edges }
+        Self {
+            values,
+            edges,
+            synapse_ids: Vec::new(),
+        }
+    }
+
+    /// Builds identified buffers from already captured values.
+    ///
+    /// `values` must hold one weight magnitude per synapse identity, followed
+    /// by the three routing scalars. The identities are what lets an optimizer
+    /// keep its state across a topology change.
+    pub fn from_values_with_synapses(
+        values: Vec<f32>,
+        synapse_ids: Vec<SynapseId>,
+    ) -> Result<Self, OptimizerError> {
+        if values.len() != synapse_ids.len() + 3 {
+            return Err(OptimizerError::ValueShape {
+                expected: synapse_ids.len() + 3,
+                found: values.len(),
+            });
+        }
+        Ok(Self {
+            values,
+            edges: synapse_ids.len(),
+            synapse_ids,
+        })
+    }
+
+    /// Synapse identities of the edge part, in edge order.
+    ///
+    /// Empty for buffers built from bare values, which are therefore
+    /// positional.
+    pub fn synapse_ids(&self) -> &[SynapseId] {
+        &self.synapse_ids
     }
 
     /// Number of edges, and therefore of weight parameters.
@@ -202,6 +240,8 @@ pub struct AdamW {
     steps: u64,
     first_moments: Vec<f32>,
     second_moments: Vec<f32>,
+    updates: Vec<u64>,
+    synapse_ids: Vec<SynapseId>,
 }
 
 impl AdamW {
@@ -233,6 +273,8 @@ impl AdamW {
             steps: 0,
             first_moments: Vec::new(),
             second_moments: Vec::new(),
+            updates: Vec::new(),
+            synapse_ids: Vec::new(),
         })
     }
 
@@ -251,17 +293,52 @@ impl AdamW {
         &self.second_moments
     }
 
+    /// Updates applied to each parameter, in parameter order.
+    pub fn parameter_updates(&self) -> &[u64] {
+        &self.updates
+    }
+
+    /// Synapse identities the stored moments belong to, in edge order.
+    ///
+    /// Empty for buffers without identities, whose state is positional.
+    pub fn moment_synapse_ids(&self) -> &[SynapseId] {
+        &self.synapse_ids
+    }
+
     /// Replaces the optimizer state, for example from a checkpoint.
+    ///
+    /// `synapse_ids` identifies the edge part of the stored moments and may be
+    /// empty for positional state. An empty `parameter_updates` means every
+    /// parameter has seen `steps` updates, which is what snapshots written
+    /// before per-parameter counts existed describe.
     pub fn restore_state(
         &mut self,
         steps: u64,
         first_moments: Vec<f32>,
         second_moments: Vec<f32>,
+        parameter_updates: Vec<u64>,
+        synapse_ids: Vec<SynapseId>,
     ) -> Result<(), OptimizerError> {
         if first_moments.len() != second_moments.len() {
             return Err(OptimizerError::Shape {
                 expected: first_moments.len(),
                 found: second_moments.len(),
+            });
+        }
+        if !parameter_updates.is_empty() && parameter_updates.len() != first_moments.len() {
+            return Err(OptimizerError::Shape {
+                expected: first_moments.len(),
+                found: parameter_updates.len(),
+            });
+        }
+        // Empty moments describe no state at all, whatever identities came with them.
+        if !synapse_ids.is_empty()
+            && !first_moments.is_empty()
+            && synapse_ids.len() + 3 != first_moments.len()
+        {
+            return Err(OptimizerError::Shape {
+                expected: synapse_ids.len() + 3,
+                found: first_moments.len(),
             });
         }
         if first_moments.iter().any(|value| !value.is_finite())
@@ -272,7 +349,75 @@ impl AdamW {
         self.steps = steps;
         self.first_moments = first_moments;
         self.second_moments = second_moments;
+        self.updates = if parameter_updates.is_empty() {
+            vec![steps; self.first_moments.len()]
+        } else {
+            parameter_updates
+        };
+        self.synapse_ids = if self.first_moments.is_empty() {
+            Vec::new()
+        } else {
+            synapse_ids
+        };
         Ok(())
+    }
+
+    /// Aligns the stored state with the parameters of the current step.
+    ///
+    /// Moments and update counts follow the synapse identities of the edge
+    /// part: a synapse that survives a topology change keeps both at its new
+    /// position, a new synapse starts at zero, and a removed synapse is
+    /// dropped. Positional buffers reset when their length changes, because
+    /// nothing ties an old slot to a new parameter.
+    fn align(&mut self, parameters: &ParameterBuffers) {
+        let ids = parameters.synapse_ids();
+        let total = parameters.len();
+        if self.first_moments.len() == total && self.synapse_ids == ids {
+            return;
+        }
+
+        let mut first = vec![0.0_f32; total];
+        let mut second = vec![0.0_f32; total];
+        let mut updates = vec![0_u64; total];
+        let stored_total = self.first_moments.len();
+        let stored_counts = self.updates.len() == stored_total;
+
+        if !ids.is_empty()
+            && !self.synapse_ids.is_empty()
+            && stored_total == self.synapse_ids.len() + 3
+        {
+            let stored: BTreeMap<SynapseId, usize> = self
+                .synapse_ids
+                .iter()
+                .enumerate()
+                .map(|(index, id)| (*id, index))
+                .collect();
+            for (index, id) in ids.iter().enumerate() {
+                if let Some(previous) = stored.get(id) {
+                    first[index] = self.first_moments[*previous];
+                    second[index] = self.second_moments[*previous];
+                    if stored_counts {
+                        updates[index] = self.updates[*previous];
+                    }
+                }
+            }
+        }
+
+        // The three routing scalars keep their slots across a topology change.
+        if !ids.is_empty() && stored_total >= 3 && total >= 3 {
+            let from = stored_total - 3;
+            let to = total - 3;
+            first[to..].copy_from_slice(&self.first_moments[from..]);
+            second[to..].copy_from_slice(&self.second_moments[from..]);
+            if stored_counts {
+                updates[to..].copy_from_slice(&self.updates[from..]);
+            }
+        }
+
+        self.first_moments = first;
+        self.second_moments = second;
+        self.updates = updates;
+        self.synapse_ids = ids.to_vec();
     }
 }
 
@@ -286,15 +431,17 @@ impl Optimizer for AdamW {
         if !gradients.is_finite() {
             return Err(OptimizerError::Gradient(GradientError::NonFinite));
         }
-        if self.first_moments.len() != parameters.len() {
-            self.first_moments = vec![0.0; parameters.len()];
-            self.second_moments = vec![0.0; parameters.len()];
-        }
+        self.align(parameters);
         self.steps += 1;
-        let bias_correction = 1.0 - self.beta1.powi(self.steps as i32);
-        let second_correction = 1.0 - self.beta2.powi(self.steps as i32);
 
         for (index, gradient) in gradient_values(gradients).enumerate() {
+            // A parameter that joined later corrects against its own update
+            // count, not against the global step count.
+            let count = self.updates[index] + 1;
+            self.updates[index] = count;
+            let bias_correction = 1.0 - self.beta1.powi(count as i32);
+            let second_correction = 1.0 - self.beta2.powi(count as i32);
+
             let first = self.beta1 * self.first_moments[index] + (1.0 - self.beta1) * gradient;
             let second = self.beta2 * self.second_moments[index]
                 + (1.0 - self.beta2) * gradient * gradient;
@@ -350,6 +497,13 @@ fn validate_hyperparameter(
 pub enum OptimizerError {
     /// A gradient buffer was unusable.
     Gradient(GradientError),
+    /// A buffer was built from values that do not match its identities.
+    ValueShape {
+        /// Expected number of values.
+        expected: usize,
+        /// Provided number of values.
+        found: usize,
+    },
     /// Parameters and gradients describe different shapes.
     Shape {
         /// Expected number of edges.
@@ -385,6 +539,10 @@ impl fmt::Display for OptimizerError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Gradient(error) => write!(formatter, "{error}"),
+            Self::ValueShape { expected, found } => write!(
+                formatter,
+                "parameter value shape mismatch: expected {expected} values, found {found}"
+            ),
             Self::Shape { expected, found } => write!(
                 formatter,
                 "parameter shape mismatch: expected {expected} edges, found {found}"
@@ -537,10 +695,7 @@ mod tests {
     #[test]
     fn sgd_moves_parameters_against_the_gradient() {
         let (_, edges) = graph();
-        let mut parameters = ParameterBuffers {
-            values: vec![0.5, 0.0, 1.0, 0.0],
-            edges: edges.len(),
-        };
+        let mut parameters = ParameterBuffers::from_values(vec![0.5, 0.0, 1.0, 0.0], edges.len());
         let mut gradients = Gradients::zeros(edges.len());
         gradients.edge_weights_mut()[0] = 1.0;
 
@@ -555,10 +710,7 @@ mod tests {
     #[test]
     fn adamw_tracks_moments_and_step_count() {
         let (_, edges) = graph();
-        let mut parameters = ParameterBuffers {
-            values: vec![0.5, 0.0, 1.0, 0.0],
-            edges: edges.len(),
-        };
+        let mut parameters = ParameterBuffers::from_values(vec![0.5, 0.0, 1.0, 0.0], edges.len());
         let mut gradients = Gradients::zeros(edges.len());
         gradients.edge_weights_mut()[0] = 0.5;
         let mut optimizer = AdamW::new(0.01, 0.9, 0.999, 1e-8, 0.0).expect("valid optimizer");
@@ -578,10 +730,7 @@ mod tests {
     #[test]
     fn invalid_updates_are_rejected() {
         let (_, edges) = graph();
-        let mut parameters = ParameterBuffers {
-            values: vec![0.5, 0.0, 1.0, 0.0],
-            edges: edges.len(),
-        };
+        let mut parameters = ParameterBuffers::from_values(vec![0.5, 0.0, 1.0, 0.0], edges.len());
 
         assert!(matches!(
             Sgd::new(0.0),
@@ -602,5 +751,151 @@ mod tests {
                 .step(&mut parameters, &broken),
             Err(OptimizerError::Gradient(GradientError::NonFinite))
         ));
+    }
+
+    fn identified(ids: &[u64]) -> ParameterBuffers {
+        ParameterBuffers::from_values_with_synapses(
+            vec![0.5; ids.len() + 3],
+            ids.iter().map(|id| SynapseId(*id)).collect(),
+        )
+        .expect("values match identities")
+    }
+
+    #[test]
+    fn moments_follow_synapses_across_a_topology_change() {
+        let mut optimizer = AdamW::new(0.01, 0.9, 0.999, 1e-8, 0.0).expect("valid optimizer");
+        let mut gradients = Gradients::zeros(2);
+        gradients.edge_weights_mut().copy_from_slice(&[1.0, 1.0]);
+
+        let mut before = identified(&[1, 2]);
+        optimizer.step(&mut before, &gradients).expect("matching shapes");
+        optimizer.step(&mut before, &gradients).expect("matching shapes");
+
+        // Synapse 1 is pruned, synapse 3 is formed, and the edge order changes.
+        let mut after = identified(&[3, 2]);
+        optimizer.step(&mut after, &gradients).expect("matching shapes");
+
+        assert_eq!(optimizer.parameter_updates()[..2], [1, 3]);
+        assert_eq!(optimizer.parameter_updates()[2..], [3, 3, 3]);
+        assert!(
+            (optimizer.first_moments()[0] - 0.1).abs() < 1e-6,
+            "a new synapse starts from zero: {:?}",
+            optimizer.first_moments()
+        );
+        assert!(
+            optimizer.first_moments()[1] > optimizer.first_moments()[0],
+            "the surviving synapse keeps its accumulated moment: {:?}",
+            optimizer.first_moments()
+        );
+        assert_eq!(optimizer.moment_synapse_ids(), [SynapseId(3), SynapseId(2)]);
+        assert_eq!(optimizer.steps(), 3);
+    }
+
+    #[test]
+    fn a_removed_synapse_drops_its_state() {
+        let mut optimizer = AdamW::new(0.01, 0.9, 0.999, 1e-8, 0.0).expect("valid optimizer");
+        let mut gradients = Gradients::zeros(2);
+        gradients.edge_weights_mut().copy_from_slice(&[1.0, 1.0]);
+
+        let mut before = identified(&[1, 2]);
+        optimizer.step(&mut before, &gradients).expect("matching shapes");
+
+        let mut after = identified(&[2]);
+        let mut smaller = Gradients::zeros(1);
+        smaller.edge_weights_mut()[0] = 1.0;
+        optimizer.step(&mut after, &smaller).expect("matching shapes");
+
+        assert_eq!(optimizer.first_moments().len(), after.len());
+        assert_eq!(optimizer.parameter_updates()[0], 2);
+        assert_eq!(optimizer.moment_synapse_ids(), [SynapseId(2)]);
+    }
+
+    #[test]
+    fn the_routing_scalars_keep_their_state_across_a_topology_change() {
+        let mut optimizer = AdamW::new(0.01, 0.9, 0.999, 1e-8, 0.0).expect("valid optimizer");
+        let mut gradients = Gradients::zeros(1);
+        gradients.scalars_mut()[0] = 1.0;
+
+        let mut before = identified(&[1]);
+        optimizer.step(&mut before, &gradients).expect("matching shapes");
+
+        let mut after = identified(&[1, 2]);
+        let mut wider = Gradients::zeros(2);
+        wider.scalars_mut()[0] = 1.0;
+        optimizer.step(&mut after, &wider).expect("matching shapes");
+
+        assert_eq!(optimizer.parameter_updates()[2], 2);
+        assert!(optimizer.first_moments()[2] > 0.0);
+    }
+
+    #[test]
+    fn positional_buffers_reset_when_their_shape_changes() {
+        let mut optimizer = AdamW::new(0.01, 0.9, 0.999, 1e-8, 0.0).expect("valid optimizer");
+        let mut gradients = Gradients::zeros(1);
+        gradients.edge_weights_mut()[0] = 1.0;
+
+        let mut before = ParameterBuffers::from_values(vec![0.5, 0.0, 1.0, 0.0], 1);
+        optimizer.step(&mut before, &gradients).expect("matching shapes");
+        assert!(optimizer.first_moments()[0] > 0.0);
+
+        let mut after = ParameterBuffers::from_values(vec![0.5, 0.5, 0.0, 1.0, 0.0], 2);
+        let mut wider = Gradients::zeros(2);
+        wider.edge_weights_mut().copy_from_slice(&[1.0, 1.0]);
+        optimizer.step(&mut after, &wider).expect("matching shapes");
+
+        assert_eq!(optimizer.parameter_updates(), [1, 1, 1, 1, 1]);
+    }
+
+    #[test]
+    fn identified_buffers_reject_mismatched_values() {
+        assert!(matches!(
+            ParameterBuffers::from_values_with_synapses(vec![0.5, 0.0, 1.0], vec![SynapseId(1)]),
+            Err(OptimizerError::ValueShape {
+                expected: 4,
+                found: 3
+            })
+        ));
+    }
+
+    #[test]
+    fn restore_state_validates_its_shapes() {
+        let mut optimizer = AdamW::new(0.01, 0.9, 0.999, 1e-8, 0.0).expect("valid optimizer");
+
+        assert!(matches!(
+            optimizer.restore_state(1, vec![0.0; 4], vec![0.0; 3], Vec::new(), Vec::new()),
+            Err(OptimizerError::Shape { .. })
+        ));
+        assert!(matches!(
+            optimizer.restore_state(
+                1,
+                vec![0.0; 4],
+                vec![0.0; 4],
+                vec![1, 1],
+                Vec::new(),
+            ),
+            Err(OptimizerError::Shape { .. })
+        ));
+        assert!(matches!(
+            optimizer.restore_state(
+                1,
+                vec![0.0; 4],
+                vec![0.0; 4],
+                Vec::new(),
+                vec![SynapseId(1), SynapseId(2)],
+            ),
+            Err(OptimizerError::Shape { .. })
+        ));
+
+        optimizer
+            .restore_state(2, vec![0.5; 4], vec![0.25; 4], Vec::new(), Vec::new())
+            .expect("consistent state");
+        assert_eq!(optimizer.parameter_updates(), [2, 2, 2, 2]);
+
+        // A snapshot without moments carries no state, identities or not.
+        optimizer
+            .restore_state(0, Vec::new(), Vec::new(), Vec::new(), vec![SynapseId(1)])
+            .expect("empty state");
+        assert!(optimizer.first_moments().is_empty());
+        assert!(optimizer.moment_synapse_ids().is_empty());
     }
 }

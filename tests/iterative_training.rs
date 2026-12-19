@@ -418,3 +418,57 @@ fn a_checkpoint_round_trips_parameters_and_moments() {
         .expect("restorable");
     assert_eq!(restored.steps(), 0);
 }
+
+#[test]
+fn optimizer_state_survives_a_topology_change() {
+    let mut execution = execution();
+    let routing = execution.config().routing;
+    let mut optimizer = AdamW::new(0.01, 0.9, 0.999, 1e-8, 0.0).expect("valid optimizer");
+
+    let mut parameters =
+        ParameterBuffers::from_execution(execution.network(), execution.edges(), &routing)
+            .expect("readable");
+    let mut gradients = Gradients::zeros(execution.edges().len());
+    gradients.edge_weights_mut().copy_from_slice(&[0.5, 0.5]);
+    optimizer
+        .step(&mut parameters, &gradients)
+        .expect("matching shapes");
+    optimizer
+        .step(&mut parameters, &gradients)
+        .expect("matching shapes");
+    assert_eq!(optimizer.parameter_updates()[..2], [2, 2]);
+
+    // Prune one connection, add a neuron and a connection into it.
+    execution
+        .network_mut()
+        .remove_synapse(SynapseId(2))
+        .expect("existing synapse");
+    execution
+        .network_mut()
+        .add_neuron(neuron(3))
+        .expect("unique identity");
+    execution
+        .network_mut()
+        .add_synapse(synapse(3, 3, 1))
+        .expect("endpoints exist");
+    execution.refresh_edges().expect("re-readable topology");
+
+    let mut parameters =
+        ParameterBuffers::from_execution(execution.network(), execution.edges(), &routing)
+            .expect("readable");
+    let mut gradients = Gradients::zeros(execution.edges().len());
+    gradients.edge_weights_mut().copy_from_slice(&[0.5, 0.5]);
+    optimizer
+        .step(&mut parameters, &gradients)
+        .expect("matching shapes");
+
+    // Edge order is the synapse order of the graph: the survivor first, the
+    // new connection second.
+    assert_eq!(execution.edges().synapse_ids(), [SynapseId(1), SynapseId(3)]);
+    assert_eq!(optimizer.parameter_updates()[..2], [3, 1]);
+    assert!(
+        optimizer.first_moments()[0] > optimizer.first_moments()[1],
+        "the surviving connection keeps its accumulated moment: {:?}",
+        optimizer.first_moments()
+    );
+}

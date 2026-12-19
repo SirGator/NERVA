@@ -774,6 +774,25 @@ eine zweite Zellphysik einzuführen:
 - Gate-Kanäle und Kanten mit Gate 0 tragen nichts bei. Die Sparsity-Schwelle
   wirkt als harter Cut-off, nicht als Straight-Through-Gate.
 
+### Optimizer-Zustand über Topologieänderungen
+
+`ParameterBuffers` trägt die Synapsen-Identitäten seiner Kanten. `AdamW` hält
+Momente und Update-Zähler deshalb pro Synapse und nicht pro Position:
+
+- Eine Synapse, die eine Topologieänderung überlebt, behält Momente und
+  Update-Zähler an ihrer neuen Position.
+- Eine neue Synapse startet bei null und korrigiert gegen ihren eigenen
+  Update-Zähler, nicht gegen den globalen Schrittzähler.
+- Eine entfernte Synapse verliert ihren Zustand.
+- Die drei Routing-Skalare behalten ihre Plätze.
+- Puffer ohne Identitäten (`from_values`) sind positionsbasiert; ändert sich
+  ihre Länge, wird der Zustand verworfen, weil nichts einen alten Platz an einen
+  neuen Parameter bindet.
+
+`TrainingCheckpoint` speichert die Update-Zähler mit. Ältere Snapshots ohne
+dieses Feld beschreiben einen Zustand, in dem jeder Parameter `step` Updates
+gesehen hat.
+
 ### Prüfung
 
 ```bash
