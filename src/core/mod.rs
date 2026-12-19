@@ -3,6 +3,8 @@
 //! The core has no scheduler and knows no concrete learning rule. It exposes
 //! validated state transitions that the runtime may compose deterministically.
 
+/// Continuous differentiable neuron dynamics.
+pub mod continuous;
 /// Backend-neutral numerical state and shared analytical cell kernels.
 pub mod dynamics;
 /// Timestamped input events and simulation time.
