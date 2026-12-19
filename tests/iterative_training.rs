@@ -9,7 +9,8 @@ use nerva::{
     math::Position3D,
     primitives::Weight,
     runtime::iterative::{
-        EdgeTable, HaltingConfig, IterativeConfig, IterativeExecution, RoutingConfig, SignalChannel,
+        EdgeTable, HaltingConfig, IterativeConfig, IterativeExecution, IterativeReport,
+        RoutingConfig, SignalChannel,
     },
     training::{
         AdamW, BackwardKernel, GradientError, Gradients, Optimizer, OutputGradient,
@@ -117,6 +118,20 @@ fn gated_loss(
     total
 }
 
+/// The last recorded step on its own.
+///
+/// Earlier steps receive a transported seed, so a finite difference of the
+/// seeded aggregation matches the kernel only for a step that inherits the
+/// seed unchanged.
+fn last_step_tape(report: &IterativeReport, initial: &[f32]) -> Tape {
+    let full = Tape::from_report(report, initial);
+    let mut tape = Tape::new();
+    if let Some(step) = full.steps().last() {
+        tape.push(step.clone());
+    }
+    tape
+}
+
 #[test]
 fn a_tape_records_every_step_of_a_run() {
     let mut execution = execution();
@@ -181,7 +196,8 @@ fn routing_gradients_match_finite_differences_of_the_gates() {
         IterativeConfig {
             step_us: 1_000,
             halting: HaltingConfig::fixed(3),
-            routing: RoutingConfig::adaptive(0.25, 1.5, 0.75),
+            // Mid-range gates: a saturated logistic has no slope left to check.
+            routing: RoutingConfig::adaptive(0.0, 0.05, 0.05),
             ..IterativeConfig::default()
         },
     )
@@ -191,10 +207,13 @@ fn routing_gradients_match_finite_differences_of_the_gates() {
         .expect("gate channel accepts any polarity");
 
     let initial = execution.outputs().to_vec();
+    // A sub-threshold drive keeps the outputs positive and the gates open; a
+    // spiking run resets the source and closes its gates, which leaves nothing
+    // for a finite difference to compare.
     let report = execution
-        .run(&[(NeuronId(1), 15.0), (NeuronId(3), 9.0)])
+        .run(&[(NeuronId(1), 4.0), (NeuronId(3), 2.0)])
         .expect("run completes");
-    let tape = Tape::from_report(&report, &initial);
+    let tape = last_step_tape(&report, &initial);
     let seed = OutputGradient::ones(execution.neuron_ids().len());
     let gradients = kernel(&execution)
         .backward(&tape, &seed)
@@ -229,6 +248,12 @@ fn routing_gradients_match_finite_differences_of_the_gates() {
             "routing scalar {index}: numeric {numeric}, analytic {analytic}"
         );
     }
+
+    assert!(
+        gradients.scalars().iter().any(|value| value.abs() > 1e-3),
+        "the comparison is vacuous without a gradient of noticeable size: {:?}",
+        gradients.scalars()
+    );
 }
 
 #[test]
@@ -238,7 +263,8 @@ fn weight_gradients_match_finite_differences_of_the_amplitudes() {
         IterativeConfig {
             step_us: 1_000,
             halting: HaltingConfig::fixed(3),
-            routing: RoutingConfig::adaptive(0.25, 1.5, 0.75),
+            // Mid-range gates: a saturated logistic has no slope left to check.
+            routing: RoutingConfig::adaptive(0.0, 0.05, 0.05),
             ..IterativeConfig::default()
         },
     )
@@ -248,10 +274,13 @@ fn weight_gradients_match_finite_differences_of_the_amplitudes() {
         .expect("gate channel accepts any polarity");
 
     let initial = execution.outputs().to_vec();
+    // A sub-threshold drive keeps the outputs positive and the gates open; a
+    // spiking run resets the source and closes its gates, which leaves nothing
+    // for a finite difference to compare.
     let report = execution
-        .run(&[(NeuronId(1), 15.0), (NeuronId(3), 9.0)])
+        .run(&[(NeuronId(1), 4.0), (NeuronId(3), 2.0)])
         .expect("run completes");
-    let tape = Tape::from_report(&report, &initial);
+    let tape = last_step_tape(&report, &initial);
     let seed = OutputGradient::ones(execution.neuron_ids().len());
     let gradients = kernel(&execution)
         .backward(&tape, &seed)
@@ -284,10 +313,19 @@ fn weight_gradients_match_finite_differences_of_the_amplitudes() {
             (weight_loss(epsilon) - weight_loss(-epsilon)) / (2.0 * f64::from(epsilon));
         let analytic = f64::from(gradients.edge_weights()[edge]);
         assert!(
-            (numeric - analytic).abs() <= 1e-2 * (1.0 + analytic.abs()),
+            (numeric - analytic).abs() <= 1e-3 * (1.0 + analytic.abs()),
             "edge {edge}: numeric {numeric}, analytic {analytic}"
         );
     }
+
+    assert!(
+        gradients
+            .edge_weights()
+            .iter()
+            .any(|value| value.abs() > 1e-3),
+        "the comparison is vacuous without a gradient of noticeable size: {:?}",
+        gradients.edge_weights()
+    );
 }
 
 #[test]

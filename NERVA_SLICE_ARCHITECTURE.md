@@ -759,6 +759,12 @@ eine zweite Zellphysik einzuführen:
   und Gate-Routing — und transportiert den Loss-Seed unverändert durch die Zelle
   (Straight-Through). Die Zell-Jacobi-Matrix bleibt Host-Aufgabe; ein Modell
   kann denselben Tape mit eigenem Kernel wiederverwenden.
+- Der Seed des letzten Schritts ist der Loss-Seed. Frühere Schritte erhalten
+  ihren Seed aus einer Rückwärtsrekursion über die aufgezeichneten Schritte: die
+  Zelle trägt die Identität bei, die Aggregation und das Routing des nächsten
+  Schritts ihre exakte Ableitung nach den gelesenen Ausgaben. `row_seeds` legt
+  diese Zwischenstände offen, damit ein Modell auch den Gradienten seiner
+  externen Eingaben daraus ableiten kann.
 - Das Tape trägt pro Schritt die verwendeten Gates. Der Kernel nutzt sie für die
   Gewichtsgradienten und rekonstruiert nur die Gate-Steigung aus der
   Routing-Konfiguration.

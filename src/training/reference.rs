@@ -8,27 +8,33 @@
 //! the cell supplies its own [`BackwardKernel`] with the cell Jacobian and
 //! reuses the same tape.
 //!
-//! With `seed[t]` as `dL/d(input row t)` of one step, the kernel accumulates
+//! With `rows[t]` as `dL/d(input row t)` of one step, the kernel accumulates
 //! over every recorded step:
 //!
 //! ```text
-//! dL/d(weight_e)  += seed[target_e] * gate_e * out_before[source_e] * sensitivity_e
-//! dL/d(scalar)    += seed[target_e] * amplitude_e * out_before[source_e] * d(gate_e)/d(scalar)
+//! dL/d(weight_e)  += rows[target_e] * gate_e * out_before[source_e] * sensitivity_e
+//! dL/d(scalar)    += rows[target_e] * amplitude_e * out_before[source_e] * d(gate_e)/d(scalar)
 //! ```
 //!
 //! `sensitivity_e` is the derivative of the signed base amplitude with respect
 //! to the weight magnitude, and `d(gate_e)/d(scalar)` is the logistic slope of
 //! the unmodulated gate times the gate-channel control of the target row.
 //!
+//! The row seeds of earlier steps follow from the recorded steps themselves:
+//! the cell contributes the identity, and the aggregation and routing of the
+//! next step contribute their exact derivative with respect to the outputs it
+//! read. That is what lets edges into hidden rows train at all.
+//!
 //! Two documented approximations keep the reference small:
 //!
-//! - The cell Jacobian is the identity, so the seed of every step is the seed of
-//!   the last step. Gradients of earlier steps are therefore weighted as if the
-//!   cell passed its input through unchanged.
+//! - The cell Jacobian is the identity, so a step's contribution to an earlier
+//!   step passes through the neuron as if it were a plain sum.
 //! - A recorded gate of zero contributes nothing. The sparsity threshold acts as
 //!   a hard cut-off, not as a straight-through gate.
 
-use crate::runtime::iterative::{logistic, EdgeTable, RoutingConfig, RoutingError, RoutingMode};
+use crate::runtime::iterative::{
+    logistic, EdgeTable, RoutingConfig, RoutingError, RoutingMode, SignalChannel,
+};
 
 use super::gradients::{GradientError, Gradients};
 use super::unrolling::{BackwardKernel, OutputGradient, Tape, UnrolledStep};
@@ -83,6 +89,90 @@ impl StraightThroughBackward {
         }
     }
 
+    /// Row seeds of every recorded step, in step order.
+    ///
+    /// `rows[k]` is `dL/d(input rows)` of step `k`. The last step inherits the
+    /// given seed through the identity cell Jacobian; every earlier step gets
+    /// the exact derivative of the next step's aggregation and routing with
+    /// respect to the outputs that step read.
+    pub fn row_seeds(
+        &self,
+        tape: &Tape,
+        seed: &OutputGradient,
+    ) -> Result<Vec<Vec<f32>>, GradientError> {
+        let rows = self.edges.rows();
+        if seed.rows.len() != rows {
+            return Err(GradientError::RowMismatch {
+                expected: rows,
+                found: seed.rows.len(),
+            });
+        }
+
+        let mut seeds = vec![Vec::new(); tape.len()];
+        let mut current = seed.rows.clone();
+        for (index, step) in tape.steps().iter().enumerate().rev() {
+            self.check_step(step)?;
+            seeds[index] = current.clone();
+            current = self.step_transport(step, &current);
+        }
+        Ok(seeds)
+    }
+
+    /// Derivative of one step's seeded aggregation with respect to the outputs
+    /// it read, which becomes the row seed of the preceding step.
+    fn step_transport(&self, step: &UnrolledStep, rows_seed: &[f32]) -> Vec<f32> {
+        let channels = self.edges.channels();
+        let sources = self.edges.sources();
+        let targets = self.edges.targets();
+        let amplitudes = self.edges.amplitudes();
+
+        let mut transport = vec![0.0_f32; self.edges.rows()];
+        let mut gated_sums = vec![0.0_f32; self.edges.rows()];
+        let controls = self.edges.gate_controls(&step.outputs_before);
+
+        for (((channel, gate), (source, target)), amplitude) in channels
+            .iter()
+            .zip(&step.gates)
+            .zip(sources.iter().zip(targets))
+            .zip(amplitudes)
+        {
+            if !channel.carries_amplitude() || *gate <= 0.0 {
+                continue;
+            }
+            let source_row = *source as usize;
+            let target_row = *target as usize;
+            let source_output = step.outputs_before[source_row];
+            let target_output = step.outputs_before[target_row];
+            let row_seed = rows_seed[target_row];
+
+            transport[source_row] += row_seed * gate * amplitude;
+            gated_sums[target_row] += row_seed * amplitude * source_output * gate;
+
+            let slope =
+                self.score_slope(source_output, target_output) * controls[target_row];
+            if slope == 0.0 {
+                continue;
+            }
+            let gate_seed = row_seed * amplitude * source_output * slope;
+            transport[source_row] += gate_seed * self.routing.gate_gain;
+            if self.routing.mode == RoutingMode::Adaptive {
+                transport[target_row] += gate_seed * self.routing.adaptive_gain;
+            }
+        }
+
+        for (edge, channel) in channels.iter().enumerate() {
+            if *channel != SignalChannel::Gate {
+                continue;
+            }
+            let source_row = sources[edge] as usize;
+            let target_row = targets[edge] as usize;
+            let modulation = logistic(step.outputs_before[source_row]);
+            transport[source_row] += gated_sums[target_row] * (1.0 - modulation);
+        }
+
+        transport
+    }
+
     fn check_step(&self, step: &UnrolledStep) -> Result<(), GradientError> {
         let rows = self.edges.rows();
         for found in [step.outputs_before.len(), step.outputs_after.len()] {
@@ -108,13 +198,7 @@ impl StraightThroughBackward {
 
 impl BackwardKernel for StraightThroughBackward {
     fn backward(&self, tape: &Tape, seed: &OutputGradient) -> Result<Gradients, GradientError> {
-        let rows = self.edges.rows();
-        if seed.rows.len() != rows {
-            return Err(GradientError::RowMismatch {
-                expected: rows,
-                found: seed.rows.len(),
-            });
-        }
+        let row_seeds = self.row_seeds(tape, seed)?;
 
         let channels = self.edges.channels();
         let sources = self.edges.sources();
@@ -124,8 +208,7 @@ impl BackwardKernel for StraightThroughBackward {
 
         let mut gradients = Gradients::zeros(self.edges.len());
         let mut scalars = [0.0_f32; 3];
-        for step in tape.steps() {
-            self.check_step(step)?;
+        for (step, rows_seed) in tape.steps().iter().zip(&row_seeds) {
             let controls = self.edges.gate_controls(&step.outputs_before);
 
             for (edge, (((channel, gate), (source, target)), (amplitude, sensitivity))) in channels
@@ -140,7 +223,7 @@ impl BackwardKernel for StraightThroughBackward {
                 }
                 let source_output = step.outputs_before[*source as usize];
                 let target_output = step.outputs_before[*target as usize];
-                let row_seed = seed.rows[*target as usize];
+                let row_seed = rows_seed[*target as usize];
 
                 gradients.edge_weights_mut()[edge] += row_seed * gate * source_output * sensitivity;
 
@@ -373,28 +456,81 @@ mod tests {
     }
 
     #[test]
-    fn gradients_accumulate_over_every_recorded_step() {
+    fn seed_transports_back_through_the_aggregation() {
         let table = edges();
         let routing = RoutingConfig::soft(0.0, 1.0);
-        let outputs_before = vec![2.0, 0.0];
+        let first_before = vec![1.0, 0.0];
+        let second_before = vec![2.0, 0.5];
+        let recorded = tape(vec![
+            step(first_before.clone(), table.gates(&routing, &first_before)),
+            step(second_before.clone(), table.gates(&routing, &second_before)),
+        ]);
+        let seed = OutputGradient::new(vec![0.0, 3.0]);
+
+        let seeds = kernel(&table, routing)
+            .row_seeds(&recorded, &seed)
+            .expect("matching shapes");
+
+        assert_eq!(seeds[1], vec![0.0, 3.0], "the last step inherits the seed");
+        let gate = table.gates(&routing, &second_before)[0];
+        let slope = gate * (1.0 - gate);
+        let expected = 3.0 * gate * 0.5 + 3.0 * 0.5 * 2.0 * slope * routing.gate_gain;
+        assert!((seeds[0][0] - expected).abs() < 1e-5);
+        assert_eq!(seeds[0][1], 0.0);
+    }
+
+    #[test]
+    fn transport_matches_finite_differences_of_the_step_aggregation() {
+        let table = gated_edges();
+        let routing = RoutingConfig::adaptive(0.25, 1.5, 0.75);
+        let outputs_before = vec![1.5, -0.5, 2.0];
         let gates = table.gates(&routing, &outputs_before);
-        let seed = OutputGradient::new(vec![1.0, 3.0]);
+        let recorded = tape(vec![
+            step(outputs_before.clone(), gates.clone()),
+            step(outputs_before.clone(), gates),
+        ]);
+        let seed = OutputGradient::new(vec![0.5, 4.0, -1.0]);
 
-        let single = kernel(&table, routing)
-            .backward(&tape(vec![step(outputs_before.clone(), gates.clone())]), &seed)
+        let kernel = kernel(&table, routing);
+        let seeds = kernel
+            .row_seeds(&recorded, &seed)
             .expect("matching shapes");
-        let double = kernel(&table, routing)
-            .backward(
-                &tape(vec![
-                    step(outputs_before.clone(), gates.clone()),
-                    step(outputs_before, gates),
-                ]),
-                &seed,
-            )
-            .expect("matching shapes");
+        let transport = &seeds[0];
 
-        assert!((double.edge_weights()[0] - 2.0 * single.edge_weights()[0]).abs() < 1e-5);
-        assert!((double.scalars()[0] - 2.0 * single.scalars()[0]).abs() < 1e-5);
+        let loss = |outputs: &[f32]| -> f64 {
+            let gates = table.gates(&routing, outputs);
+            let mut total = 0.0_f64;
+            for (edge, channel) in table.channels().iter().enumerate() {
+                if !channel.carries_amplitude() {
+                    continue;
+                }
+                let gate = gates[edge];
+                if gate <= 0.0 {
+                    continue;
+                }
+                total += f64::from(
+                    seed.rows[table.targets()[edge] as usize]
+                        * gate
+                        * table.amplitudes()[edge]
+                        * outputs[table.sources()[edge] as usize],
+                );
+            }
+            total
+        };
+
+        let epsilon = 1e-3_f32;
+        for row in 0..table.rows() {
+            let mut plus = outputs_before.clone();
+            let mut minus = outputs_before.clone();
+            plus[row] += epsilon;
+            minus[row] -= epsilon;
+            let numeric = (loss(&plus) - loss(&minus)) / (2.0 * f64::from(epsilon));
+            let analytic = f64::from(transport[row]);
+            assert!(
+                (numeric - analytic).abs() <= 1e-2 * (1.0 + analytic.abs()),
+                "row {row}: numeric {numeric}, analytic {analytic}"
+            );
+        }
     }
 
     #[test]

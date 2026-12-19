@@ -401,7 +401,12 @@ impl Error for LayeredError {
 }
 
 /// Deterministic target selection for one source inside a layer of `width`.
-fn select_targets(source_index: usize, width: usize, fan_out: Option<usize>) -> Vec<usize> {
+///
+/// `fan_out` bounds the outgoing degree of a source; `None` selects every
+/// target. The stride keeps the selection spread over the layer, so the
+/// incoming degree stays close to `fan_out` as well. Callers that add their own
+/// connections on top of a plan can reuse it instead of copying the rule.
+pub fn select_targets(source_index: usize, width: usize, fan_out: Option<usize>) -> Vec<usize> {
     let requested = fan_out.unwrap_or(width).min(width);
     if requested == 0 {
         return Vec::new();

@@ -100,7 +100,9 @@ in every halting mode. Connections with a zero gate are skipped instead of aggre
 zeros, so sparse routing really saves work. Gradient training stays host-driven through
 `training::BackwardKernel`; `training::StraightThroughBackward` is the reference kernel that
 differentiates aggregation and routing exactly and transports the loss seed through the cell
-unchanged. `compute::tensor` currently runs on the CPU reference only.
+unchanged. Only the last recorded step inherits the seed; earlier steps receive it from a
+backward recursion over the recorded steps, which `row_seeds` exposes for host-side input
+gradients. `compute::tensor` currently runs on the CPU reference only.
 
 The default build uses no external crate dependencies. The public API is in
 early development and may change between releases.

@@ -12,7 +12,9 @@ pub mod budget;
 pub mod layered;
 pub mod relations;
 pub use relations::RegionalRelations;
-pub use layered::{ConnectionPlan, LayerSpec, LayeredError, LayeredNetwork, LayeredPlan};
+pub use layered::{
+    ConnectionPlan, LayerSpec, LayeredError, LayeredNetwork, LayeredPlan, select_targets,
+};
 
 use std::collections::{BTreeMap, BTreeSet};
 
