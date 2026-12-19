@@ -216,6 +216,16 @@ impl IterativeExecution {
         Ok(())
     }
 
+    /// Replaces the graph and re-reads the edge table.
+    ///
+    /// Surviving neurons keep their dynamical state, new neurons join with
+    /// their current state, and the step counter restarts because row indices
+    /// may have changed.
+    pub fn replace_network(&mut self, network: Network) -> Result<(), IterativeError> {
+        self.network = network;
+        self.refresh_edges()
+    }
+
     /// Restores the initial dynamical state of every neuron.
     ///
     /// Simulation time never runs backwards, so each restored record is

@@ -105,7 +105,9 @@ backward recursion over the recorded steps, which `row_seeds` exposes for host-s
 gradients. Optimizer state follows synapse identities, so a connection that survives a
 topology change keeps its moments and its update count while a new one starts fresh.
 The pruning policy of `development` is reusable from the step mode through
-`development::PruningContext`, so no second pruning policy is needed.
+`development::PruningContext`, so no second pruning policy is needed, and
+`runtime::iterative::StructuralPlan` applies births, new connections and removals
+atomically to a step execution.
 `compute::tensor` currently runs on the CPU reference only.
 
 The default build uses no external crate dependencies. The public API is in

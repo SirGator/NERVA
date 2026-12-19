@@ -13,6 +13,8 @@ pub mod halting;
 pub mod routing;
 /// Read-only observation carried between steps.
 pub mod state;
+/// Atomic births, connections and removals for the step mode.
+pub mod structure;
 
 pub use execution::{
     IterativeConfig, IterativeError, IterativeExecution, IterativeReport, StepReport,
@@ -23,3 +25,4 @@ pub use halting::{
 };
 pub use routing::{logistic, EdgeTable, RoutingConfig, RoutingError, RoutingMode, SignalChannel};
 pub use state::{OutputReadout, StepState};
+pub use structure::{StructuralError, StructuralOutcome, StructuralPlan};

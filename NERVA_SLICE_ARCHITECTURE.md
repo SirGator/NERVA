@@ -779,6 +779,24 @@ eine zweite Zellphysik einzuführen:
 - Gate-Kanäle und Kanten mit Gate 0 tragen nichts bei. Die Sparsity-Schwelle
   wirkt als harter Cut-off, nicht als Straight-Through-Gate.
 
+### Strukturänderungen
+
+`runtime::iterative::StructuralPlan` ist das Gegenstück zu
+`runtime::GeometryUpdate` der Event-Runtime: Der Host sammelt Geburten, neue
+Verbindungen und Entfernungen, und der Plan wendet sie in einem Schritt an oder
+gar nicht.
+
+- Der Plan wird gegen den unveränderten Graphen validiert; ein ungültiger Plan
+  lässt die Ausführung unberührt.
+- Eine Synapse darf auf Neuronen verweisen, die im selben Plan geboren werden.
+- Ein Neuron wird nur entfernt, wenn der Plan alle seine Verbindungen mit
+  entfernt; die Reihenfolge im Commit ist Verbindungen, Neuronen, Geburten.
+- Schlägt das Neulesen der Kantentabelle fehl, stellt
+  `IterativeExecution::replace_network` den vorherigen Graphen wieder her.
+- Der Plan enthält keine Politik: Wachstumssignale bleiben beim Host,
+  Pruning-Kandidaten kommen aus `PruningController::candidates_in` und werden
+  auf `removed_synapses` abgebildet.
+
 ### Optimizer-Zustand über Topologieänderungen
 
 `ParameterBuffers` trägt die Synapsen-Identitäten seiner Kanten. `AdamW` hält
