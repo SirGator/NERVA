@@ -18,6 +18,8 @@ pub mod checkpoint;
 pub mod gradients;
 /// Parameter buffers and update rules.
 pub mod optimizer;
+/// Phase scheduling for a developing model.
+pub mod phases;
 /// Reference backward kernel over recorded tapes.
 pub mod reference;
 /// Forward tapes for backpropagation through steps.
@@ -26,5 +28,9 @@ pub mod unrolling;
 pub use checkpoint::{CheckpointError, TrainingCheckpoint};
 pub use gradients::{GradientError, Gradients};
 pub use optimizer::{AdamW, Optimizer, OptimizerError, ParameterBuffers, Sgd};
+pub use phases::{
+    PhaseError, PhaseEvidence, PhasePolicy, PhaseScheduler, PhaseSettings, PlasticityLevel,
+    RoutingDynamics, TopologyMode, TrainingPhase, Transition, TransitionConfig, TransitionReason,
+};
 pub use reference::StraightThroughBackward;
 pub use unrolling::{BackwardKernel, OutputGradient, Tape, UnrolledStep};

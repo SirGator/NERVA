@@ -90,8 +90,8 @@ Optional Cargo features expose additional library modules:
 - `checkpoint` enables Serde for CPU execution state, including queues and local plasticity
 - `cuda`: experimental CUDA neuron backend using the optional `cudarc` dependency
 - `tensor`: tensor-shaped batches over the existing numerical cell records
-- `training`: tapes, gradient buffers, a reference backward kernel, optimizers, and checkpoints
-  for iterative execution
+- `training`: tapes, gradient buffers, a reference backward kernel, optimizers, checkpoints
+  and phase scheduling for iterative execution
 
 The iterative mode reuses `core::Network`, the neuron records and `ComputeBackend`; it adds
 no second neuron physics and leaves the event-driven simulation untouched. Gates are
@@ -108,6 +108,12 @@ The pruning policy of `development` is reusable from the step mode through
 `development::PruningContext`, so no second pruning policy is needed, and
 `runtime::iterative::StructuralPlan` applies births, new connections and removals
 atomically to a step execution.
+`training::phases` schedules the development, consolidation and fine-tuning phases of a model
+that grows its own structure: it reports the settings of the current phase, scales the
+learning rate, and ends development on a reached budget, a settled topology, structural
+changes that stopped paying off, or a hard evaluation cap. It carries no growth signal and no
+loss term, it never touches the step count, and its default values are placeholders rather
+than measured settings.
 `compute::tensor` currently runs on the CPU reference only.
 
 The default build uses no external crate dependencies. The public API is in
@@ -270,7 +276,7 @@ checks fixed-history calculations against full native counterfactuals.
 - `framework::layered` and `runtime::iterative`: layered construction and a second, step-based
   execution mode over the same graph, with gates, halting and a continuous readout
 - feature-gated `training`: forward tapes, gradient buffers, a reference backward kernel,
-  optimizers and checkpoints over iterative execution
+  optimizers, checkpoints and phase scheduling over iterative execution
 
 Every neuron can additionally carry a continuous intrinsic capability vector:
 constant drive, burst, adaptation, threshold adaptation, and rebound. The

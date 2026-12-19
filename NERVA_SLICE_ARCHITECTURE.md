@@ -816,6 +816,32 @@ Momente und Update-Zähler deshalb pro Synapse und nicht pro Position:
 dieses Feld beschreiben einen Zustand, in dem jeder Parameter `step` Updates
 gesehen hat.
 
+### Phasen-Scheduling
+
+`training::phases` beantwortet die Frage, wann ein Modell, das seine Struktur selbst
+entwickelt, aufhört zu wachsen — und sonst nichts. Der Scheduler enthält kein
+Wachstumssignal, keinen Loss-Term und keine Neuronenphysik: Er meldet die Einstellungen der
+aktuellen Phase, skaliert die Lernrate und entscheidet einen Phasenwechsel aus Evidenz, die
+der Host liefert. Zyklische Verarbeitung und Schrittzahl bleiben in **jeder** Phase aktiv.
+
+- `TrainingPhase` kennt `Development`, `Consolidation` und `FineTuning`.
+- `PhaseSettings` beschreibt Neurogenese, Synapsenbildung, Pruning, lokale Plastizität,
+  Routing-Dynamik, Topologie-Modus und Lernratenfaktor. Die Vorgaben der `PhasePolicy`
+  folgen der Phasentabelle des Entwicklungsplans und sind **Platzhalter**, keine gemessenen
+  Einstellungen; `PhaseSettings::inference()` trainiert nichts, lässt Routing und zyklische
+  Verarbeitung aber aktiv.
+- `PhaseEvidence` trägt Qualität, Strukturänderungen, Neuronen-, Synapsen- und
+  Update-Zahlen sowie die Budgets des Hosts.
+- `PhaseScheduler::evaluate` beendet Development in dieser Reihenfolge: erreichtes Budget,
+  über `stability_windows` Fenster unveränderte Topologie, über `yield_windows` Fenster zu
+  geringer Qualitätsgewinn pro Strukturänderung, hartes Evaluationslimit. Ein Übergang wird
+  angewendet, bevor er zurückgemeldet wird.
+- Consolidation endet nur durch `advance()` des Hosts oder durch ihr hartes Limit;
+  Fine-Tuning ist die letzte Phase. `start_in` setzt einen gespeicherten Phasenstand fort.
+- Offene Forschungsentscheidungen bleiben beim Host: Wachstumssignale, Loss-Terme für
+  Neuronen-, Synapsen- und Rechenaufwand, Neubewertung nach Strukturänderungen und die
+  konkreten Phasenübergangswerte.
+
 ### Prüfung
 
 ```bash
