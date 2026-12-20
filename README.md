@@ -8,6 +8,8 @@ network, supplies timestamped inputs, controls execution, and reads the results.
 The library models local neuronal and synaptic dynamics without a global
 simulation tick, backpropagation, global loss, or reward signal.
 
+[Framework-Entwicklungsplan für NERVA Sensory und NERVA Token](docs/framework-roadmap.md)
+
 [Intrinsic Motivation](docs/intrinsic-motivation.md) tracks experiments on novelty,
 habituation and the choice of what to explore.
 
