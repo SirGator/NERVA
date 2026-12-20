@@ -187,7 +187,9 @@ impl StructuralPlan {
                 .map_err(StructuralError::Network)?;
         }
 
-        execution.refresh_edges().map_err(StructuralError::Execution)?;
+        execution
+            .refresh_edges()
+            .map_err(StructuralError::Execution)?;
         Ok(outcome)
     }
 }

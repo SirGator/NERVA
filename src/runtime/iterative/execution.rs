@@ -14,7 +14,10 @@ use std::{collections::BTreeMap, error::Error, fmt};
 
 use crate::{
     compute::{ComputeBackend, ComputeError, CpuCompute, DenseNeuronBatch, FlatNeuronInputs},
-    core::{Network, NetworkError, NeuronDynamicsState, NeuronError, NeuronId, SimTime, Spike, SynapseId},
+    core::{
+        Network, NetworkError, NeuronDynamicsState, NeuronError, NeuronId, SimTime, Spike,
+        SynapseId,
+    },
 };
 
 use super::{
@@ -200,7 +203,8 @@ impl IterativeExecution {
     /// neurons leave it. The step counter restarts because row indices may have
     /// changed.
     pub fn refresh_edges(&mut self) -> Result<(), IterativeError> {
-        self.edges = EdgeTable::from_network(&self.network, self.config.decay_length, &self.channels)?;
+        self.edges =
+            EdgeTable::from_network(&self.network, self.config.decay_length, &self.channels)?;
         let present: Vec<NeuronId> = self.edges.neuron_ids().to_vec();
         self.snapshot.retain(|id, _| present.contains(id));
         for &id in &present {
@@ -208,7 +212,9 @@ impl IterativeExecution {
                 .network
                 .neuron(id)
                 .ok_or(IterativeError::UnknownNeuron(id))?;
-            self.snapshot.entry(id).or_insert_with(|| neuron.numerical_state());
+            self.snapshot
+                .entry(id)
+                .or_insert_with(|| neuron.numerical_state());
         }
         let outputs = read_outputs(&self.network, &self.edges, self.config.readout);
         let gates = self.edges.gates(&self.config.routing, &outputs);
@@ -304,15 +310,62 @@ impl IterativeExecution {
             rows[row].push(*amplitude);
         }
 
-        let mut batch = DenseNeuronBatch::from_network(&self.network, self.edges.neuron_ids())?;
-        let mut inputs = FlatNeuronInputs::from_rows(
-            self.edges.neuron_ids().iter().copied().zip(rows),
-        )?;
-        self.backend.advance_neurons(&mut batch, time)?;
-        let spikes = self.backend.integrate_neurons(&mut batch, &mut inputs, time)?;
-        batch.write_back(&mut self.network)?;
+
+        let (outputs, spikes) = if let Some(params) = self.continuous {
+            let mut outputs = Vec::with_capacity(rows.len());
+
+            for (row, inputs) in rows.iter().enumerate() {
+                let input: f32 = inputs.iter().copied().sum();
+
+                let step = params.forward(
+                    outputs_before[row],
+                    input,
+                );
+
+                if !input.is_finite() || !step.output.is_finite()
+                    || !step.pre_activation.is_finite()
+                {
+                    return Err(IterativeError::Config(
+                        "non-finite continuous neuron state",
+                    ));
+                }
+
+                outputs.push(step.output);
+            }
+
+            (outputs, Vec::<Spike>::new())
+        } else {
+            let mut batch = DenseNeuronBatch::from_network(
+                &self.network,
+                self.edges.neuron_ids(),
+            )?;
+
+            let mut inputs = FlatNeuronInputs::from_rows(
+                self.edges.neuron_ids().iter().copied().zip(rows),
+            )?;
+
+            self.backend.advance_neurons(&mut batch, time)?;
+
+            let spikes = self.backend.integrate_neurons(
+                &mut batch,
+                &mut inputs,
+                time,
+            )?;
+
+            batch.write_back(&mut self.network)?;
+
+            let outputs = read_outputs(
+                &self.network,
+                &self.edges,
+                self.config.readout,
+            );
+
+            (outputs, spikes)
+        };
+
 
         let outputs = read_outputs(&self.network, &self.edges, self.config.readout);
+
         let next_gates = self.edges.gates(&self.config.routing, &outputs);
         self.state.advance(time, outputs, next_gates);
 

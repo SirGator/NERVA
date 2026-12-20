@@ -216,7 +216,10 @@ impl Optimizer for Sgd {
         if !gradients.is_finite() {
             return Err(OptimizerError::Gradient(GradientError::NonFinite));
         }
-        for (value, gradient) in parameters.values_mut().iter_mut().zip(gradient_values(gradients))
+        for (value, gradient) in parameters
+            .values_mut()
+            .iter_mut()
+            .zip(gradient_values(gradients))
         {
             *value -= self.learning_rate * gradient;
         }
@@ -443,8 +446,8 @@ impl Optimizer for AdamW {
             let second_correction = 1.0 - self.beta2.powi(count as i32);
 
             let first = self.beta1 * self.first_moments[index] + (1.0 - self.beta1) * gradient;
-            let second = self.beta2 * self.second_moments[index]
-                + (1.0 - self.beta2) * gradient * gradient;
+            let second =
+                self.beta2 * self.second_moments[index] + (1.0 - self.beta2) * gradient * gradient;
             self.first_moments[index] = first;
             self.second_moments[index] = second;
 
@@ -468,10 +471,7 @@ fn gradient_values(gradients: &Gradients) -> impl Iterator<Item = f32> + '_ {
         .chain(gradients.scalars())
 }
 
-fn check_shape(
-    parameters: &ParameterBuffers,
-    gradients: &Gradients,
-) -> Result<(), OptimizerError> {
+fn check_shape(parameters: &ParameterBuffers, gradients: &Gradients) -> Result<(), OptimizerError> {
     if gradients.edges() != parameters.edges() {
         return Err(OptimizerError::Shape {
             expected: parameters.edges(),
@@ -664,7 +664,14 @@ mod tests {
             )
             .expect("writable");
 
-        assert_eq!(network.synapse(SynapseId(1)).expect("exists").weight().get(), 0.75);
+        assert_eq!(
+            network
+                .synapse(SynapseId(1))
+                .expect("exists")
+                .weight()
+                .get(),
+            0.75
+        );
         assert_eq!(routing.gate_bias, -1.0);
         assert_eq!(routing.gate_gain, 2.0);
     }
@@ -768,12 +775,18 @@ mod tests {
         gradients.edge_weights_mut().copy_from_slice(&[1.0, 1.0]);
 
         let mut before = identified(&[1, 2]);
-        optimizer.step(&mut before, &gradients).expect("matching shapes");
-        optimizer.step(&mut before, &gradients).expect("matching shapes");
+        optimizer
+            .step(&mut before, &gradients)
+            .expect("matching shapes");
+        optimizer
+            .step(&mut before, &gradients)
+            .expect("matching shapes");
 
         // Synapse 1 is pruned, synapse 3 is formed, and the edge order changes.
         let mut after = identified(&[3, 2]);
-        optimizer.step(&mut after, &gradients).expect("matching shapes");
+        optimizer
+            .step(&mut after, &gradients)
+            .expect("matching shapes");
 
         assert_eq!(optimizer.parameter_updates()[..2], [1, 3]);
         assert_eq!(optimizer.parameter_updates()[2..], [3, 3, 3]);
@@ -798,12 +811,16 @@ mod tests {
         gradients.edge_weights_mut().copy_from_slice(&[1.0, 1.0]);
 
         let mut before = identified(&[1, 2]);
-        optimizer.step(&mut before, &gradients).expect("matching shapes");
+        optimizer
+            .step(&mut before, &gradients)
+            .expect("matching shapes");
 
         let mut after = identified(&[2]);
         let mut smaller = Gradients::zeros(1);
         smaller.edge_weights_mut()[0] = 1.0;
-        optimizer.step(&mut after, &smaller).expect("matching shapes");
+        optimizer
+            .step(&mut after, &smaller)
+            .expect("matching shapes");
 
         assert_eq!(optimizer.first_moments().len(), after.len());
         assert_eq!(optimizer.parameter_updates()[0], 2);
@@ -817,7 +834,9 @@ mod tests {
         gradients.scalars_mut()[0] = 1.0;
 
         let mut before = identified(&[1]);
-        optimizer.step(&mut before, &gradients).expect("matching shapes");
+        optimizer
+            .step(&mut before, &gradients)
+            .expect("matching shapes");
 
         let mut after = identified(&[1, 2]);
         let mut wider = Gradients::zeros(2);
@@ -835,7 +854,9 @@ mod tests {
         gradients.edge_weights_mut()[0] = 1.0;
 
         let mut before = ParameterBuffers::from_values(vec![0.5, 0.0, 1.0, 0.0], 1);
-        optimizer.step(&mut before, &gradients).expect("matching shapes");
+        optimizer
+            .step(&mut before, &gradients)
+            .expect("matching shapes");
         assert!(optimizer.first_moments()[0] > 0.0);
 
         let mut after = ParameterBuffers::from_values(vec![0.5, 0.5, 0.0, 1.0, 0.0], 2);
@@ -866,13 +887,7 @@ mod tests {
             Err(OptimizerError::Shape { .. })
         ));
         assert!(matches!(
-            optimizer.restore_state(
-                1,
-                vec![0.0; 4],
-                vec![0.0; 4],
-                vec![1, 1],
-                Vec::new(),
-            ),
+            optimizer.restore_state(1, vec![0.0; 4], vec![0.0; 4], vec![1, 1], Vec::new(),),
             Err(OptimizerError::Shape { .. })
         ));
         assert!(matches!(

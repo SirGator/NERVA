@@ -13,7 +13,10 @@ use std::{error::Error, fmt};
 
 use crate::{
     config::NeuronConfig,
-    core::{Network, NetworkError, Neuron, NeuronError, NeuronId, NeuronRole, Polarity, SimTime, Synapse, SynapseError, SynapseId},
+    core::{
+        Network, NetworkError, Neuron, NeuronError, NeuronId, NeuronRole, Polarity, SimTime,
+        Synapse, SynapseError, SynapseId,
+    },
     math::Position3D,
     primitives::Weight,
 };
@@ -197,10 +200,16 @@ impl LayeredPlan {
                     spec.config,
                     self.start_time,
                 )
-                .map_err(|error| LayeredError::Neuron { layer: layer_index, error })?;
+                .map_err(|error| LayeredError::Neuron {
+                    layer: layer_index,
+                    error,
+                })?;
                 network
                     .add_neuron(neuron)
-                    .map_err(|error| LayeredError::Network { layer: layer_index, error })?;
+                    .map_err(|error| LayeredError::Network {
+                        layer: layer_index,
+                        error,
+                    })?;
                 ids.push(id);
             }
             layers.push(ids);
@@ -215,11 +224,18 @@ impl LayeredPlan {
             if self.connections.lateral {
                 let width = layers[layer_index].len();
                 for (source_index, &source) in layers[layer_index].iter().enumerate() {
-                    for target_index in select_targets(source_index, width, self.connections.fan_out)
+                    for target_index in
+                        select_targets(source_index, width, self.connections.fan_out)
                     {
                         let target = layers[layer_index][target_index];
                         if target != source {
-                            self.connect(&mut network, source, target, &mut next_synapse, layer_index)?;
+                            self.connect(
+                                &mut network,
+                                source,
+                                target,
+                                &mut next_synapse,
+                                layer_index,
+                            )?;
                         }
                     }
                 }
@@ -231,13 +247,16 @@ impl LayeredPlan {
                 if !enabled {
                     continue;
                 }
-                let Some(next) = layer_index.checked_add(offset).and_then(|index| layers.get(index))
+                let Some(next) = layer_index
+                    .checked_add(offset)
+                    .and_then(|index| layers.get(index))
                 else {
                     continue;
                 };
                 let width = next.len();
                 for (source_index, &source) in layers[layer_index].iter().enumerate() {
-                    for target_index in select_targets(source_index, width, self.connections.fan_out)
+                    for target_index in
+                        select_targets(source_index, width, self.connections.fan_out)
                     {
                         self.connect(
                             &mut network,
@@ -253,7 +272,8 @@ impl LayeredPlan {
                 let previous = &layers[layer_index - 1];
                 let width = previous.len();
                 for (source_index, &source) in layers[layer_index].iter().enumerate() {
-                    for target_index in select_targets(source_index, width, self.connections.fan_out)
+                    for target_index in
+                        select_targets(source_index, width, self.connections.fan_out)
                     {
                         self.connect(
                             &mut network,
@@ -379,7 +399,10 @@ impl fmt::Display for LayeredError {
             Self::EmptyPlan => write!(formatter, "layered plan declares no layer"),
             Self::ZeroWidth { layer } => write!(formatter, "layer {layer} has zero neurons"),
             Self::InvalidGeometry { field, value } => {
-                write!(formatter, "layered geometry {field} must be finite and non-negative, got {value}")
+                write!(
+                    formatter,
+                    "layered geometry {field} must be finite and non-negative, got {value}"
+                )
             }
             Self::IdentityOverflow => write!(formatter, "layered identities exhausted u64"),
             Self::Neuron { layer, error } => write!(formatter, "layer {layer}: {error}"),
@@ -439,8 +462,14 @@ mod tests {
         assert_eq!(built.layer_count(), 2);
         assert_eq!(built.network().neuron_count(), 5);
         assert_eq!(built.network().synapse_count(), 6);
-        assert_eq!(built.layer_neuron_ids(0), Some(&[NeuronId(1), NeuronId(2), NeuronId(3)][..]));
-        assert_eq!(built.layer_neuron_ids(1), Some(&[NeuronId(4), NeuronId(5)][..]));
+        assert_eq!(
+            built.layer_neuron_ids(0),
+            Some(&[NeuronId(1), NeuronId(2), NeuronId(3)][..])
+        );
+        assert_eq!(
+            built.layer_neuron_ids(1),
+            Some(&[NeuronId(4), NeuronId(5)][..])
+        );
     }
 
     #[test]

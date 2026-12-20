@@ -33,7 +33,7 @@
 //!   a hard cut-off, not as a straight-through gate.
 
 use crate::runtime::iterative::{
-    logistic, EdgeTable, RoutingConfig, RoutingError, RoutingMode, SignalChannel,
+    EdgeTable, RoutingConfig, RoutingError, RoutingMode, SignalChannel, logistic,
 };
 
 use super::gradients::{GradientError, Gradients};
@@ -148,8 +148,7 @@ impl StraightThroughBackward {
             transport[source_row] += row_seed * gate * amplitude;
             gated_sums[target_row] += row_seed * amplitude * source_output * gate;
 
-            let slope =
-                self.score_slope(source_output, target_output) * controls[target_row];
+            let slope = self.score_slope(source_output, target_output) * controls[target_row];
             if slope == 0.0 {
                 continue;
             }
@@ -227,7 +226,8 @@ impl BackwardKernel for StraightThroughBackward {
 
                 gradients.edge_weights_mut()[edge] += row_seed * gate * source_output * sensitivity;
 
-                let slope = self.score_slope(source_output, target_output) * controls[*target as usize];
+                let slope =
+                    self.score_slope(source_output, target_output) * controls[*target as usize];
                 if slope == 0.0 {
                     continue;
                 }
@@ -384,7 +384,10 @@ mod tests {
         assert_eq!(gates[0], 0.0, "the amplitude edge is below the threshold");
 
         let gradients = kernel(&table, routing)
-            .backward(&tape(vec![step(outputs_before, gates)]), &OutputGradient::ones(3))
+            .backward(
+                &tape(vec![step(outputs_before, gates)]),
+                &OutputGradient::ones(3),
+            )
             .expect("matching shapes");
 
         assert_eq!(gradients.edge_weights(), [0.0, 0.0]);
@@ -492,9 +495,7 @@ mod tests {
         let seed = OutputGradient::new(vec![0.5, 4.0, -1.0]);
 
         let kernel = kernel(&table, routing);
-        let seeds = kernel
-            .row_seeds(&recorded, &seed)
-            .expect("matching shapes");
+        let seeds = kernel.row_seeds(&recorded, &seed).expect("matching shapes");
         let transport = &seeds[0];
 
         let loss = |outputs: &[f32]| -> f64 {

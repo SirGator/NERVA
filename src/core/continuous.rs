@@ -1,7 +1,7 @@
 
-//! Continuous differentiable neuron dynamics.
-//!
-//! Independent of biological time, spikes and refractory periods.
+ //! Continuous differentiable neuron dynamics.
+ //!
+ //! Independent of biological time, spikes and refractory periods.
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Activation {
@@ -29,11 +29,7 @@ impl Activation {
                 1.0 - y * y
             }
             Self::Relu => {
-                if x > 0.0 {
-                    1.0
-                } else {
-                    0.0
-                }
+                if x > 0.0 { 1.0 } else { 0.0 }
             }
             Self::Silu => {
                 let s = sigmoid(x);
@@ -85,8 +81,14 @@ pub struct ContinuousGradient {
 }
 
 impl ContinuousParams {
-    pub fn forward(self, previous: f32, input: f32) -> ContinuousStep {
-        let z = self.memory * previous + input + self.bias;
+    pub fn forward(
+        self,
+        previous: f32,
+        input: f32,
+    ) -> ContinuousStep {
+        let z = self.memory * previous
+            + input
+            + self.bias;
 
         ContinuousStep {
             previous,
@@ -95,8 +97,15 @@ impl ContinuousParams {
         }
     }
 
-    pub fn backward(self, step: ContinuousStep, output_gradient: f32) -> ContinuousGradient {
-        let dz = output_gradient * self.activation.derivative(step.pre_activation);
+    pub fn backward(
+        self,
+        step: ContinuousStep,
+        output_gradient: f32,
+    ) -> ContinuousGradient {
+        let dz = output_gradient
+            * self.activation.derivative(
+                step.pre_activation
+            );
 
         ContinuousGradient {
             previous: dz * self.memory,
@@ -135,12 +144,17 @@ mod tests {
             Activation::Silu,
         ] {
             for x in [-2.0, -0.5, 0.5, 2.0] {
-                let numerical = (activation.forward(x + epsilon) - activation.forward(x - epsilon))
-                    / (2.0 * epsilon);
+                let numerical = (
+                    activation.forward(x + epsilon)
+                    - activation.forward(x - epsilon)
+                ) / (2.0 * epsilon);
 
-                let analytical = activation.derivative(x);
+                let analytical =
+                    activation.derivative(x);
 
-                assert!((numerical - analytical).abs() < 1e-3);
+                assert!(
+                    (numerical - analytical).abs() < 1e-3
+                );
             }
         }
     }
@@ -160,9 +174,10 @@ mod tests {
         let step = params.forward(previous, input);
         let gradient = params.backward(step, 1.0);
 
-        let numerical = (params.forward(previous, input + epsilon).output
-            - params.forward(previous, input - epsilon).output)
-            / (2.0 * epsilon);
+        let numerical = (
+            params.forward(previous, input + epsilon).output
+            - params.forward(previous, input - epsilon).output
+        ) / (2.0 * epsilon);
 
         assert!((gradient.input - numerical).abs() < 1e-3);
     }

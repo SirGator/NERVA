@@ -224,7 +224,10 @@ impl fmt::Display for HaltingError {
                 "min_steps {min_steps} exceeds max_steps {max_steps}"
             ),
             Self::InvalidTolerance(value) => {
-                write!(formatter, "tolerance must be finite and non-negative, got {value}")
+                write!(
+                    formatter,
+                    "tolerance must be finite and non-negative, got {value}"
+                )
             }
         }
     }
@@ -260,8 +263,8 @@ mod tests {
 
     #[test]
     fn convergence_stops_after_the_minimum_when_outputs_settle() {
-        let controller = HaltingController::new(HaltingConfig::convergence(2, 8, 1e-3))
-            .expect("valid config");
+        let controller =
+            HaltingController::new(HaltingConfig::convergence(2, 8, 1e-3)).expect("valid config");
 
         assert_eq!(
             controller.decide(1, 0.0, 10, &[], None),

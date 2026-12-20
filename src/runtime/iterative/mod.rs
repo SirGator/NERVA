@@ -23,6 +23,6 @@ pub use halting::{
     HaltReason, HaltScorer, HaltingConfig, HaltingController, HaltingDecision, HaltingError,
     HaltingMode,
 };
-pub use routing::{logistic, EdgeTable, RoutingConfig, RoutingError, RoutingMode, SignalChannel};
+pub use routing::{EdgeTable, RoutingConfig, RoutingError, RoutingMode, SignalChannel, logistic};
 pub use state::{OutputReadout, StepState};
 pub use structure::{StructuralError, StructuralOutcome, StructuralPlan};

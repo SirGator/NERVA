@@ -111,7 +111,10 @@ fn gated_loss(
                 continue;
             }
             total += f64::from(
-                seed.rows[*target as usize] * gate * amplitude * step.outputs_before[*source as usize],
+                seed.rows[*target as usize]
+                    * gate
+                    * amplitude
+                    * step.outputs_before[*source as usize],
             );
         }
     }
@@ -143,7 +146,10 @@ fn a_tape_records_every_step_of_a_run() {
 
     assert_eq!(tape.len(), 3);
     assert_eq!(tape.steps()[0].outputs_before, initial);
-    assert_eq!(tape.steps()[1].outputs_before, tape.steps()[0].outputs_after);
+    assert_eq!(
+        tape.steps()[1].outputs_before,
+        tape.steps()[0].outputs_after
+    );
     assert_eq!(tape.steps()[2].delivered.len(), 2);
     assert!(tape.steps().iter().all(|step| step.time > SimTime::ZERO));
     assert_eq!(
@@ -305,12 +311,10 @@ fn weight_gradients_match_finite_differences_of_the_amplitudes() {
                 .expect("synapse exists")
                 .set_weight(Weight::new(current + delta).expect("valid magnitude"))
                 .expect("writable weight");
-            let table =
-                EdgeTable::from_network(&network, None, &channels).expect("valid graph");
+            let table = EdgeTable::from_network(&network, None, &channels).expect("valid graph");
             gated_loss(&table, &routing, &tape, &seed)
         };
-        let numeric =
-            (weight_loss(epsilon) - weight_loss(-epsilon)) / (2.0 * f64::from(epsilon));
+        let numeric = (weight_loss(epsilon) - weight_loss(-epsilon)) / (2.0 * f64::from(epsilon));
         let analytic = f64::from(gradients.edge_weights()[edge]);
         assert!(
             (numeric - analytic).abs() <= 1e-3 * (1.0 + analytic.abs()),
@@ -341,9 +345,8 @@ fn an_optimizer_updates_magnitudes_inside_their_bounds() {
     let max = Weight::new(1.0).expect("valid magnitude");
     let mut routing = execution.config().routing;
     let edges = execution.edges().clone();
-    let mut parameters =
-        ParameterBuffers::from_execution(execution.network(), &edges, &routing)
-            .expect("readable parameters");
+    let mut parameters = ParameterBuffers::from_execution(execution.network(), &edges, &routing)
+        .expect("readable parameters");
     let mut optimizer = AdamW::new(0.05, 0.9, 0.999, 1e-8, 0.0).expect("valid optimizer");
 
     optimizer
@@ -464,7 +467,10 @@ fn optimizer_state_survives_a_topology_change() {
 
     // Edge order is the synapse order of the graph: the survivor first, the
     // new connection second.
-    assert_eq!(execution.edges().synapse_ids(), [SynapseId(1), SynapseId(3)]);
+    assert_eq!(
+        execution.edges().synapse_ids(),
+        [SynapseId(1), SynapseId(3)]
+    );
     assert_eq!(optimizer.parameter_updates()[..2], [3, 1]);
     assert!(
         optimizer.first_moments()[0] > optimizer.first_moments()[1],

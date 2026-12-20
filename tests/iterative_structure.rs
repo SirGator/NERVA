@@ -87,7 +87,10 @@ fn a_plan_applies_births_and_removals() {
     assert_eq!(outcome.synapses_added, 1);
     assert_eq!(outcome.synapses_removed, 1);
     assert_eq!(outcome.neurons_removed, 0);
-    assert_eq!(topology(&execution), (3, 2, vec![SynapseId(1), SynapseId(3)]));
+    assert_eq!(
+        topology(&execution),
+        (3, 2, vec![SynapseId(1), SynapseId(3)])
+    );
     assert_eq!(execution.edges().rows(), 3);
     execution.run(&[]).expect("the new topology runs");
 }
@@ -205,6 +208,11 @@ fn an_empty_plan_changes_nothing() {
 
     assert!(plan.is_empty());
     assert_eq!(plan.len(), 0);
-    assert_eq!(plan.apply(&mut execution).expect("empty plan").neurons_added, 0);
+    assert_eq!(
+        plan.apply(&mut execution)
+            .expect("empty plan")
+            .neurons_added,
+        0
+    );
     assert_eq!(topology(&execution), before);
 }

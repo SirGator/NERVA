@@ -227,7 +227,10 @@ impl StateTensor {
     /// This is the same validation the authoritative neuron applies before
     /// publishing a state, so a device buffer cannot smuggle an invalid record
     /// back into the graph.
-    pub fn validate(&self, params: &[crate::core::NeuronDynamicsParams]) -> Result<(), ComputeError> {
+    pub fn validate(
+        &self,
+        params: &[crate::core::NeuronDynamicsParams],
+    ) -> Result<(), ComputeError> {
         if params.len() != self.rows {
             return Err(ComputeError::InvalidBatch {
                 reason: "parameter count differs from state rows",
@@ -339,6 +342,10 @@ mod tests {
 
         let mut broken = resting_state();
         broken.membrane_potential = f32::NAN;
-        assert!(StateTensor::from_states(&[broken]).validate(&[params]).is_err());
+        assert!(
+            StateTensor::from_states(&[broken])
+                .validate(&[params])
+                .is_err()
+        );
     }
 }

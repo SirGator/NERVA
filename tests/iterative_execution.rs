@@ -76,8 +76,15 @@ fn every_connection_reads_the_previous_step() {
     assert_eq!(first.time, SimTime::from_micros(1_000));
     assert_eq!(first.active_edges, 2);
     assert_eq!(first.aggregated_edges, 2);
-    assert_eq!(first.gates, vec![1.0, 1.0], "static routing records full gates");
-    assert!(execution.outputs()[0] > 0.0, "external input reaches layer 0");
+    assert_eq!(
+        first.gates,
+        vec![1.0, 1.0],
+        "static routing records full gates"
+    );
+    assert!(
+        execution.outputs()[0] > 0.0,
+        "external input reaches layer 0"
+    );
     assert_eq!(
         execution.outputs()[1],
         0.0,
@@ -168,7 +175,9 @@ fn budget_halting_stops_once_updates_are_spent() {
         },
     )
     .expect("valid graph");
-    let report = execution.run(&[(NeuronId(1), 25.0)]).expect("run completes");
+    let report = execution
+        .run(&[(NeuronId(1), 25.0)])
+        .expect("run completes");
 
     assert_eq!(report.halt, HaltReason::BudgetExhausted);
     assert_eq!(report.updates, 4);
@@ -253,7 +262,10 @@ fn sparse_routing_skips_edges_instead_of_aggregating_zeros() {
         .expect("run completes");
 
     let first = &report.step_reports[0];
-    assert_eq!(first.active_edges, 0, "resting outputs fall below the threshold");
+    assert_eq!(
+        first.active_edges, 0,
+        "resting outputs fall below the threshold"
+    );
     assert_eq!(first.aggregated_edges, 0);
     assert!(first.gates.iter().all(|gate| *gate == 0.0));
     assert!(first.delivered.iter().all(|amplitude| *amplitude == 0.0));
@@ -347,7 +359,9 @@ fn reset_restores_the_initial_state() {
     let mut execution = IterativeExecution::new(cyclic_network(), config(3)).expect("valid graph");
     let initial = execution.outputs().to_vec();
 
-    execution.run(&[(NeuronId(1), 15.0)]).expect("run completes");
+    execution
+        .run(&[(NeuronId(1), 15.0)])
+        .expect("run completes");
     assert_ne!(execution.outputs(), initial);
 
     execution.reset().expect("snapshot is valid");
@@ -381,5 +395,10 @@ fn layered_construction_feeds_iterative_execution() {
     assert_eq!(report.steps, 4);
     assert_eq!(execution.neuron_ids().len(), 6);
     assert!(report.outputs.iter().all(|output| output.is_finite()));
-    assert!(report.step_reports.iter().all(|step| step.max_output_delta.is_finite()));
+    assert!(
+        report
+            .step_reports
+            .iter()
+            .all(|step| step.max_output_delta.is_finite())
+    );
 }

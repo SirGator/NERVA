@@ -188,9 +188,9 @@ impl EdgeTable {
 
         for synapse in network.synapses() {
             let id = synapse.id();
-            let source_neuron = network.neuron(synapse.pre()).ok_or(
-                RoutingError::Network(NetworkError::MissingPresynapticNeuron(synapse.pre())),
-            )?;
+            let source_neuron = network.neuron(synapse.pre()).ok_or(RoutingError::Network(
+                NetworkError::MissingPresynapticNeuron(synapse.pre()),
+            ))?;
             let polarity = source_neuron.polarity();
             let channel = channels
                 .get(&id)
@@ -219,12 +219,12 @@ impl EdgeTable {
                     <= 1e-6 * amplitude.abs().max(1.0),
                 "amplitude must stay linear in the weight magnitude"
             );
-            let source = table.row_of(synapse.pre()).ok_or(
-                RoutingError::Network(NetworkError::MissingPresynapticNeuron(synapse.pre())),
-            )?;
-            let target = table.row_of(synapse.post()).ok_or(
-                RoutingError::Network(NetworkError::MissingPostsynapticNeuron(synapse.post())),
-            )?;
+            let source = table.row_of(synapse.pre()).ok_or(RoutingError::Network(
+                NetworkError::MissingPresynapticNeuron(synapse.pre()),
+            ))?;
+            let target = table.row_of(synapse.post()).ok_or(RoutingError::Network(
+                NetworkError::MissingPostsynapticNeuron(synapse.post()),
+            ))?;
 
             table.sources.push(source as u32);
             table.targets.push(target as u32);
@@ -405,7 +405,9 @@ impl fmt::Display for RoutingError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Network(error) => write!(formatter, "routing graph error: {error}"),
-            Self::UnknownSynapse(id) => write!(formatter, "routing references unknown synapse {id}"),
+            Self::UnknownSynapse(id) => {
+                write!(formatter, "routing references unknown synapse {id}")
+            }
             Self::ChannelPolarityMismatch {
                 synapse,
                 channel,
@@ -415,7 +417,10 @@ impl fmt::Display for RoutingError {
                 "synapse {synapse} cannot use channel {channel:?} with source polarity {polarity:?}"
             ),
             Self::NonFiniteParameter { field, value } => {
-                write!(formatter, "routing parameter {field} must be finite, got {value}")
+                write!(
+                    formatter,
+                    "routing parameter {field} must be finite, got {value}"
+                )
             }
             Self::InvalidSparsityThreshold(value) => write!(
                 formatter,

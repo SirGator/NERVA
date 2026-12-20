@@ -47,7 +47,9 @@ impl TrainingCheckpoint {
             step,
             synapse_ids: edges.synapse_ids().iter().map(|id| id.get()).collect(),
             values: parameters.values().to_vec(),
-            first_moments: optimizer.map(|state| state.first_moments().to_vec()).unwrap_or_default(),
+            first_moments: optimizer
+                .map(|state| state.first_moments().to_vec())
+                .unwrap_or_default(),
             second_moments: optimizer
                 .map(|state| state.second_moments().to_vec())
                 .unwrap_or_default(),
@@ -135,7 +137,10 @@ impl fmt::Display for CheckpointError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::TopologyMismatch => {
-                write!(formatter, "checkpoint does not match the current edge table")
+                write!(
+                    formatter,
+                    "checkpoint does not match the current edge table"
+                )
             }
             Self::Shape { expected, found } => write!(
                 formatter,

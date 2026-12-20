@@ -119,8 +119,16 @@ mod tests {
     #[test]
     fn delta_reports_the_largest_change() {
         let mut state = StepState::new(SimTime::ZERO, 3, 2);
-        state.advance(SimTime::from_micros(1), vec![1.0, -2.0, 0.5], vec![1.0, 1.0]);
-        state.advance(SimTime::from_micros(2), vec![1.5, -2.0, 0.5], vec![1.0, 1.0]);
+        state.advance(
+            SimTime::from_micros(1),
+            vec![1.0, -2.0, 0.5],
+            vec![1.0, 1.0],
+        );
+        state.advance(
+            SimTime::from_micros(2),
+            vec![1.5, -2.0, 0.5],
+            vec![1.0, 1.0],
+        );
 
         assert_eq!(state.step(), 2);
         assert_eq!(state.time(), SimTime::from_micros(2));
@@ -161,7 +169,10 @@ mod tests {
             OutputReadout::RestingDeviation.read(&state, &params),
             -60.0 - params.resting_potential
         );
-        assert_eq!(OutputReadout::MembranePotential.read(&state, &params), -60.0);
+        assert_eq!(
+            OutputReadout::MembranePotential.read(&state, &params),
+            -60.0
+        );
         assert_eq!(OutputReadout::ActivityTrace.read(&state, &params), 2.0);
         assert_eq!(OutputReadout::InputTrace.read(&state, &params), 3.0);
     }

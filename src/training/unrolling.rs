@@ -6,10 +6,7 @@
 //! keeps a single neuron implementation: a model supplies a [`BackwardKernel`]
 //! instead of a second differentiable cell.
 
-use crate::{
-    core::SimTime,
-    runtime::iterative::IterativeReport,
-};
+use crate::{core::SimTime, runtime::iterative::IterativeReport};
 
 use super::gradients::{GradientError, Gradients};
 

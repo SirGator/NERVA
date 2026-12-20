@@ -36,11 +36,7 @@ impl IterativeMetrics {
             deltas.iter().sum::<f32>() / deltas.len() as f32
         };
         let max_delta = deltas.iter().copied().fold(0.0_f32, f32::max);
-        let output_min = report
-            .outputs
-            .iter()
-            .copied()
-            .fold(f32::INFINITY, f32::min);
+        let output_min = report.outputs.iter().copied().fold(f32::INFINITY, f32::min);
         let output_max = report
             .outputs
             .iter()
@@ -63,8 +59,16 @@ impl IterativeMetrics {
                 .sum(),
             mean_delta,
             max_delta,
-            output_min: if report.outputs.is_empty() { 0.0 } else { output_min },
-            output_max: if report.outputs.is_empty() { 0.0 } else { output_max },
+            output_min: if report.outputs.is_empty() {
+                0.0
+            } else {
+                output_min
+            },
+            output_max: if report.outputs.is_empty() {
+                0.0
+            } else {
+                output_max
+            },
             mean_gate,
             inactive_gates: gates.iter().filter(|gate| **gate <= 0.0).count(),
             edges: gates.len(),
@@ -139,8 +143,8 @@ impl IterativeMetrics {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::runtime::iterative::{StepReport, HaltingDecision};
     use crate::core::SimTime;
+    use crate::runtime::iterative::{HaltingDecision, StepReport};
 
     fn report() -> IterativeReport {
         IterativeReport {

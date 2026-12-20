@@ -2,12 +2,12 @@
 
 /// Complete equal-timestamp event batches.
 pub mod event_batch;
-/// Synchronous iterative execution over the same graph.
-pub mod iterative;
 /// Runtime-only recurring-maintenance booking registry.
 mod homeostasis_booking;
 /// Runtime-only autonomous-spike booking registry.
 mod intrinsic_booking;
+/// Synchronous iterative execution over the same graph.
+pub mod iterative;
 /// Optional bounded local-learning observations.
 pub mod learning_audit;
 /// Opt-in distributions and host wall-clock measurements.

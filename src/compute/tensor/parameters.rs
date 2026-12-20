@@ -142,10 +142,7 @@ impl ParameterTensor {
     }
 
     /// Checks that a state tensor matches these parameter rows.
-    pub fn validate_states(
-        &self,
-        states: &super::state::StateTensor,
-    ) -> Result<(), ComputeError> {
+    pub fn validate_states(&self, states: &super::state::StateTensor) -> Result<(), ComputeError> {
         states.validate(&self.to_params())
     }
 }
@@ -178,9 +175,8 @@ mod tests {
 
     #[test]
     fn rows_outside_the_tensor_are_absent() {
-        let tensor = ParameterTensor::from_params(&[NeuronDynamicsParams::from(
-            &NeuronConfig::default(),
-        )]);
+        let tensor =
+            ParameterTensor::from_params(&[NeuronDynamicsParams::from(&NeuronConfig::default())]);
 
         assert!(tensor.params(1).is_none());
         assert!(tensor.float(0, PARAM_FLOAT_FIELDS).is_none());
