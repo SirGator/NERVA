@@ -129,6 +129,8 @@ pub enum GradientError {
         /// Provided number of rows.
         found: usize,
     },
+    /// A step lacks continuous transition records.
+    MissingContinuousStep,
     /// A gradient entry is NaN or infinite.
     NonFinite,
 }
@@ -144,6 +146,9 @@ impl fmt::Display for GradientError {
                 formatter,
                 "gradient shape mismatch: expected {expected} rows, found {found}"
             ),
+            Self::MissingContinuousStep => {
+                write!(formatter, "tape step has no continuous transition")
+            }
             Self::NonFinite => write!(formatter, "gradient contains a non-finite entry"),
         }
     }

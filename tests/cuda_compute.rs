@@ -433,3 +433,540 @@ fn cuda_runs_endogenous_chemistry_delayed_learning_and_short_term_release() {
         max_error
     );
 }
+
+#[test]
+#[ignore = "requires NVIDIA GPU and NVRTC; run explicitly with --ignored --nocapture"]
+fn continuous_tensors_match_cpu_for_every_activation() {
+    use nerva::core::{
+        continuous::{Activation, ContinuousInput, ContinuousParams, SlowState},
+        gated::UpdateGate,
+        stochastic::{AdditiveNoise, NoiseDistribution},
+    };
+
+    let mut gpu = CudaCompute::new(0).expect("working CUDA");
+    let mut random = Random(31);
+    let inputs: Vec<_> = (0..4097)
+        .map(|_| ContinuousInput {
+            previous: 2.0 * random.next() - 1.0,
+            previous_slow: 2.0 * random.next() - 1.0,
+            input: 4.0 * random.next() - 2.0,
+            noise_sample: 2.0 * random.next() - 1.0,
+        })
+        .collect();
+    for activation in [
+        Activation::Identity,
+        Activation::Tanh,
+        Activation::Relu,
+        Activation::Silu,
+    ] {
+        let params = ContinuousParams {
+            activation,
+            memory: 0.4,
+            bias: 0.05,
+            slow: Some(SlowState {
+                retention: 0.8,
+                input_gain: 0.3,
+                coupling: 0.2,
+            }),
+            gate: Some(UpdateGate {
+                recurrent: -0.5,
+                input: 0.4,
+                bias: 0.03,
+            }),
+            noise: Some(AdditiveNoise {
+                distribution: NoiseDistribution::Uniform,
+                deviation: 0.1,
+            }),
+        };
+        let cpu = CpuCompute.continuous_step(params, &inputs).unwrap();
+        let device = gpu.continuous_step(params, &inputs).unwrap();
+        assert_eq!(device, gpu.continuous_step(params, &inputs).unwrap());
+        for (reference, actual) in cpu.into_iter().zip(device) {
+            assert!(reference.is_finite() && actual.is_finite());
+            let expected = params.backward_state(reference, 0.8, -0.2);
+            let gradient = params.backward_state(actual, 0.8, -0.2);
+            for (a, b) in [
+                (reference.output, actual.output),
+                (reference.pre_activation, actual.pre_activation),
+                (reference.slow, actual.slow),
+                (expected.previous, gradient.previous),
+                (expected.input, gradient.input),
+                (expected.previous_slow, gradient.previous_slow),
+                (expected.noise, gradient.noise),
+            ]
+            .into_iter()
+            .chain(expected.gate.into_iter().zip(gradient.gate))
+            .chain(expected.slow.into_iter().zip(gradient.slow))
+            {
+                assert!(
+                    (a - b).abs() <= ABS_TOLERANCE + REL_TOLERANCE * a.abs(),
+                    "{activation:?}: {a} vs {b}"
+                );
+            }
+        }
+    }
+    assert!(
+        gpu.continuous_step(ContinuousParams::default(), &[])
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+#[ignore = "requires NVIDIA GPU and NVRTC; run explicitly with --ignored --nocapture"]
+fn continuous_cuda_runs_the_synchronous_runtime() {
+    use nerva::{
+        core::continuous::ContinuousParams,
+        runtime::iterative::{HaltingConfig, IterativeConfig, IterativeExecution, RoutingConfig},
+    };
+
+    let mut graph = Network::new();
+    for id in 1..=2 {
+        graph
+            .add_neuron(
+                Neuron::new(
+                    NeuronId(id),
+                    Position3D::ORIGIN,
+                    Polarity::Excitatory,
+                    None,
+                    NeuronConfig::default(),
+                    SimTime::ZERO,
+                )
+                .unwrap(),
+            )
+            .unwrap();
+    }
+    for (id, from, to) in [(1, 1, 2), (2, 2, 1)] {
+        graph
+            .add_synapse(
+                Synapse::new(
+                    SynapseId(id),
+                    NeuronId(from),
+                    NeuronId(to),
+                    Weight::new(0.3).unwrap(),
+                    1,
+                    true,
+                )
+                .unwrap(),
+            )
+            .unwrap();
+    }
+    let config = IterativeConfig {
+        halting: HaltingConfig::fixed(4),
+        routing: RoutingConfig::adaptive(0.3, 0.5, 0.1),
+        ..IterativeConfig::default()
+    };
+    let params = ContinuousParams {
+        memory: 0.4,
+        ..ContinuousParams::default()
+    };
+    let mut cpu =
+        IterativeExecution::new_continuous(graph.clone(), config.clone(), params).unwrap();
+    let mut gpu = IterativeExecution::new_continuous(graph, config, params)
+        .unwrap()
+        .with_backend(Box::new(CudaCompute::new(0).expect("working CUDA")));
+
+    let input = [(NeuronId(1), 0.7)];
+    let a = cpu.run(&input).unwrap();
+    let b = gpu.run(&input).unwrap();
+    assert_eq!((a.steps, a.updates, a.halt), (b.steps, b.updates, b.halt));
+    for (a, b) in a.step_reports.iter().zip(&b.step_reports) {
+        assert_eq!(a.aggregated_edges, b.aggregated_edges);
+        for (&a, &b) in a.outputs.iter().zip(&b.outputs) {
+            assert!((a - b).abs() <= ABS_TOLERANCE + REL_TOLERANCE * a.abs());
+        }
+    }
+}
+
+#[cfg(feature = "tensor")]
+#[test]
+#[ignore = "requires NVIDIA GPU and NVRTC; run explicitly with --ignored --nocapture"]
+fn spiking_tensor_transitions_match_the_cpu_reference() {
+    use nerva::compute::tensor::{CpuTensorKernel, CudaTensorKernel, TensorBatch, TensorKernel};
+
+    let mut network = Network::new();
+    let id = NeuronId(1);
+    network
+        .add_neuron(
+            Neuron::new(
+                id,
+                Position3D::ORIGIN,
+                Polarity::Excitatory,
+                None,
+                NeuronConfig::default(),
+                SimTime::ZERO,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    let mut cpu = TensorBatch::from_network(&network, &[id]).unwrap();
+    let mut gpu = cpu.clone();
+    let mut cpu_kernel = CpuTensorKernel::new();
+    let mut gpu_kernel = CudaTensorKernel::new(0).expect("working CUDA");
+    let time = SimTime::from_micros(1000);
+    cpu_kernel.advance(&mut cpu, time).unwrap();
+    gpu_kernel.advance(&mut gpu, time).unwrap();
+    let mut cpu_input = FlatNeuronInputs::from_rows([(id, vec![25.0])]).unwrap();
+    let mut gpu_input = cpu_input.clone();
+    assert_eq!(
+        cpu_kernel
+            .integrate(&mut cpu, &mut cpu_input, time)
+            .unwrap(),
+        gpu_kernel
+            .integrate(&mut gpu, &mut gpu_input, time)
+            .unwrap(),
+    );
+    close(cpu.states(), gpu.states());
+}
+
+#[cfg(feature = "tensor")]
+#[test]
+#[ignore = "requires NVIDIA GPU and NVRTC; run explicitly with --ignored --nocapture"]
+fn affine_normalization_and_gradients_match_cpu_on_cuda() {
+    use nerva::compute::tensor::normalization::Normalization;
+
+    let gpu = CudaCompute::new(0).expect("working CUDA");
+    let mut random = Random(231);
+    let input: Vec<_> = (0..259 * 31).map(|_| 3.0 * random.next() - 0.9).collect();
+    let seed: Vec<_> = (0..input.len())
+        .map(|_| 2.0 * random.next() - 1.0)
+        .collect();
+    let scale: Vec<_> = (0..31).map(|_| random.next()).collect();
+    let shift: Vec<_> = (0..31).map(|_| random.next() - 0.5).collect();
+    let check = |actual: &[f32], expected: &[f32]| {
+        assert_eq!(actual.len(), expected.len());
+        for (&a, &b) in actual.iter().zip(expected) {
+            assert!(
+                (a - b).abs() <= ABS_TOLERANCE + REL_TOLERANCE * b.abs(),
+                "{a} vs {b}"
+            );
+        }
+    };
+    for kind in [Normalization::RmsNorm, Normalization::LayerNorm] {
+        for bias in [None, Some(shift.as_slice())] {
+            let epsilon = 1e-5;
+            let expected = kind.forward(&input, &scale, bias, epsilon).unwrap();
+            let actual = gpu.normalize(kind, &input, &scale, bias, epsilon).unwrap();
+            check(&actual, &expected);
+            let expected = kind.backward(&input, &scale, bias, epsilon, &seed).unwrap();
+            let actual = gpu
+                .normalize_backward(kind, &input, &scale, bias, epsilon, &seed)
+                .unwrap();
+            check(&actual.input, &expected.input);
+            check(&actual.scale, &expected.scale);
+            assert_eq!(actual.bias.is_some(), expected.bias.is_some());
+            if let (Some(a), Some(b)) = (actual.bias, expected.bias) {
+                check(&a, &b);
+            }
+        }
+        let empty = gpu
+            .normalize_backward(kind, &[], &scale, None, 1e-5, &[])
+            .unwrap();
+        assert_eq!(empty.scale, vec![0.0; scale.len()]);
+        assert!(
+            gpu.normalize(kind, &[f32::NAN], &[1.0], None, 1e-5)
+                .is_err()
+        );
+    }
+}
+
+#[cfg(feature = "tensor")]
+#[test]
+#[ignore = "requires NVIDIA GPU and NVRTC; run explicitly with --ignored --nocapture"]
+fn full_and_causal_attention_match_cpu_on_cuda() {
+    use nerva::compute::tensor::attention::{Attention, AttentionMask};
+
+    let gpu = CudaCompute::new(0).expect("working CUDA");
+    let mut random = Random(87);
+    let mut data = |len| {
+        (0..len)
+            .map(|_| 2.0 * random.next() - 0.9)
+            .collect::<Vec<_>>()
+    };
+    let query = data(17 * 7);
+    let key = data(23 * 7);
+    let value = data(23 * 5);
+    let seed = data(17 * 5);
+    let check = |actual: &[f32], expected: &[f32]| {
+        assert_eq!(actual.len(), expected.len());
+        for (&a, &b) in actual.iter().zip(expected) {
+            assert!(
+                (a - b).abs() <= ABS_TOLERANCE + REL_TOLERANCE * b.abs(),
+                "{a} vs {b}"
+            );
+        }
+    };
+    for mask in [
+        AttentionMask::Full,
+        AttentionMask::Causal { query_offset: 2 },
+    ] {
+        let expected = Attention::forward(&query, &key, &value, 7, 5, mask).unwrap();
+        let actual = gpu.attention(&query, &key, &value, 7, 5, mask).unwrap();
+        check(actual.output(), expected.output());
+        let reference = expected.backward(&seed).unwrap();
+        let result = actual.backward(&seed).unwrap();
+        check(&result.query, &reference.query);
+        check(&result.key, &reference.key);
+        check(&result.value, &reference.value);
+        if matches!(mask, AttentionMask::Causal { .. }) {
+            assert!(result.key[19 * 7..].iter().all(|&value| value == 0.0));
+            assert!(result.value[19 * 5..].iter().all(|&value| value == 0.0));
+        }
+    }
+    for bias_len in [1, 4, 24] {
+        let bias = data(bias_len);
+        let expected = Attention::forward_with_relative_bias(
+            &query, &key, &value, 7, 5, 2, &bias,
+        ).unwrap();
+        let actual = gpu.attention_with_relative_bias(
+            &query, &key, &value, 7, 5, 2, &bias,
+        ).unwrap();
+        check(actual.output(), expected.output());
+        let (reference, reference_bias) = expected.backward_with_relative_bias(&seed).unwrap();
+        let (result, result_bias) = actual.backward_with_relative_bias(&seed).unwrap();
+        check(&result.query, &reference.query);
+        check(&result.key, &reference.key);
+        check(&result.value, &reference.value);
+        check(&result_bias, &reference_bias);
+    }
+    let bias = [0.2, -0.4, 0.1];
+    let row = &query[..7];
+    for oldest in [0, 1, 11, 22] {
+        let chronological_keys = [&key[oldest * 7..], &key[..oldest * 7]].concat();
+        let chronological_values = [&value[oldest * 5..], &value[..oldest * 5]].concat();
+        let expected = gpu.attention_with_relative_bias(
+            row, &chronological_keys, &chronological_values, 7, 5, 22, &bias,
+        ).unwrap();
+        let actual = gpu.attention_ring_row(row, &key, &value, 5, oldest, &bias).unwrap();
+        assert_eq!(actual, expected.output());
+    }
+    assert!(gpu.attention_ring_row(row, &key, &value, 5, 23, &bias).is_err());
+    assert!(gpu.attention_ring_row(row, &key[..key.len() - 1], &value, 5, 0, &bias).is_err());
+    let mut long_window = gpu.attention_window(1_048_576, 7, 5, &bias).unwrap();
+    long_window.push(&key[..7], &value[..5]).unwrap();
+    assert_eq!(long_window.allocated_rows(), 16);
+    assert_eq!(long_window.attend(row).unwrap(), &value[..5]);
+    for capacity in [1, 4, 23, 65, 129] {
+        let mut ring = gpu.attention_window(capacity, 7, 5, &bias).unwrap();
+        assert_eq!(ring.allocated_rows(), capacity.min(16));
+        assert!(ring.attend(row).is_err());
+        assert!(ring.push(row, &[0.0; 4]).is_err());
+        for pos in 0..2 * capacity + 2 {
+            let source = pos % 23;
+            ring.push(&key[source * 7..][..7], &value[source * 5..][..5]).unwrap();
+            let start = (pos + 1).saturating_sub(capacity);
+            let keys: Vec<_> = (start..=pos)
+                .flat_map(|i| key[i % 23 * 7..][..7].iter().copied()).collect();
+            let values: Vec<_> = (start..=pos)
+                .flat_map(|i| value[i % 23 * 5..][..5].iter().copied()).collect();
+            let expected = gpu.attention_with_relative_bias(
+                row, &keys, &values, 7, 5, pos - start, &bias,
+            ).unwrap();
+            assert_eq!(ring.attend(row).unwrap(), expected.output());
+            let expected_rows = (pos + 1).max(16).next_power_of_two().min(capacity);
+            assert_eq!(ring.allocated_rows(), expected_rows);
+        }
+    }
+    for window in [1, 4, 12, 32] {
+        let mask = AttentionMask::SlidingCausal {
+            query_offset: 2,
+            window: std::num::NonZeroUsize::new(window).unwrap(),
+        };
+        let bias = [0.2, -0.4, 0.1];
+        let expected = Attention::forward_with_score_bias(&query, &key, &value, 7, 5, mask, &bias)
+            .unwrap();
+        let actual = gpu.attention_with_score_bias(&query, &key, &value, 7, 5, mask, &bias)
+            .unwrap();
+        check(actual.output(), expected.output());
+        let (reference, reference_bias) = expected.backward_with_relative_bias(&seed).unwrap();
+        let (result, result_bias) = actual.backward_with_relative_bias(&seed).unwrap();
+        check(&result.query, &reference.query);
+        check(&result.key, &reference.key);
+        check(&result.value, &reference.value);
+        check(&result_bias, &reference_bias);
+    }
+    {
+        // Exercise multiple lane strides per row and a partial final block.
+        let query = data(37 * 37);
+        let key = data(83 * 37);
+        let value = data(83 * 35);
+        let seed = data(37 * 35);
+        let bias = data(65);
+        let mask = AttentionMask::SlidingCausal {
+            query_offset: 40,
+            window: std::num::NonZeroUsize::new(72).unwrap(),
+        };
+        let expected = Attention::forward_with_score_bias(&query, &key, &value, 37, 35, mask, &bias)
+            .unwrap();
+        let actual = gpu.attention_with_score_bias(&query, &key, &value, 37, 35, mask, &bias)
+            .unwrap();
+        check(actual.output(), expected.output());
+        let (reference, reference_bias) = expected.backward_with_relative_bias(&seed).unwrap();
+        let (result, result_bias) = actual.backward_with_relative_bias(&seed).unwrap();
+        check(&result.query, &reference.query);
+        check(&result.key, &reference.key);
+        check(&result.value, &reference.value);
+        check(&result_bias, &reference_bias);
+    }
+    let empty = gpu
+        .attention(&[], &key, &value, 7, 5, AttentionMask::Full)
+        .unwrap();
+    assert!(empty.output().is_empty());
+    assert_eq!(empty.backward(&[]).unwrap().key, vec![0.0; key.len()]);
+    let bad = AttentionMask::Causal { query_offset: 8 };
+    assert!(gpu.attention(&query, &key, &value, 7, 5, bad).is_err());
+}
+
+#[test]
+#[ignore = "requires NVIDIA GPU and NVRTC; run explicitly with --ignored --nocapture"]
+fn packed_cuda_lanes_match_independent_runs_with_different_depths() {
+    use nerva::{
+        core::{
+            continuous::{ContinuousParams, SlowState},
+            stochastic::{AdditiveNoise, NoiseDistribution},
+        },
+        runtime::iterative::{HaltingConfig, IterativeConfig, IterativeExecution},
+    };
+
+    let make = |rows, steps, seed| {
+        let mut graph = Network::new();
+        for index in 1..=rows {
+            graph
+                .add_neuron(
+                    Neuron::new(
+                        NeuronId(index),
+                        Position3D::ORIGIN,
+                        Polarity::Excitatory,
+                        None,
+                        NeuronConfig::default(),
+                        SimTime::ZERO,
+                    )
+                    .unwrap(),
+                )
+                .unwrap();
+        }
+        let mut execution = IterativeExecution::new_continuous(
+            graph,
+            IterativeConfig {
+                halting: HaltingConfig::fixed(steps),
+                ..IterativeConfig::default()
+            },
+            ContinuousParams {
+                memory: 0.3,
+                slow: Some(SlowState {
+                    retention: 0.7,
+                    input_gain: 0.5,
+                    coupling: 0.2,
+                }),
+                noise: Some(AdditiveNoise {
+                    distribution: NoiseDistribution::Uniform,
+                    deviation: 0.03,
+                }),
+                ..ContinuousParams::default()
+            },
+        )
+        .unwrap();
+        execution.set_noise_stream_state(seed);
+        execution
+    };
+    let mut gpu = CudaCompute::new(0).expect("working CUDA");
+    let mut packed = [make(2, 1, 4), make(5, 4, 43), make(3, 2, 74)];
+    let mut reference = [make(2, 1, 4), make(5, 4, 43), make(3, 2, 74)];
+    let inputs = [
+        vec![(NeuronId(2), 0.7)],
+        vec![(NeuronId(4), 0.3)],
+        Vec::new(),
+    ];
+    let reports = IterativeExecution::run_inference_batch(&mut packed, &inputs, &mut gpu).unwrap();
+    for (((lane, reference), input), report) in
+        packed.iter().zip(&mut reference).zip(&inputs).zip(reports)
+    {
+        assert_eq!(report, reference.run_inference(input).unwrap());
+        assert_eq!(lane.noise_stream_state(), reference.noise_stream_state());
+        for (&a, &b) in lane
+            .outputs()
+            .iter()
+            .chain(lane.slow_states())
+            .zip(reference.outputs().iter().chain(reference.slow_states()))
+        {
+            assert!((a - b).abs() <= ABS_TOLERANCE + REL_TOLERANCE * b.abs());
+        }
+    }
+    let mut packed = [make(2, 1, 4), make(5, 4, 43), make(3, 2, 74)];
+    let reports = IterativeExecution::run_recorded_batch(&mut packed, &inputs, &mut gpu).unwrap();
+    for (((rows, steps, seed), input), report) in [(2, 1, 4), (5, 4, 43), (3, 2, 74)]
+        .into_iter()
+        .zip(&inputs)
+        .zip(reports)
+    {
+        let expected = make(rows, steps, seed)
+            .with_backend(Box::new(gpu.clone()))
+            .run(input)
+            .unwrap();
+        assert_eq!(report, expected);
+    }
+}
+
+#[test]
+#[ignore = "requires NVIDIA GPU and NVRTC; run explicitly with --ignored --nocapture"]
+fn continuous_cuda_clones_reuse_scratch_across_batch_sizes() {
+    use nerva::core::continuous::{ContinuousInput, ContinuousParams};
+
+    let backend = CudaCompute::new(0).expect("CUDA device");
+    std::thread::scope(|scope| {
+        for worker in 0..3 {
+            let mut device = backend.clone();
+            scope.spawn(move || {
+                let mut cpu = CpuCompute;
+                for (round, count) in [4, 97, 3, 257, 1, 84].into_iter().enumerate() {
+                    let params = ContinuousParams {
+                        memory: 0.1 * (round + 1) as f32,
+                        bias: (worker as f32 - 1.0) * 0.2,
+                        ..ContinuousParams::default()
+                    };
+                    let input: Vec<_> = (0..count)
+                        .map(|index| ContinuousInput {
+                            previous: index as f32 / count as f32,
+                            previous_slow: 0.0,
+                            input: 0.03 * (worker + index % 7) as f32,
+                            noise_sample: 0.0,
+                        })
+                        .collect();
+                    let reference = cpu.continuous_step(params, &input).unwrap();
+                    let observed = device.continuous_step(params, &input).unwrap();
+                    assert_eq!(observed.len(), count);
+                    for (reference, observed) in reference.iter().zip(observed) {
+                        assert!((reference.output - observed.output).abs() <= ABS_TOLERANCE);
+                    }
+                }
+            });
+        }
+    });
+}
+
+#[test]
+#[ignore = "requires NVIDIA GPU and NVRTC; run explicitly with --ignored --nocapture"]
+fn continuous_row_offsets_match_cpu_on_cuda() {
+    use nerva::core::continuous::{ContinuousInput, ContinuousParams};
+
+    let mut cuda = CudaCompute::new(0).expect("CUDA device");
+    let mut cpu = CpuCompute;
+    let params = ContinuousParams { bias: 0.1, ..ContinuousParams::default() };
+    let rows = [ContinuousInput {
+        previous: 0.4,
+        previous_slow: 0.0,
+        input: 0.2,
+        noise_sample: 0.0,
+    }; 8];
+    for count in [1, 8, 3] {
+        let offsets: Vec<_> = (0..count).map(|row| row as f32 * -0.11).collect();
+        let memory: Vec<_> = (0..count).map(|row| row as f32 * 0.13).collect();
+        let host = cpu.continuous_step_with_offsets(params, &rows[..count], &offsets, &memory).unwrap();
+        let device = cuda.continuous_step_with_offsets(params, &rows[..count], &offsets, &memory).unwrap();
+        assert_eq!(host.len(), device.len());
+        for (reference, observed) in host.iter().zip(device) {
+            assert!((reference.pre_activation - observed.pre_activation).abs() <= ABS_TOLERANCE);
+            assert!((reference.output - observed.output).abs() <= ABS_TOLERANCE);
+        }
+    }
+}

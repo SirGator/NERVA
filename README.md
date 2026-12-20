@@ -95,8 +95,14 @@ Optional Cargo features expose additional library modules:
 - `training`: tapes, gradient buffers, a reference backward kernel, optimizers, checkpoints
   and phase scheduling for iterative execution
 
-The iterative mode reuses `core::Network`, the neuron records and `ComputeBackend`; it adds
-no second neuron physics and leaves the event-driven simulation untouched. Gates are
+The iterative mode reuses `core::Network`. Its default cell mode uses the
+biological neuron records and `ComputeBackend`. To use differentiable cells,
+construct the graph with `IterativeExecution::new_continuous` and supply
+`ContinuousParams`. Continuous execution starts from zero activity and records
+local transitions for `StraightThroughBackward::backward_continuous`, which
+differentiates the cells, aggregation, and routing through the recorded steps.
+
+Gates are
 continuous in `[0, 1]`, polarity stays with the source neuron, and a hard step limit holds
 in every halting mode. Connections with a zero gate are skipped instead of aggregated as
 zeros, so sparse routing really saves work. Gradient training stays host-driven through
@@ -116,7 +122,9 @@ learning rate, and ends development on a reached budget, a settled topology, str
 changes that stopped paying off, or a hard evaluation cap. It carries no growth signal and no
 loss term, it never touches the step count, and its default values are placeholders rather
 than measured settings.
-`compute::tensor` currently runs on the CPU reference only.
+The tensor transition contract supports `CpuTensorKernel` and, with the
+`cuda` feature, `CudaTensorKernel`. Continuous iterative executions can
+select `CudaCompute` through the same compute backend API.
 
 The default build uses no external crate dependencies. The public API is in
 early development and may change between releases.
@@ -449,11 +457,10 @@ of identical CPU/GPU trajectories for arbitrary inputs. Explicit GPU tests
 require accessible hardware and NVRTC on the shared-library search path:
 
 ```bash
-cargo test --release --features cuda --test cuda_compute -- --ignored --nocapture --test-threads=1
+cargo test --release --features cuda,tensor,development --test cuda_compute -- --ignored --nocapture --test-threads=1
 ```
 
-Ordinary test runs leave these three hardware tests ignored instead of silently
-reporting a GPU pass. See [measured results and commands](docs/profiling.md).
+The explicit command runs the hardware tests, including continuous cells and the tensor adapter. See [measured results and commands](docs/profiling.md).
 
 Fixed-budget incoming competition is opt-in through
 `Simulation::with_incoming_competition(&population)`. It captures each target's

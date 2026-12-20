@@ -2,7 +2,10 @@
 
 use std::{error::Error, fmt};
 
-use crate::core::{NeuronError, NeuronId, SimTime, Spike};
+use crate::core::{
+    NeuronError, NeuronId, SimTime, Spike,
+    continuous::{ContinuousInput, ContinuousParams, ContinuousStep},
+};
 
 use super::{DenseNeuronBatch, FlatNeuronInputs};
 
@@ -32,6 +35,76 @@ pub trait ComputeBackend {
     /// Independent exact diagnostic copy; unsupported backends return `None`.
     fn diagnostic_fork(&self) -> Option<Box<dyn ComputeBackend>> {
         None
+    }
+
+    #[cfg(all(feature = "cuda", feature = "tensor"))]
+    fn supports_compact_continuous_inference(&self) -> bool {
+        false
+    }
+
+    /// Optional fused compact-graph reduction and transition. Input rows
+    /// contain pre-step state and noise. External amplitudes are appended
+    /// to the ordered gated sum on the device.
+    #[cfg(all(feature = "cuda", feature = "tensor"))]
+    fn compact_continuous_step(
+        &self,
+        _edges: &std::sync::Arc<crate::runtime::iterative::EdgeTable>,
+        _params: ContinuousParams,
+        _rows: &[ContinuousInput],
+        _gates: &[f32],
+        _external: &[(usize, f32)],
+        _bias_offsets: &[f32],
+        _memory_offsets: &[f32],
+    ) -> Result<Option<(Vec<ContinuousStep>, usize)>, ComputeError> {
+        Ok(None)
+    }
+
+    /// Advances a batch of continuous cells and records the transition data
+    /// used by the backward pass. The default uses the core reference.
+    fn continuous_step(
+        &mut self,
+        params: ContinuousParams,
+        rows: &[ContinuousInput],
+    ) -> Result<Vec<ContinuousStep>, ComputeError> {
+        Ok(rows
+            .iter()
+            .map(|row| {
+                params.forward_sample(row.previous, row.previous_slow, row.input, row.noise_sample)
+            })
+            .collect())
+    }
+
+    /// Runs one continuous batch with additional per-row bias offsets.
+    /// An empty slice selects the ordinary shared-parameter path.
+    fn continuous_step_with_biases(
+        &mut self,
+        params: ContinuousParams,
+        rows: &[ContinuousInput],
+        bias_offsets: &[f32],
+    ) -> Result<Vec<ContinuousStep>, ComputeError> {
+        self.continuous_step_with_offsets(params, rows, bias_offsets, &[])
+    }
+
+    /// Runs a continuous batch with optional additive bias and memory
+    /// offsets. Each nonempty offset slice follows the input row order.
+    fn continuous_step_with_offsets(
+        &mut self,
+        params: ContinuousParams,
+        rows: &[ContinuousInput],
+        bias_offsets: &[f32],
+        memory_offsets: &[f32],
+    ) -> Result<Vec<ContinuousStep>, ComputeError> {
+        if bias_offsets.is_empty() && memory_offsets.is_empty() {
+            return self.continuous_step(params, rows);
+        }
+        validate_continuous_offsets(params, rows.len(), bias_offsets, memory_offsets)?;
+        Ok(rows.iter().enumerate().map(|(index, row)| {
+            ContinuousParams {
+                bias: params.bias + bias_offsets.get(index).copied().unwrap_or_default(),
+                memory: params.memory + memory_offsets.get(index).copied().unwrap_or_default(),
+                ..params
+            }.forward_sample(row.previous, row.previous_slow, row.input, row.noise_sample)
+        }).collect())
     }
 
     /// Analytically advances all exported cells to the shared timestamp.
@@ -112,4 +185,21 @@ impl Error for ComputeError {
             _ => None,
         }
     }
+}
+
+
+pub(super) fn validate_continuous_offsets(
+    params: ContinuousParams,
+    rows: usize,
+    bias_offsets: &[f32],
+    memory_offsets: &[f32],
+) -> Result<(), ComputeError> {
+    for (offsets, base) in [(bias_offsets, params.bias), (memory_offsets, params.memory)] {
+        if !offsets.is_empty()
+            && (offsets.len() != rows || offsets.iter().any(|offset| !(base + offset).is_finite()))
+        {
+            return Err(ComputeError::InvalidBatch { reason: "invalid continuous parameter offsets" });
+        }
+    }
+    Ok(())
 }

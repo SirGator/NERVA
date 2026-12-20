@@ -11,6 +11,8 @@ pub mod dynamics;
 pub mod event;
 /// Stable identity wrapper types.
 pub mod ids;
+/// Update gates for continuous neurons.
+pub mod gated;
 /// Continuous intrinsic state and analytical local dynamics helpers.
 pub mod intrinsic;
 /// Sparse directed graph and synchronized adjacency indices.
@@ -33,6 +35,9 @@ pub use neuron::{HomeostaticState, Neuron, NeuronError, NeuronRole, Polarity};
 pub use short_term::{ShortTermConfig, ShortTermError, ShortTermState};
 pub use spike::Spike;
 pub use synapse::{Synapse, SynapseError};
+
+/// Additive noise for continuous neurons.
+pub mod stochastic;
 
 /// Passive receptor profiles, chemical identities and held cellular effects.
 pub mod modulation;

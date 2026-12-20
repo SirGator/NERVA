@@ -58,6 +58,37 @@ impl TensorKernel for CpuTensorKernel {
     }
 }
 
+/// CUDA implementation of the tensor transition contract.
+#[cfg(feature = "cuda")]
+pub struct CudaTensorKernel {
+    backend: crate::compute::CudaCompute,
+}
+
+#[cfg(feature = "cuda")]
+impl CudaTensorKernel {
+    pub fn new(ordinal: usize) -> Result<Self, ComputeError> {
+        Ok(Self {
+            backend: crate::compute::CudaCompute::new(ordinal)?,
+        })
+    }
+}
+
+#[cfg(feature = "cuda")]
+impl TensorKernel for CudaTensorKernel {
+    fn advance(&mut self, batch: &mut TensorBatch, time: SimTime) -> Result<(), ComputeError> {
+        transition::advance(batch, &mut self.backend, time)
+    }
+
+    fn integrate(
+        &mut self,
+        batch: &mut TensorBatch,
+        inputs: &mut FlatNeuronInputs,
+        time: SimTime,
+    ) -> Result<Vec<Spike>, ComputeError> {
+        transition::integrate(batch, &mut self.backend, inputs, time)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

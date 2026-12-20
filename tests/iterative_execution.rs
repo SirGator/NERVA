@@ -402,3 +402,101 @@ fn layered_construction_feeds_iterative_execution() {
             .all(|step| step.max_output_delta.is_finite())
     );
 }
+
+#[test]
+fn coordinate_probe_bounds_both_directions_of_a_sparse_gate_switch() {
+    use nerva::core::continuous::ContinuousParams;
+    use nerva::runtime::iterative::stability::{
+        StabilityError, continuous_coordinate_perturbation_probe,
+        continuous_weight_perturbation_probe,
+    };
+
+    let original = cyclic_network();
+    let mut changed = original.clone();
+    changed.synapse_mut(SynapseId(1)).unwrap()
+        .set_weight(Weight::new(0.1).unwrap()).unwrap();
+    let config = IterativeConfig {
+        routing: RoutingConfig::sparse(0.0, 1.0, 0.55),
+        ..config(8)
+    };
+    for (reference, perturbed) in [(original.clone(), changed.clone()), (changed, original)] {
+        let mut reference = IterativeExecution::new_continuous(
+            reference, config.clone(), ContinuousParams::default(),
+        ).unwrap();
+        let mut perturbed = IterativeExecution::new_continuous(
+            perturbed, config.clone(), ContinuousParams::default(),
+        ).unwrap();
+        assert!(matches!(
+            continuous_weight_perturbation_probe(&reference, &perturbed, 0.8, 1.0),
+            Err(StabilityError::UnavailableGain)
+        ));
+        let probe = continuous_coordinate_perturbation_probe(
+            &reference, &perturbed, 0.8, 1.0,
+        ).unwrap();
+        let mut budget = probe.equal_initial_coordinates();
+        let drive = [(NeuronId(1), 0.8)];
+        let mut switched = false;
+        for _ in 0..8 {
+            let previous = reference.outputs().to_vec();
+            let a = reference.run(&drive).unwrap();
+            let b = perturbed.run(&drive).unwrap();
+            for (a, b) in a.step_reports.iter().zip(&b.step_reports) {
+                switched |= (a.gates[1] == 0.0) != (b.gates[1] == 0.0);
+            }
+            probe.advance_coordinates(&mut budget, &previous, &a).unwrap();
+            for ((a, b), radius) in a.outputs.iter().zip(&b.outputs).zip(budget.activity()) {
+                assert!((f64::from(*a) - f64::from(*b)).abs() <= radius + 1e-6);
+            }
+        }
+        assert!(switched);
+    }
+}
+
+#[test]
+fn coordinate_probe_bounds_a_change_in_the_top_incoming_edge() {
+    use std::num::NonZeroUsize;
+
+    use nerva::core::continuous::ContinuousParams;
+    use nerva::runtime::iterative::stability::continuous_coordinate_perturbation_probe;
+
+    let mut original = Network::new();
+    for id in 1..=3 {
+        original.add_neuron(neuron(id, Polarity::Excitatory)).unwrap();
+    }
+    for (id, from, to) in [(1, 1, 1), (2, 1, 3), (3, 2, 3)] {
+        original.add_synapse(synapse(id, from, to)).unwrap();
+    }
+    let mut changed = original.clone();
+    changed.synapse_mut(SynapseId(1)).unwrap()
+        .set_weight(Weight::new(0.1).unwrap()).unwrap();
+    let config = IterativeConfig {
+        routing: RoutingConfig::soft(0.0, 1.0)
+            .with_incoming_budget(NonZeroUsize::new(1).unwrap()),
+        ..config(1)
+    };
+    for (reference, perturbed) in [(original.clone(), changed.clone()), (changed, original)] {
+        let mut reference = IterativeExecution::new_continuous(
+            reference, config.clone(), ContinuousParams::default(),
+        ).unwrap();
+        let mut perturbed = IterativeExecution::new_continuous(
+            perturbed, config.clone(), ContinuousParams::default(),
+        ).unwrap();
+        let probe = continuous_coordinate_perturbation_probe(
+            &reference, &perturbed, 0.5, 1.0,
+        ).unwrap();
+        let mut budget = probe.equal_initial_coordinates();
+        let inputs = [(NeuronId(1), 0.4), (NeuronId(2), 0.5)];
+        let mut switched = false;
+        for _ in 0..12 {
+            let previous = reference.outputs().to_vec();
+            let a = reference.run(&inputs).unwrap();
+            let b = perturbed.run(&inputs).unwrap();
+            switched |= (a.step_reports[0].gates[1] > 0.0) != (b.step_reports[0].gates[1] > 0.0);
+            probe.advance_coordinates(&mut budget, &previous, &a).unwrap();
+            for ((a, b), radius) in a.outputs.iter().zip(&b.outputs).zip(budget.activity()) {
+                assert!((f64::from(*a) - f64::from(*b)).abs() <= radius + 1e-6);
+            }
+        }
+        assert!(switched);
+    }
+}

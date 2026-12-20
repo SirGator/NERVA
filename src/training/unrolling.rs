@@ -6,7 +6,13 @@
 //! keeps a single neuron implementation: a model supplies a [`BackwardKernel`]
 //! instead of a second differentiable cell.
 
-use crate::{core::SimTime, runtime::iterative::IterativeReport};
+use crate::{
+    core::{
+        SimTime,
+        continuous::{ContinuousParams, ContinuousStep},
+    },
+    runtime::iterative::IterativeReport,
+};
 
 use super::gradients::{GradientError, Gradients};
 
@@ -31,6 +37,7 @@ pub struct UnrolledStep {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Tape {
     steps: Vec<UnrolledStep>,
+    continuous: Vec<Option<(ContinuousParams, Vec<ContinuousStep>)>>,
 }
 
 impl Tape {
@@ -44,25 +51,70 @@ impl Tape {
     /// `initial_outputs` are the outputs observed before the first step; every
     /// later step reads the outputs of its predecessor.
     pub fn from_report(report: &IterativeReport, initial_outputs: &[f32]) -> Self {
-        let mut steps = Vec::with_capacity(report.step_reports.len());
-        let mut previous = initial_outputs.to_vec();
+        let mut tape = Self::with_capacity(report.step_reports.len());
         for step in &report.step_reports {
-            steps.push(UnrolledStep {
+            let outputs_before = tape.outputs_before(step.continuous.as_ref(), initial_outputs);
+            tape.steps.push(UnrolledStep {
                 step: step.step,
                 time: step.time,
-                outputs_before: previous.clone(),
+                outputs_before,
                 outputs_after: step.outputs.clone(),
                 gates: step.gates.clone(),
                 delivered: step.delivered.clone(),
             });
-            previous = step.outputs.clone();
+            tape.continuous.push(step.continuous.clone());
         }
-        Self { steps }
+        tape
+    }
+
+    /// Consumes a completed run and reuses its recorded step buffers.
+    pub fn from_run(report: IterativeReport, initial_outputs: &[f32]) -> Self {
+        let mut tape = Self::with_capacity(report.step_reports.len());
+        for step in report.step_reports {
+            let outputs_before = tape.outputs_before(step.continuous.as_ref(), initial_outputs);
+            tape.steps.push(UnrolledStep {
+                step: step.step,
+                time: step.time,
+                outputs_before,
+                outputs_after: step.outputs,
+                gates: step.gates,
+                delivered: step.delivered,
+            });
+            tape.continuous.push(step.continuous);
+        }
+        tape
+    }
+
+    fn with_capacity(steps: usize) -> Self {
+        Self {
+            steps: Vec::with_capacity(steps),
+            continuous: Vec::with_capacity(steps),
+        }
+    }
+
+    fn outputs_before(
+        &self,
+        continuous: Option<&(ContinuousParams, Vec<ContinuousStep>)>,
+        initial: &[f32],
+    ) -> Vec<f32> {
+        if let Some((_, transitions)) = continuous {
+            transitions.iter().map(|cell| cell.previous).collect()
+        } else {
+            self.steps.last().map_or(initial, |step| step.outputs_after.as_slice()).to_vec()
+        }
     }
 
     /// Appends one recorded step.
     pub fn push(&mut self, step: UnrolledStep) {
         self.steps.push(step);
+        self.continuous.push(None);
+    }
+
+    pub(super) fn continuous_step(
+        &self,
+        index: usize,
+    ) -> Option<&(ContinuousParams, Vec<ContinuousStep>)> {
+        self.continuous[index].as_ref()
     }
 
     /// Recorded steps in execution order.
@@ -83,6 +135,7 @@ impl Tape {
     /// Drops every recorded step.
     pub fn clear(&mut self) {
         self.steps.clear();
+        self.continuous.clear();
     }
 }
 

@@ -152,6 +152,7 @@ mod tests {
             halt: HaltReason::Converged,
             step_reports: vec![
                 StepReport {
+                    continuous: None,
                     step: 1,
                     time: SimTime::from_micros(1_000),
                     max_output_delta: 2.0,
@@ -165,6 +166,7 @@ mod tests {
                     outputs: vec![1.0, -1.0],
                 },
                 StepReport {
+                    continuous: None,
                     step: 2,
                     time: SimTime::from_micros(2_000),
                     max_output_delta: 0.0,

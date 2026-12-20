@@ -478,3 +478,997 @@ fn optimizer_state_survives_a_topology_change() {
         optimizer.first_moments()
     );
 }
+
+#[test]
+fn continuous_bptt_matches_finite_differences_on_a_cycle() {
+    use nerva::core::{
+        continuous::{ContinuousParams, SlowState},
+        gated::UpdateGate,
+    };
+
+    let run = |[
+        memory,
+        bias,
+        amplitude,
+        weight,
+        recurrent,
+        gate_input,
+        gate_bias,
+        retention,
+        input_gain,
+        coupling,
+    ]: [f32; 10],
+               gated: bool,
+               multistate: bool| {
+        let gate = gated.then_some(UpdateGate {
+            recurrent,
+            input: gate_input,
+            bias: gate_bias,
+        });
+        let mut graph = cyclic_network();
+        graph
+            .synapse_mut(SynapseId(1))
+            .unwrap()
+            .set_weight(Weight::new(weight).unwrap())
+            .unwrap();
+        let mut execution = IterativeExecution::new_continuous(
+            graph,
+            IterativeConfig {
+                halting: HaltingConfig::fixed(4),
+                routing: RoutingConfig::adaptive(0.1, 0.7, 0.2),
+                ..IterativeConfig::default()
+            },
+            ContinuousParams {
+                memory,
+                bias,
+                gate,
+                slow: multistate.then_some(SlowState {
+                    retention,
+                    input_gain,
+                    coupling,
+                }),
+                ..ContinuousParams::default()
+            },
+        )
+        .unwrap();
+        let report = execution.run(&[(NeuronId(1), amplitude)]).unwrap();
+        assert_eq!(report.steps, 4);
+        let tape = Tape::from_report(&report, &[0.0; 2]);
+        let loss = report.outputs[1];
+        assert_eq!(execution.run(&[(NeuronId(1), amplitude)]).unwrap().steps, 4);
+        let derivatives = kernel(&execution)
+            .backward_continuous(&tape, &OutputGradient::new(vec![0.0, 1.0]))
+            .unwrap();
+        (loss, derivatives)
+    };
+
+    let values = [0.35, 0.07, 0.4, 0.5, 0.27, -0.3, 0.1, 0.85, 0.3, -0.4];
+    let epsilon = 1e-3;
+    for (gated, multistate) in [(false, false), (true, false), (false, true), (true, true)] {
+        let (loss, gradients) = run(values, gated, multistate);
+        assert!(loss > 0.0);
+        let analytical = [
+            gradients.memory,
+            gradients.bias,
+            gradients.input_seeds.iter().map(|row| row[0]).sum(),
+            gradients.graph.edge_weights()[0],
+            gradients.gate[0],
+            gradients.gate[1],
+            gradients.gate[2],
+            gradients.slow[0],
+            gradients.slow[1],
+            gradients.slow[2],
+        ];
+        for (index, expected) in analytical.into_iter().enumerate() {
+            let mut plus = values;
+            let mut minus = values;
+            plus[index] += epsilon;
+            minus[index] -= epsilon;
+            let numerical = (run(plus, gated, multistate).0 - run(minus, gated, multistate).0)
+                / (2.0 * epsilon);
+            assert!(
+                (numerical - expected).abs() < 2e-4,
+                "gated={gated}, multistate={multistate}, parameter {index}: {numerical} vs {expected}"
+            );
+        }
+    }
+}
+
+#[test]
+fn continuous_state_is_remapped_and_invalid_updates_are_rejected() {
+    use nerva::core::continuous::{Activation, ContinuousParams, SlowState};
+
+    let params = ContinuousParams {
+        activation: Activation::Identity,
+        slow: Some(SlowState {
+            retention: 0.8,
+            input_gain: 0.5,
+            coupling: 0.0,
+        }),
+        ..ContinuousParams::default()
+    };
+    let mut execution =
+        IterativeExecution::new_continuous(cyclic_network(), IterativeConfig::default(), params)
+            .unwrap();
+    let input_id = NeuronId(2);
+    execution.step(&[(input_id, 0.4)]).unwrap();
+    let state = execution.state().clone();
+    assert!(execution.step(&[(input_id, f32::NAN)]).is_err());
+    assert_eq!(*execution.state(), state);
+    assert_eq!(execution.slow_states(), &[0.0, 0.2]);
+    assert!(
+        execution
+            .set_continuous_params(ContinuousParams {
+                memory: f32::INFINITY,
+                ..params
+            })
+            .is_err()
+    );
+    assert_eq!(execution.continuous_params(), Some(params));
+
+    for id in [SynapseId(1), SynapseId(2)] {
+        execution.network_mut().remove_synapse(id).unwrap();
+    }
+    execution.network_mut().remove_neuron(NeuronId(1)).unwrap();
+    execution.network_mut().add_neuron(neuron(3)).unwrap();
+    execution.refresh_edges().unwrap();
+    assert_eq!(execution.outputs(), [0.4, 0.0]);
+    assert_eq!(execution.slow_states(), &[0.2, 0.0]);
+    execution.reset().unwrap();
+    assert_eq!(execution.outputs(), [0.0; 2]);
+    assert_eq!(execution.slow_states(), &[0.0; 2]);
+    assert_eq!(execution.state().time(), state.time());
+}
+
+#[test]
+fn convergence_accounts_for_the_internal_state() {
+    use nerva::core::{
+        continuous::{ContinuousParams, SlowState},
+        gated::UpdateGate,
+    };
+
+    let mut execution = IterativeExecution::new_continuous(
+        cyclic_network(),
+        IterativeConfig {
+            halting: HaltingConfig::convergence(1, 3, 0.01),
+            ..IterativeConfig::default()
+        },
+        ContinuousParams {
+            gate: Some(UpdateGate {
+                bias: -1000.0,
+                ..UpdateGate::default()
+            }),
+            slow: Some(SlowState {
+                retention: 0.9,
+                input_gain: 0.5,
+                coupling: 0.2,
+            }),
+            ..ContinuousParams::default()
+        },
+    )
+    .unwrap();
+    let report = execution.run(&[(NeuronId(1), 1.0)]).unwrap();
+    assert_eq!(report.outputs, [0.0; 2]);
+    assert_eq!(report.steps, 3);
+    assert!(execution.slow_states()[0] > 1.0);
+}
+
+#[test]
+fn stochastic_bptt_uses_replayable_samples_and_differentiates_noise_scale() {
+    use nerva::core::{
+        continuous::ContinuousParams,
+        stochastic::{AdditiveNoise, NoiseDistribution},
+    };
+
+    for distribution in [NoiseDistribution::Uniform, NoiseDistribution::Gaussian] {
+        let run = |deviation, seed| {
+            let mut execution = IterativeExecution::new_continuous(
+                cyclic_network(),
+                IterativeConfig {
+                    halting: HaltingConfig::fixed(4),
+                    routing: RoutingConfig::soft(0.0, 0.7),
+                    ..IterativeConfig::default()
+                },
+                ContinuousParams {
+                    memory: 0.3,
+                    noise: Some(AdditiveNoise {
+                        distribution,
+                        deviation,
+                    }),
+                    ..ContinuousParams::default()
+                },
+            )
+            .unwrap();
+            execution.set_noise_stream_state(seed);
+            let initial = execution.noise_stream_state();
+            // The bad second row must not consume samples drawn for the first.
+            assert!(execution.step(&[(NeuronId(2), f32::NAN)]).is_err());
+            assert_eq!(execution.noise_stream_state(), initial);
+            let report = execution.run(&[(NeuronId(1), 0.25)]).unwrap();
+            let tape = Tape::from_report(&report, &[0.0; 2]);
+            let gradient = kernel(&execution)
+                .backward_continuous(&tape, &OutputGradient::new(vec![0.0, 1.0]))
+                .unwrap();
+            let advanced = execution.noise_stream_state();
+            assert_ne!(advanced, initial);
+            execution.reset().unwrap();
+            assert_eq!(execution.noise_stream_state(), advanced);
+            (report, gradient)
+        };
+
+        let deviation = 0.15;
+        let (report, gradient) = run(deviation, 31);
+        assert_eq!(report, run(deviation, 31).0);
+        assert_ne!(report.outputs, run(deviation, 32).0.outputs);
+        let epsilon = 1e-3;
+        let plus = run(deviation + epsilon, 31).0.outputs[1];
+        let minus = run(deviation - epsilon, 31).0.outputs[1];
+        assert!(((plus - minus) / (2.0 * epsilon) - gradient.noise).abs() < 2e-4);
+    }
+}
+
+#[test]
+fn budgeted_routing_switches_paths_on_the_same_cycle() {
+    use std::num::NonZeroUsize;
+
+    use nerva::core::continuous::{Activation, ContinuousParams};
+
+    let mut graph = gated_network();
+    graph.add_neuron(neuron(4)).unwrap();
+    graph.add_synapse(synapse(4, 4, 2)).unwrap();
+
+    let mut execution = IterativeExecution::new_continuous(
+        graph,
+        IterativeConfig {
+            halting: HaltingConfig::fixed(1),
+            routing: RoutingConfig::adaptive(0.0, 1.0, 0.1).with_incoming_budget(NonZeroUsize::MIN),
+            ..IterativeConfig::default()
+        },
+        ContinuousParams {
+            activation: Activation::Identity,
+            ..ContinuousParams::default()
+        },
+    )
+    .unwrap();
+    execution
+        .set_channels(BTreeMap::from([(SynapseId(4), SignalChannel::Gate)]))
+        .unwrap();
+    // Equal initial activities select the earlier identity. The gate-only edge
+    // remains available and does not compete for the single amplitude slot.
+    assert!(execution.gates()[0] > 0.0 && execution.gates()[2] == 0.0);
+    assert!(execution.gates()[3] > 0.0);
+    let ids = execution.edges().synapse_ids().to_vec();
+
+    execution
+        .run(&[(NeuronId(1), 0.7), (NeuronId(3), 0.1)])
+        .unwrap();
+    let initial = execution.outputs().to_vec();
+    let first = execution.run(&[(NeuronId(3), 1.0)]).unwrap();
+    let first_step = &first.step_reports[0];
+    assert!(first_step.delivered[0] > 0.0);
+    assert_eq!(first_step.delivered[2], 0.0);
+
+    let gradient = kernel(&execution)
+        .backward_continuous(
+            &Tape::from_report(&first, &initial),
+            &OutputGradient::new(vec![0.0, 1.0, 0.0, 0.0]),
+        )
+        .unwrap();
+    assert!(gradient.graph.edge_weights()[0] > 0.0);
+    assert_eq!(gradient.graph.edge_weights()[2], 0.0);
+
+    let second = execution.run(&[]).unwrap();
+    let second_step = &second.step_reports[0];
+    assert_eq!(second_step.delivered[0], 0.0);
+    assert!(second_step.delivered[2] > 0.0);
+    assert!(
+        second_step.delivered[1] > 0.0,
+        "return edge reuses the first neuron"
+    );
+    assert_eq!(second_step.aggregated_edges, 2);
+    assert_eq!(execution.edges().synapse_ids(), ids);
+}
+
+#[test]
+fn negative_weight_gradient_births_a_relay_and_preserves_optimizer_history() {
+    use nerva::{core::continuous::ContinuousParams, training::GradientGrowth};
+
+    let mut execution = IterativeExecution::new_continuous(
+        cyclic_network(),
+        IterativeConfig::default(),
+        ContinuousParams::default(),
+    )
+    .unwrap();
+    let mut gradients = Gradients::zeros(2);
+    gradients.edge_weights_mut().copy_from_slice(&[-0.2, -0.5]);
+    let params = |execution: &IterativeExecution| {
+        ParameterBuffers::from_execution(
+            execution.network(),
+            execution.edges(),
+            &execution.config().routing,
+        )
+        .unwrap()
+    };
+    let mut optimizer = AdamW::new(0.01, 0.9, 0.999, 1e-8, 0.0).unwrap();
+    optimizer.step(&mut params(&execution), &gradients).unwrap();
+
+    let growth = GradientGrowth {
+        minimum_descent: 0.1,
+        max_neurons: 3,
+        initial_weight: Weight::new(0.05).unwrap(),
+    };
+    let plan = growth
+        .plan(&execution, &gradients, NeuronConfig::default())
+        .unwrap();
+    assert_eq!(plan.neurons[0].id(), NeuronId(3));
+    assert_eq!(
+        (plan.synapses[0].pre(), plan.synapses[0].post()),
+        (NeuronId(2), NeuronId(3))
+    );
+    assert_eq!(
+        (plan.synapses[1].pre(), plan.synapses[1].post()),
+        (NeuronId(3), NeuronId(1))
+    );
+    assert_eq!(execution.network().neuron_count(), 2);
+
+    let outcome = plan.apply(&mut execution).unwrap();
+    assert_eq!((outcome.neurons_added, outcome.synapses_added), (1, 2));
+    assert!(execution.network().synapse(SynapseId(2)).is_some());
+    optimizer.align(&params(&execution));
+    assert_eq!(optimizer.parameter_updates(), &[1, 1, 0, 0, 1, 1, 1]);
+    assert!(
+        growth
+            .plan(&execution, &Gradients::zeros(4), NeuronConfig::default())
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn gradient_pruning_keeps_protected_directions_and_drops_orphan_identity() {
+    use nerva::{core::continuous::ContinuousParams, training::GradientPruning};
+
+    let mut graph = cyclic_network();
+    graph.add_neuron(neuron(3)).unwrap();
+    graph.add_synapse(synapse(3, 1, 3)).unwrap();
+    graph.add_synapse(synapse(4, 3, 2)).unwrap();
+    let mut execution = IterativeExecution::new_continuous(
+        graph,
+        IterativeConfig::default(),
+        ContinuousParams::default(),
+    )
+    .unwrap();
+    let mut gradients = Gradients::zeros(4);
+    gradients
+        .edge_weights_mut()
+        .copy_from_slice(&[0.9, 0.01, 0.1, 0.15]);
+
+    let parameters = |execution: &IterativeExecution| {
+        ParameterBuffers::from_execution(
+            execution.network(),
+            execution.edges(),
+            &execution.config().routing,
+        )
+        .unwrap()
+    };
+    let mut optimizer = AdamW::new(0.01, 0.9, 0.999, 1e-8, 0.0).unwrap();
+    optimizer
+        .step(&mut parameters(&execution), &gradients)
+        .unwrap();
+
+    let policy = GradientPruning {
+        max_weight: Weight::new(0.5).unwrap(),
+        max_importance: 0.08,
+        max_removals: 2,
+    };
+    let plan = policy
+        .plan(&execution, &gradients, &[NeuronId(1), NeuronId(2)])
+        .unwrap();
+    assert_eq!(plan.removed_synapses, [SynapseId(3), SynapseId(4)]);
+    assert_eq!(plan.removed_neurons, [NeuronId(3)]);
+    plan.apply(&mut execution).unwrap();
+    optimizer.align(&parameters(&execution));
+    assert_eq!(
+        optimizer.moment_synapse_ids(),
+        &[SynapseId(1), SynapseId(2)]
+    );
+    assert_eq!(optimizer.parameter_updates(), &[1; 5]);
+}
+
+#[test]
+fn continuous_gain_bounds_two_trajectories_with_smooth_routing() {
+    use nerva::{
+        core::{
+            continuous::{ContinuousParams, SlowState},
+            gated::UpdateGate,
+        },
+        runtime::iterative::stability::continuous_bounds,
+    };
+
+    let make = |routing, gate| {
+        let mut execution = IterativeExecution::new_continuous(
+            gated_network(),
+            IterativeConfig {
+                routing,
+                ..IterativeConfig::default()
+            },
+            ContinuousParams {
+                memory: 0.1,
+                gate,
+                slow: Some(SlowState {
+                    retention: 0.3,
+                    input_gain: 0.2,
+                    coupling: 0.25,
+                }),
+                ..ContinuousParams::default()
+            },
+        )
+        .unwrap();
+        execution
+            .set_channels(BTreeMap::from([(SynapseId(3), SignalChannel::Gate)]))
+            .unwrap();
+        execution
+    };
+
+    let routing = RoutingConfig::adaptive(0.1, 0.2, 0.15);
+    let update_gate = UpdateGate {
+        recurrent: 0.04,
+        input: 0.02,
+        bias: 0.2,
+    };
+    for gate in [None, Some(update_gate)] {
+        let mut left = make(routing, gate);
+        let mut right = make(routing, gate);
+        let bounds = continuous_bounds(&left, 0.8).unwrap();
+        let factor = bounds.contraction_factor.unwrap();
+        assert!(factor < 1.0);
+        left.step(&[(NeuronId(1), 0.8), (NeuronId(3), -0.5)])
+            .unwrap();
+        right
+            .step(&[(NeuronId(1), -0.3), (NeuronId(3), 0.4)])
+            .unwrap();
+        let distance = |left: &IterativeExecution, right: &IterativeExecution| {
+            left.outputs()
+                .iter()
+                .chain(left.slow_states())
+                .zip(right.outputs().iter().chain(right.slow_states()))
+                .map(|(left, right)| f64::from(*left - *right).abs())
+                .fold(0.0, f64::max)
+        };
+        for _ in 0..8 {
+            let before = distance(&left, &right);
+            left.step(&[(NeuronId(1), 0.25)]).unwrap();
+            right.step(&[(NeuronId(1), 0.25)]).unwrap();
+            assert!(distance(&left, &right) <= factor * before + 1e-7);
+            assert!(
+                left.slow_states()
+                    .iter()
+                    .all(|value| f64::from(value.abs()) <= bounds.slow_bound.unwrap())
+            );
+        }
+    }
+
+    let budgeted = routing.with_incoming_budget(std::num::NonZeroUsize::MIN);
+    let bounds = continuous_bounds(&make(budgeted, Some(update_gate)), 0.8).unwrap();
+    assert!(bounds.slow_bound.is_some());
+    assert_eq!(bounds.contraction_factor, None);
+}
+
+#[test]
+fn inference_without_recording_keeps_state_halting_and_noise_exact() {
+    use nerva::core::{
+        continuous::{ContinuousParams, SlowState},
+        gated::UpdateGate,
+        stochastic::{AdditiveNoise, NoiseDistribution},
+    };
+
+    let make = || {
+        IterativeExecution::new_continuous(
+            cyclic_network(),
+            IterativeConfig {
+                halting: HaltingConfig::fixed(4),
+                routing: RoutingConfig::adaptive(0.1, 0.3, 0.1),
+                ..IterativeConfig::default()
+            },
+            ContinuousParams {
+                gate: Some(UpdateGate {
+                    recurrent: 0.1,
+                    input: 0.2,
+                    bias: 0.0,
+                }),
+                slow: Some(SlowState {
+                    retention: 0.8,
+                    input_gain: 0.3,
+                    coupling: 0.1,
+                }),
+                noise: Some(AdditiveNoise {
+                    distribution: NoiseDistribution::Gaussian,
+                    deviation: 0.01,
+                }),
+                ..ContinuousParams::default()
+            },
+        )
+        .unwrap()
+    };
+    let mut recorded = make();
+    let mut lightweight = make();
+    for input in [0.2, -0.5, 0.7] {
+        let input = [(NeuronId(1), input)];
+        let full = recorded.run(&input).unwrap();
+        let inference = lightweight.run_inference(&input).unwrap();
+        assert_eq!(
+            (inference.steps, inference.halt, inference.updates),
+            (full.steps, full.halt, full.updates)
+        );
+        assert_eq!(lightweight.outputs(), full.outputs);
+        assert_eq!(lightweight.slow_states(), recorded.slow_states());
+        assert_eq!(
+            lightweight.noise_stream_state(),
+            recorded.noise_stream_state()
+        );
+    }
+}
+
+#[test]
+fn continuous_bptt_crosses_run_boundaries_for_both_states() {
+    use nerva::core::continuous::{Activation, ContinuousParams, SlowState};
+
+    let run = |first_input| {
+        let mut graph = Network::new();
+        graph.add_neuron(neuron(1)).unwrap();
+        let mut execution = IterativeExecution::new_continuous(
+            graph,
+            IterativeConfig {
+                halting: HaltingConfig::fixed(1),
+                ..IterativeConfig::default()
+            },
+            ContinuousParams {
+                activation: Activation::Identity,
+                memory: 0.3,
+                slow: Some(SlowState {
+                    retention: 0.8,
+                    input_gain: 0.45,
+                    coupling: 0.4,
+                }),
+                ..ContinuousParams::default()
+            },
+        )
+        .unwrap();
+        let first = execution.run(&[(NeuronId(1), first_input)]).unwrap();
+        let second = execution.run(&[]).unwrap();
+        let kernel = kernel(&execution);
+        let suffix = kernel
+            .backward_continuous(
+                &Tape::from_report(&second, &first.outputs),
+                &OutputGradient::ones(1),
+            )
+            .unwrap();
+        assert_ne!(suffix.initial_seed[0], 0.0);
+        assert_ne!(suffix.initial_slow_seed[0], 0.0);
+        let prefix = kernel
+            .backward_continuous_with_state(
+                &Tape::from_report(&first, &[0.0]),
+                &OutputGradient::new(suffix.initial_seed),
+                &suffix.initial_slow_seed,
+            )
+            .unwrap();
+        (second.outputs[0], prefix.input_seeds[0][0])
+    };
+
+    let epsilon = 1e-3;
+    let numerical = (run(0.7 + epsilon).0 - run(0.7 - epsilon).0) / (2.0 * epsilon);
+    assert!((numerical - run(0.7).1).abs() < 5e-5);
+}
+
+#[test]
+fn continuous_aggregation_preserves_order_and_signed_zero() {
+    use nerva::core::continuous::{Activation, ContinuousParams};
+
+    let mut execution = IterativeExecution::new_continuous(
+        cyclic_network(),
+        IterativeConfig::default(),
+        ContinuousParams {
+            activation: Activation::Identity,
+            bias: -0.0,
+            ..ContinuousParams::default()
+        },
+    )
+    .unwrap();
+    // Row one sees ordered cancellation; row two sees the empty sum's sign.
+    let first = execution
+        .step(&[
+            (NeuronId(1), 1.0e20),
+            (NeuronId(1), -1.0e20),
+            (NeuronId(1), 0.125),
+        ])
+        .unwrap();
+    assert_eq!(first.outputs[0], 0.125);
+    let transitions = first.continuous.unwrap().1;
+    let previous = 0.0_f32;
+    let expected = 0.0 * previous + std::iter::empty::<f32>().sum::<f32>() + -0.0;
+    assert_eq!(transitions[1].pre_activation.to_bits(), expected.to_bits());
+
+    let second = execution
+        .step(&[(NeuronId(2), 1.0e20), (NeuronId(2), -1.0e20)])
+        .unwrap();
+    assert!(second.delivered[0] > 0.0);
+    // The synaptic amplitude precedes external contributions to the same row.
+    assert_eq!(second.outputs[1], 0.0);
+}
+
+#[test]
+fn local_oja_updates_only_plastic_weights_and_uses_recorded_gates() {
+    use nerva::training::{LocalOja, LocalUpdates, UnrolledStep};
+
+    let mut network = cyclic_network();
+    network.synapse_mut(SynapseId(2)).unwrap().set_plastic(false);
+    let execution = IterativeExecution::new(network, IterativeConfig::default()).unwrap();
+    let mut weights = ParameterBuffers::from_execution(
+        execution.network(),
+        execution.edges(),
+        &execution.config().routing,
+    )
+    .unwrap();
+    weights.weights_mut().fill(0.6);
+    let mut tape = Tape::new();
+    for (step, gate) in [(1, 0.5), (2, 0.0)] {
+        tape.push(UnrolledStep {
+            step,
+            time: SimTime::ZERO,
+            outputs_before: vec![0.75, 0.75],
+            outputs_after: vec![0.5, 0.5],
+            gates: vec![gate, gate],
+            delivered: vec![0.0; 2],
+        });
+    }
+
+    let mut local = LocalUpdates::new(LocalOja { learning_rate: 0.25 }, &execution).unwrap();
+    local.observe(&tape).unwrap();
+    local.apply(&mut weights).unwrap();
+
+    let plastic = weights.synapse_ids().iter().position(|&id| id == SynapseId(1)).unwrap();
+    let sensitivity = execution.edges().weight_sensitivities()[plastic];
+    let expected = 0.6 + 0.25 * 0.5 * 0.5 * (sensitivity * 0.75 - 0.5 * 0.5) / 2.0;
+    assert!((weights.weights()[plastic] - expected).abs() < 1e-6);
+    assert_eq!(weights.weights()[1 - plastic], 0.6);
+}
+
+#[test]
+fn weighted_distance_certifies_a_two_state_transition() {
+    use nerva::{
+        core::continuous::{ContinuousParams, SlowState},
+        runtime::iterative::stability::{
+            StabilityError, continuous_bounds, continuous_weighted_bounds,
+        },
+    };
+
+    let make = || {
+        IterativeExecution::new_continuous(
+            cyclic_network(),
+            IterativeConfig {
+                routing: RoutingConfig::default(),
+                ..IterativeConfig::default()
+            },
+            ContinuousParams {
+                memory: 0.1,
+                slow: Some(SlowState { retention: 0.8, input_gain: 0.04, coupling: 1.0 }),
+                ..ContinuousParams::default()
+            },
+        )
+        .unwrap()
+    };
+    let mut left = make();
+    let mut right = make();
+    let scale = 0.25;
+    let ordinary = continuous_bounds(&left, 0.8).unwrap();
+    let weighted = continuous_weighted_bounds(&left, 0.8, scale).unwrap();
+    let factor = weighted.contraction_factor.unwrap();
+    assert!((ordinary.contraction_factor.unwrap() - 1.42).abs() < 1e-6);
+    assert!((factor - 0.88).abs() < 1e-6);
+    assert_eq!(ordinary.slow_bound, weighted.slow_bound);
+    assert_eq!(
+        continuous_weighted_bounds(&left, 0.8, 0.0),
+        Err(StabilityError::InvalidSlowScale),
+    );
+
+    let distance = |left: &IterativeExecution, right: &IterativeExecution| {
+        left.outputs().iter().zip(right.outputs())
+            .map(|(&a, &b)| f64::from(a - b).abs())
+            .chain(left.slow_states().iter().zip(right.slow_states())
+                .map(|(&a, &b)| f64::from(a - b).abs() / f64::from(scale)))
+            .fold(0.0, f64::max)
+    };
+    left.step(&[(NeuronId(1), 0.8)]).unwrap();
+    right.step(&[(NeuronId(1), -0.5)]).unwrap();
+    for _ in 0..8 {
+        let before = distance(&left, &right);
+        left.step(&[(NeuronId(2), 0.3)]).unwrap();
+        right.step(&[(NeuronId(2), 0.3)]).unwrap();
+        assert!(distance(&left, &right) <= factor * before + 1e-7);
+    }
+}
+
+#[test]
+fn fixed_point_stopping_controls_weighted_state_error() {
+    use nerva::{
+        core::continuous::{ContinuousParams, SlowState},
+        runtime::iterative::stability::run_to_fixed_point,
+    };
+
+    let make = |steps| {
+        IterativeExecution::new_continuous(
+            cyclic_network(),
+            IterativeConfig {
+                halting: HaltingConfig::fixed(steps),
+                ..IterativeConfig::default()
+            },
+            ContinuousParams {
+                memory: 0.1,
+                slow: Some(SlowState { retention: 0.8, input_gain: 0.04, coupling: 1.0 }),
+                ..ContinuousParams::default()
+            },
+        )
+        .unwrap()
+    };
+    let input = [(NeuronId(1), 0.3), (NeuronId(1), 0.1)];
+    let mut reference = make(150);
+    reference.run(&input).unwrap();
+    let mut adaptive = make(80);
+    let scale = 0.25;
+    let tolerance = 1e-4;
+    let result = run_to_fixed_point(&mut adaptive, &input, tolerance, scale).unwrap();
+    assert!(result.target_reached);
+    assert!(result.steps < 80);
+    assert!(result.estimated_error_bound <= tolerance);
+    let error = reference.outputs().iter().zip(adaptive.outputs())
+        .map(|(&a, &b)| (f64::from(a) - f64::from(b)).abs())
+        .chain(reference.slow_states().iter().zip(adaptive.slow_states())
+            .map(|(&a, &b)| (f64::from(a) - f64::from(b)).abs() / f64::from(scale)))
+        .fold(0.0, f64::max);
+    assert!(error <= result.estimated_error_bound + 1e-7);
+
+    let result = run_to_fixed_point(&mut make(2), &input, tolerance, scale).unwrap();
+    assert!(!result.target_reached);
+    assert_eq!(result.steps, 2);
+}
+
+#[test]
+fn disabled_edges_keep_their_ids_without_transmitting_or_modulating() {
+    use nerva::core::continuous::{Activation, ContinuousParams};
+
+    let mut network = gated_network();
+    for id in [SynapseId(2), SynapseId(3)] {
+        network.synapse_mut(id).unwrap().set_enabled(false);
+    }
+    let params = ContinuousParams { activation: Activation::Identity, memory: 0.0, ..ContinuousParams::default() };
+    let config = IterativeConfig {
+        halting: HaltingConfig::fixed(2),
+        ..IterativeConfig::default()
+    };
+    let mut execution = IterativeExecution::new_continuous(network, config, params).unwrap();
+    execution.set_channels(BTreeMap::from([(SynapseId(3), SignalChannel::Gate)])).unwrap();
+    let input = [(NeuronId(1), 0.8), (NeuronId(3), 0.3)];
+    let run = execution.run(&input).unwrap();
+    assert_eq!(execution.edges().enabled(), &[true, false, false]);
+    assert_eq!(run.step_reports[1].gates, vec![1.0, 0.0, 0.0]);
+    assert_eq!(run.step_reports[1].delivered, vec![0.4, 0.0, 0.0]);
+    let tape = Tape::from_report(&run, &[0.0; 3]);
+    let kernel = StraightThroughBackward::new(execution.edges(), &execution.config().routing).unwrap();
+    let gradient = kernel.backward_continuous(&tape, &OutputGradient::new(vec![0.0, 1.0, 0.0])).unwrap();
+    assert_eq!(gradient.graph.edge_weights(), &[0.8, 0.0, 0.0]);
+    assert_eq!(gradient.input_seeds[0][2], 0.0);
+
+    execution.network_mut().synapse_mut(SynapseId(3)).unwrap().set_enabled(true);
+    execution.refresh_edges().unwrap();
+    assert_eq!(execution.edges().synapse_ids(), &[SynapseId(1), SynapseId(2), SynapseId(3)]);
+    let run = execution.run(&input).unwrap();
+    assert!(run.step_reports[1].gates[0] < 1.0);
+    assert_eq!(run.step_reports[1].gates[1], 0.0);
+}
+
+#[test]
+fn continuous_neuron_offset_gradients_match_finite_differences_in_a_cycle() {
+    use nerva::core::{continuous::ContinuousParams, gated::UpdateGate};
+
+    let make = |bias: [f32; 2], memory: [f32; 2]| {
+        let mut execution = IterativeExecution::new_continuous(
+            cyclic_network(),
+            IterativeConfig {
+                halting: HaltingConfig::fixed(3),
+                ..IterativeConfig::default()
+            },
+            ContinuousParams {
+                memory: 0.2,
+                gate: Some(UpdateGate { recurrent: 0.1, input: 0.4, bias: 0.3 }),
+                ..ContinuousParams::default()
+            },
+        ).unwrap();
+        execution.set_continuous_bias_offsets(BTreeMap::from([
+            (NeuronId(1), bias[0]), (NeuronId(2), bias[1]),
+        ])).unwrap();
+        execution.set_continuous_memory_offsets(BTreeMap::from([
+            (NeuronId(1), memory[0]), (NeuronId(2), memory[1]),
+        ])).unwrap();
+        execution
+    };
+    let bias = [0.07, -0.02];
+    let memory = [0.16, -0.05];
+    let input = [(NeuronId(1), 0.3)];
+    let mut execution = make(bias, memory);
+    let run = execution.run(&input).unwrap();
+    let kernel = StraightThroughBackward::new(execution.edges(), &execution.config().routing).unwrap();
+    let tape = Tape::from_report(&run, &[0.0; 2]);
+    let derivative = kernel.backward_continuous(&tape, &OutputGradient::new(vec![0.4, 1.0])).unwrap();
+    let loss = |bias, memory| {
+        let output = make(bias, memory).run(&input).unwrap().outputs;
+        0.4 * output[0] + output[1]
+    };
+    let epsilon = 0.001;
+    for row in 0..2 {
+        let mut plus = bias;
+        let mut minus = bias;
+        plus[row] += epsilon;
+        minus[row] -= epsilon;
+        let measured = (loss(plus, memory) - loss(minus, memory)) / (2.0 * epsilon);
+        assert!((measured - derivative.bias_rows[row]).abs() < 1e-4);
+        let mut plus = memory;
+        let mut minus = memory;
+        plus[row] += epsilon;
+        minus[row] -= epsilon;
+        let measured = (loss(bias, plus) - loss(bias, minus)) / (2.0 * epsilon);
+        assert!((measured - derivative.memory_rows[row]).abs() < 1e-4);
+    }
+    assert!((derivative.bias - derivative.bias_rows.iter().sum::<f32>()).abs() < 1e-6);
+
+    use nerva::runtime::iterative::stability::continuous_bounds;
+    assert!(
+        continuous_bounds(&execution, 0.3).unwrap().contraction_factor.unwrap()
+            > continuous_bounds(&make(bias, [0.0; 2]), 0.3).unwrap().contraction_factor.unwrap()
+    );
+    let other = [-0.08, 0.21];
+    let expected = [make(bias, memory).run(&input).unwrap().outputs, make(other, [0.0, 0.24]).run(&[]).unwrap().outputs];
+    let mut lanes = [make(bias, memory), make(other, [0.0, 0.24])];
+    IterativeExecution::run_inference_batch(
+        &mut lanes, &[input.to_vec(), Vec::new()], &mut nerva::compute::CpuCompute,
+    ).unwrap();
+    assert_eq!(lanes[0].outputs(), expected[0]);
+    assert_eq!(lanes[1].outputs(), expected[1]);
+}
+
+#[test]
+fn rowwise_stability_combines_each_memory_with_its_own_inputs() {
+    use nerva::{
+        core::continuous::ContinuousParams,
+        runtime::iterative::stability::{continuous_auto_weight_scale, continuous_bounds},
+    };
+
+    let make = || {
+        let mut network = cyclic_network();
+        network.synapse_mut(SynapseId(1)).unwrap().set_weight(Weight::new(0.6).unwrap()).unwrap();
+        network.synapse_mut(SynapseId(2)).unwrap().set_weight(Weight::new(0.05).unwrap()).unwrap();
+        let mut execution = IterativeExecution::new_continuous(
+            network,
+            IterativeConfig::default(),
+            ContinuousParams { memory: 0.1, ..ContinuousParams::default() },
+        ).unwrap();
+        execution.set_continuous_memory_offsets(BTreeMap::from([(NeuronId(1), 0.65)])).unwrap();
+        execution
+    };
+    let mut left = make();
+    let mut right = make();
+    let factor = continuous_bounds(&left, 0.4).unwrap().contraction_factor.unwrap();
+    // Row 1 has a bound .75 + .05; row 2 has .1 + .6.
+    assert!((factor - 0.8).abs() < 1e-6);
+    assert_eq!(continuous_auto_weight_scale(&left, 0.4, 0.85).unwrap(), (1.0, 1.0));
+    left.step(&[(NeuronId(1), 0.4)]).unwrap();
+    right.step(&[(NeuronId(2), -0.3)]).unwrap();
+    let distance = |left: &IterativeExecution, right: &IterativeExecution| {
+        left.outputs().iter().zip(right.outputs())
+            .map(|(&a, &b)| (f64::from(a) - f64::from(b)).abs()).fold(0.0, f64::max)
+    };
+    for _ in 0..8 {
+        let previous = distance(&left, &right);
+        let input = [(NeuronId(2), 0.2)];
+        left.step(&input).unwrap();
+        right.step(&input).unwrap();
+        assert!(distance(&left, &right) <= factor * previous + 1e-7);
+    }
+}
+
+#[test]
+fn continuous_lanes_share_topology_and_detach_on_mutation() {
+    use nerva::core::continuous::ContinuousParams;
+
+    let mut source = IterativeExecution::new_continuous(
+        cyclic_network(),
+        IterativeConfig::default(),
+        ContinuousParams::default(),
+    ).unwrap();
+    source.set_continuous_memory_offsets(BTreeMap::from([(NeuronId(1), 0.1)])).unwrap();
+    source.step(&[(NeuronId(1), 0.8)]).unwrap();
+    let template = source.continuous_template().unwrap();
+    let mut first = template.spawn(11).unwrap();
+    let second = template.spawn(17).unwrap();
+    assert!(std::ptr::eq(source.network(), first.network()));
+    assert!(std::ptr::eq(first.edges(), second.edges()));
+    assert_eq!(first.continuous_memory_offsets(), source.continuous_memory_offsets());
+    assert_eq!(first.outputs(), &[0.0, 0.0]);
+    assert_eq!(first.noise_stream_state(), 11);
+    assert_eq!(second.noise_stream_state(), 17);
+
+    first.step(&[(NeuronId(2), 0.2)]).unwrap();
+    assert_eq!(second.outputs(), &[0.0, 0.0]);
+    first.network_mut().synapse_mut(SynapseId(1)).unwrap().set_weight(Weight::new(0.1).unwrap()).unwrap();
+    first.refresh_edges().unwrap();
+    assert!(!std::ptr::eq(first.network(), second.network()));
+    assert!(!std::ptr::eq(first.edges(), second.edges()));
+    assert_eq!(first.edges().amplitudes()[0], 0.1);
+    assert_eq!(second.edges().amplitudes()[0], 0.5);
+    assert_eq!(source.edges().amplitudes()[0], 0.5);
+}
+
+#[test]
+fn consuming_a_run_preserves_tape_values_and_reuses_step_buffers() {
+    use nerva::core::continuous::ContinuousParams;
+
+    for continuous in [false, true] {
+        let mut execution = if continuous {
+            IterativeExecution::new_continuous(
+                cyclic_network(), IterativeConfig::default(), ContinuousParams::default(),
+            ).unwrap()
+        } else {
+            execution()
+        };
+        let initial = execution.outputs().to_vec();
+        let report = execution.run(&[(NeuronId(1), 0.6)]).unwrap();
+        let reference = Tape::from_report(&report, &initial);
+        let gates = report.step_reports[0].gates.as_ptr();
+        let delivered = report.step_reports[0].delivered.as_ptr();
+        let consumed = Tape::from_run(report, &initial);
+        assert_eq!(consumed, reference);
+        assert_eq!(consumed.steps()[0].gates.as_ptr(), gates);
+        assert_eq!(consumed.steps()[0].delivered.as_ptr(), delivered);
+
+        let kernel = StraightThroughBackward::from_execution(&execution);
+        assert!(std::ptr::eq(kernel.edges(), execution.edges()));
+        execution.network_mut().synapse_mut(SynapseId(1)).unwrap().set_weight(Weight::new(0.1).unwrap()).unwrap();
+        execution.refresh_edges().unwrap();
+        assert!(!std::ptr::eq(kernel.edges(), execution.edges()));
+        assert_eq!(kernel.edges().amplitudes()[0], 0.5);
+    }
+}
+
+#[test]
+fn continuous_replay_points_restore_a_noisy_slow_state_run() {
+    use nerva::core::{
+        continuous::{ContinuousParams, SlowState},
+        stochastic::{AdditiveNoise, NoiseDistribution},
+    };
+
+    let mut execution = IterativeExecution::new_continuous(
+        cyclic_network(),
+        IterativeConfig {
+            halting: HaltingConfig::fixed(3),
+            persistent_state: true,
+            ..IterativeConfig::default()
+        },
+        ContinuousParams {
+            slow: Some(SlowState { retention: 0.6, input_gain: 0.3, coupling: 0.2 }),
+            noise: Some(AdditiveNoise { distribution: NoiseDistribution::Gaussian, deviation: 0.1 }),
+            ..ContinuousParams::default()
+        },
+    ).unwrap();
+    execution.run(&[(NeuronId(1), 0.1)]).unwrap();
+    let point = execution.continuous_replay_point().unwrap();
+    let input = [(NeuronId(2), -0.5)];
+    let reference = execution.run(&input).unwrap();
+    let rng = execution.noise_stream_state();
+    let mut replay = execution.continuous_template().unwrap().spawn(0).unwrap();
+    replay.restore_continuous_replay_point(&point).unwrap();
+    assert_eq!(reference, replay.run(&input).unwrap());
+    assert_eq!(rng, replay.noise_stream_state());
+    replay.set_continuous_memory_offsets(BTreeMap::from([(NeuronId(1), 0.1)])).unwrap();
+    let state = replay.state().clone();
+    assert!(replay.restore_continuous_replay_point(&point).is_err());
+    assert_eq!(replay.state(), &state);
+}

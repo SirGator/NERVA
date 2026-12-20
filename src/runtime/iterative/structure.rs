@@ -9,9 +9,8 @@
 //! `PlannedPruning::synapse_id` maps directly onto
 //! [`StructuralPlan::removed_synapses`].
 //!
-//! The plan is validated against the unmodified graph, so an invalid request
-//! leaves the network untouched, and a failure while re-reading the edge table
-//! restores the previous graph.
+//! Plans are validated against the live graph. Mutations are staged on a copy
+//! and installed only when the edge table can be rebuilt.
 
 use std::{collections::BTreeSet, error::Error, fmt};
 
@@ -130,9 +129,7 @@ impl StructuralPlan {
 
     /// Applies the plan atomically and re-reads the edge table.
     ///
-    /// A rejected plan leaves the execution untouched. If re-reading the edge
-    /// table fails, the previous graph is restored, so the execution never
-    /// keeps a half-applied change.
+    /// A rejected plan leaves the graph and ongoing execution state untouched.
     pub fn apply(
         &self,
         execution: &mut IterativeExecution,
@@ -142,30 +139,20 @@ impl StructuralPlan {
             return Ok(StructuralOutcome::default());
         }
 
-        let snapshot = execution.network().clone();
-        match self.commit(execution) {
-            Ok(outcome) => Ok(outcome),
-            Err(error) => {
-                execution
-                    .replace_network(snapshot)
-                    .map_err(StructuralError::Execution)?;
-                Err(error)
-            }
-        }
-    }
-
-    fn commit(
-        &self,
-        execution: &mut IterativeExecution,
-    ) -> Result<StructuralOutcome, StructuralError> {
-        let outcome = StructuralOutcome {
+        let mut network = execution.network().clone();
+        self.commit(&mut network)?;
+        execution
+            .replace_network(network)
+            .map_err(StructuralError::Execution)?;
+        Ok(StructuralOutcome {
             neurons_added: self.neurons.len(),
             neurons_removed: self.removed_neurons.len(),
             synapses_added: self.synapses.len(),
             synapses_removed: self.removed_synapses.len(),
-        };
+        })
+    }
 
-        let network = execution.network_mut();
+    fn commit(&self, network: &mut Network) -> Result<(), StructuralError> {
         for id in &self.removed_synapses {
             network
                 .remove_synapse(*id)
@@ -187,10 +174,7 @@ impl StructuralPlan {
                 .map_err(StructuralError::Network)?;
         }
 
-        execution
-            .refresh_edges()
-            .map_err(StructuralError::Execution)?;
-        Ok(outcome)
+        Ok(())
     }
 }
 

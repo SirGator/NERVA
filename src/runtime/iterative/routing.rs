@@ -10,7 +10,7 @@
 //! new state variables in [`NeuronDynamicsState`](crate::core::NeuronDynamicsState)
 //! and are therefore not introduced here.
 
-use std::{collections::BTreeMap, error::Error, fmt};
+use std::{collections::BTreeMap, error::Error, fmt, num::NonZeroUsize};
 
 use crate::core::{Network, NetworkError, NeuronId, Polarity, SynapseId};
 
@@ -54,6 +54,7 @@ impl SignalChannel {
 
 /// How strongly connections contribute in one step.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub enum RoutingMode {
     /// Every connection contributes with its full amplitude.
     #[default]
@@ -68,6 +69,7 @@ pub enum RoutingMode {
 
 /// Trainable routing parameters of one iterative execution.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub struct RoutingConfig {
     /// Gate determination mode.
     pub mode: RoutingMode,
@@ -79,6 +81,8 @@ pub struct RoutingConfig {
     pub adaptive_gain: f32,
     /// Gates below this value contribute nothing in [`RoutingMode::Sparse`].
     pub sparsity_threshold: f32,
+    /// Maximum number of amplitude edges selected per target in each step.
+    pub incoming_budget: Option<NonZeroUsize>,
 }
 
 impl Default for RoutingConfig {
@@ -89,6 +93,7 @@ impl Default for RoutingConfig {
             gate_gain: 1.0,
             adaptive_gain: 0.0,
             sparsity_threshold: 0.0,
+            incoming_budget: None,
         }
     }
 }
@@ -126,6 +131,14 @@ impl RoutingConfig {
         }
     }
 
+    /// Keeps the highest positive incoming gates per target after modulation
+    /// and thresholding. Ties prefer the lowest synapse identity.
+    #[must_use]
+    pub fn with_incoming_budget(mut self, budget: NonZeroUsize) -> Self {
+        self.incoming_budget = Some(budget);
+        self
+    }
+
     /// Rejects non-finite parameters and thresholds outside `0..=1`.
     pub fn validate(&self) -> Result<(), RoutingError> {
         for (field, value) in [
@@ -152,15 +165,42 @@ impl RoutingConfig {
 /// Row indices address [`Self::neuron_ids`]. The signed base amplitude already
 /// contains weight and presynaptic polarity, so a step multiplies it only by a
 /// gate and by the presynaptic output of the previous step.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct EdgeTable {
     neuron_ids: Vec<NeuronId>,
     sources: Vec<u32>,
     targets: Vec<u32>,
     synapse_ids: Vec<SynapseId>,
     amplitudes: Vec<f32>,
+    quantized_amplitudes: Option<QuantizedAmplitudes>,
     weight_sensitivities: Vec<f32>,
     channels: Vec<SignalChannel>,
+    enabled: Vec<bool>,
+    incoming_offsets: Vec<usize>,
+    incoming_edges: Vec<usize>,
+}
+
+#[derive(Clone, Debug)]
+struct QuantizedAmplitudes {
+    codes: Vec<i8>,
+    scales: Vec<f32>,
+    attenuated: bool,
+    expanded: std::sync::OnceLock<Vec<f32>>,
+}
+
+impl PartialEq for EdgeTable {
+    fn eq(&self, other: &Self) -> bool {
+        self.neuron_ids == other.neuron_ids
+            && self.sources == other.sources
+            && self.targets == other.targets
+            && self.synapse_ids == other.synapse_ids
+            && self.weight_sensitivities == other.weight_sensitivities
+            && self.channels == other.channels
+            && self.enabled == other.enabled
+            && self.incoming_offsets == other.incoming_offsets
+            && self.incoming_edges == other.incoming_edges
+            && (0..self.len()).all(|edge| self.amplitude_at(edge) == other.amplitude_at(edge))
+    }
 }
 
 impl EdgeTable {
@@ -182,8 +222,12 @@ impl EdgeTable {
             targets: Vec::with_capacity(network.synapse_count()),
             synapse_ids: Vec::with_capacity(network.synapse_count()),
             amplitudes: Vec::with_capacity(network.synapse_count()),
+            quantized_amplitudes: None,
             weight_sensitivities: Vec::with_capacity(network.synapse_count()),
             channels: Vec::with_capacity(network.synapse_count()),
+            enabled: Vec::with_capacity(network.synapse_count()),
+            incoming_offsets: Vec::new(),
+            incoming_edges: Vec::new(),
         };
 
         for synapse in network.synapses() {
@@ -232,8 +276,33 @@ impl EdgeTable {
             table.amplitudes.push(amplitude);
             table.weight_sensitivities.push(sensitivity);
             table.channels.push(channel);
+            table.enabled.push(synapse.is_enabled());
         }
+        table.index_incoming_amplitudes();
         Ok(table)
+    }
+
+    fn index_incoming_amplitudes(&mut self) {
+        let mut offsets = vec![0; self.rows() + 1];
+        for (edge, (&target, &channel)) in self.targets.iter().zip(&self.channels).enumerate() {
+            if self.enabled[edge] && channel.carries_amplitude() {
+                offsets[target as usize + 1] += 1;
+            }
+        }
+        for row in 0..self.rows() {
+            offsets[row + 1] += offsets[row];
+        }
+        let mut incoming = vec![0; offsets[self.rows()]];
+        let mut next = offsets[..self.rows()].to_vec();
+        for (edge, (&target, &channel)) in self.targets.iter().zip(&self.channels).enumerate() {
+            if self.enabled[edge] && channel.carries_amplitude() {
+                let index = &mut next[target as usize];
+                incoming[*index] = edge;
+                *index += 1;
+            }
+        }
+        self.incoming_offsets = offsets;
+        self.incoming_edges = incoming;
     }
 
     /// Number of neuron rows.
@@ -276,9 +345,122 @@ impl EdgeTable {
         &self.synapse_ids
     }
 
-    /// Signed base amplitude of every edge.
+    /// Signed base amplitude of every edge. This materializes a diagnostic
+    /// FP32 cache for compact inference tables.
     pub fn amplitudes(&self) -> &[f32] {
-        &self.amplitudes
+        match &self.quantized_amplitudes {
+            Some(quantized) => quantized.expanded.get_or_init(|| {
+                (0..self.len())
+                    .map(|edge| self.amplitude_at(edge))
+                    .collect()
+            }),
+            None => &self.amplitudes,
+        }
+    }
+
+    pub(crate) fn amplitude_at(&self, edge: usize) -> f32 {
+        if let Some(quantized) = &self.quantized_amplitudes {
+            let code = quantized.codes[edge];
+            let scale = quantized.scales[self.targets[edge] as usize];
+            let magnitude = f32::from(code) * scale;
+            magnitude * self.weight_sensitivities[edge].abs()
+        } else {
+            self.amplitudes[edge]
+        }
+    }
+
+    pub(super) fn for_each_gated_amplitude(
+        &self,
+        gates: &[f32],
+        mut deliver: impl FnMut(usize, usize, usize, f32),
+    ) {
+        debug_assert_eq!(self.len(), gates.len());
+        if let Some(quantized) = &self.quantized_amplitudes {
+            if quantized.attenuated {
+                self.for_each_quantized_amplitude::<true>(quantized, gates, deliver);
+            } else {
+                self.for_each_quantized_amplitude::<false>(quantized, gates, deliver);
+            }
+        } else {
+            for (edge, ((((&gate, &channel), &source), &target), &amplitude)) in gates
+                .iter()
+                .zip(&self.channels)
+                .zip(&self.sources)
+                .zip(&self.targets)
+                .zip(&self.amplitudes)
+                .enumerate()
+            {
+                if !channel.carries_amplitude() || gate <= 0.0 {
+                    continue;
+                }
+                deliver(edge, source as usize, target as usize, gate * amplitude);
+            }
+        }
+    }
+
+    fn for_each_quantized_amplitude<const ATTENUATED: bool>(
+        &self,
+        quantized: &QuantizedAmplitudes,
+        gates: &[f32],
+        mut deliver: impl FnMut(usize, usize, usize, f32),
+    ) {
+        for (target, offsets) in self.incoming_offsets.windows(2).enumerate() {
+            let scale = quantized.scales[target];
+            for &edge in &self.incoming_edges[offsets[0]..offsets[1]] {
+                let gate = gates[edge];
+                if gate <= 0.0 {
+                    continue;
+                }
+                let magnitude = f32::from(quantized.codes[edge]) * scale;
+                let amplitude = if ATTENUATED {
+                    magnitude * self.weight_sensitivities[edge].abs()
+                } else {
+                    magnitude
+                };
+                deliver(edge, self.sources[edge] as usize, target, gate * amplitude);
+            }
+        }
+    }
+
+    #[cfg(all(feature = "cuda", feature = "tensor"))]
+    pub(crate) fn compact_amplitude_layout(&self) -> Option<(&[i8], &[f32], &[usize], &[usize])> {
+        self.quantized_amplitudes.as_ref().map(|packed| (
+            packed.codes.as_slice(), packed.scales.as_slice(),
+            self.incoming_offsets.as_slice(), self.incoming_edges.as_slice(),
+        ))
+    }
+
+    /// Base amplitude bytes, including any expanded diagnostic cache.
+    pub fn amplitude_storage_bytes(&self) -> usize {
+        match &self.quantized_amplitudes {
+            Some(quantized) => {
+                quantized.codes.len()
+                    + quantized.scales.len() * size_of::<f32>()
+                    + quantized
+                        .expanded
+                        .get()
+                        .map_or(0, |cache| cache.len() * size_of::<f32>())
+            }
+            None => self.amplitudes.len() * size_of::<f32>(),
+        }
+    }
+
+    #[cfg(feature = "tensor")]
+    pub(super) fn set_quantized_amplitudes(&mut self, mut codes: Vec<i8>, scales: Vec<f32>) {
+        let mut attenuated = false;
+        for (code, &sensitivity) in codes.iter_mut().zip(&self.weight_sensitivities) {
+            if sensitivity.is_sign_negative() {
+                *code = -*code;
+            }
+            attenuated |= sensitivity.abs() != 1.0;
+        }
+        self.amplitudes = Vec::new();
+        self.quantized_amplitudes = Some(QuantizedAmplitudes {
+            codes,
+            scales,
+            attenuated,
+            expanded: std::sync::OnceLock::new(),
+        });
     }
 
     /// Derivative of the signed base amplitude with respect to the weight
@@ -304,8 +486,26 @@ impl EdgeTable {
     /// logistic of its source output. Sparse mode removes gates below the
     /// configured threshold after that modulation.
     pub fn gates(&self, config: &RoutingConfig, outputs: &[f32]) -> Vec<f32> {
+        let mut gates = self.raw_gates(config, outputs);
+        if config.mode == RoutingMode::Sparse {
+            for gate in &mut gates {
+                if *gate < config.sparsity_threshold {
+                    *gate = 0.0;
+                }
+            }
+        }
+        if let Some(budget) = config.incoming_budget {
+            self.apply_incoming_budget(&mut gates, budget.get());
+        }
+        gates
+    }
+
+    pub(super) fn raw_gates(&self, config: &RoutingConfig, outputs: &[f32]) -> Vec<f32> {
         let mut gates: Vec<f32> = (0..self.len())
             .map(|edge| {
+                if !self.enabled[edge] {
+                    return 0.0;
+                }
                 let source_output = self.output(outputs, self.sources[edge]);
                 let target_output = self.output(outputs, self.targets[edge]);
                 match config.mode {
@@ -324,14 +524,40 @@ impl EdgeTable {
 
         self.apply_gate_channels(&mut gates, outputs);
 
-        if config.mode == RoutingMode::Sparse {
-            for gate in &mut gates {
-                if *gate < config.sparsity_threshold {
-                    *gate = 0.0;
+        gates
+    }
+
+    pub(super) fn incoming_amplitude_rows(&self) -> impl Iterator<Item = &[usize]> {
+        self.incoming_offsets.windows(2)
+            .map(|offsets| &self.incoming_edges[offsets[0]..offsets[1]])
+    }
+
+    fn apply_incoming_budget(&self, gates: &mut [f32], budget: usize) {
+        let mut candidates = Vec::new();
+        for incoming in self.incoming_amplitude_rows() {
+            if incoming.len() <= budget {
+                continue;
+            }
+            candidates.clear();
+            candidates.extend(incoming.iter().copied().filter(|&edge| gates[edge] > 0.0));
+            if candidates.len() > budget {
+                let (_, first_omitted, remaining) =
+                    candidates.select_nth_unstable_by(budget, |&left, &right| {
+                        gates[right]
+                            .total_cmp(&gates[left])
+                            .then_with(|| left.cmp(&right))
+                    });
+                gates[*first_omitted] = 0.0;
+                for &edge in remaining.iter() {
+                    gates[edge] = 0.0;
                 }
             }
         }
-        gates
+    }
+
+    /// Whether this edge is enabled in the graph, indexed in synapse order.
+    pub fn enabled(&self) -> &[bool] {
+        &self.enabled
     }
 
     /// Number of edges whose gate is strictly positive.
@@ -351,7 +577,7 @@ impl EdgeTable {
     pub fn gate_controls(&self, outputs: &[f32]) -> Vec<f32> {
         let mut control = vec![1.0_f32; self.rows()];
         for edge in 0..self.len() {
-            if self.channels[edge] == SignalChannel::Gate {
+            if self.enabled[edge] && self.channels[edge] == SignalChannel::Gate {
                 let source_output = self.output(outputs, self.sources[edge]);
                 control[self.targets[edge] as usize] *= logistic(source_output);
             }
@@ -641,6 +867,35 @@ mod tests {
         }
         assert!(decayed.weight_sensitivities()[0] < 1.0);
         assert!(decayed.weight_sensitivities()[1] > -1.0);
+
+        #[cfg(feature = "tensor")]
+        {
+            use crate::compute::tensor::quantization::{
+                QuantizedSynapses, round_incoming_synapses_int8,
+            };
+            let encoded = QuantizedSynapses::from_network(&graph).unwrap();
+            round_incoming_synapses_int8(&mut graph).unwrap();
+            let (codes, scales) = encoded.runtime_rows(&graph).unwrap();
+            for decay in [None, Some(2.0)] {
+                let dense = EdgeTable::from_network(&graph, decay, &BTreeMap::new()).unwrap();
+                let mut compact = dense.clone();
+                compact.set_quantized_amplitudes(codes.to_vec(), scales.clone());
+                assert_eq!(dense, compact);
+                assert!(compact.quantized_amplitudes.as_ref().unwrap().codes[1] < 0);
+                assert_eq!(
+                    compact.quantized_amplitudes.as_ref().unwrap().attenuated,
+                    decay.is_some()
+                );
+                let amplitudes = |table: &EdgeTable| {
+                    let mut gated = vec![0.0; table.len()];
+                    table.for_each_gated_amplitude(&[0.4, 0.7], |edge, _, _, amplitude| {
+                        gated[edge] = amplitude;
+                    });
+                    gated
+                };
+                assert_eq!(amplitudes(&dense), amplitudes(&compact));
+            }
+        }
     }
 
     #[test]

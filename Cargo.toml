@@ -39,3 +39,7 @@ required-features = ["development"]
 [[example]]
 name = "aesm"
 required-features = ["development"]
+
+[[example]]
+name = "attention_profile"
+required-features = ["tensor"]

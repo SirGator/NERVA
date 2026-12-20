@@ -29,11 +29,13 @@
 //!
 //! - The cell Jacobian is the identity, so a step's contribution to an earlier
 //!   step passes through the neuron as if it were a plain sum.
-//! - A recorded gate of zero contributes nothing. The sparsity threshold acts as
-//!   a hard cut-off, not as a straight-through gate.
+//! - A recorded gate of zero contributes nothing. Hard threshold and budget
+//!   selections are fixed during differentiation.
+
+use std::sync::Arc;
 
 use crate::runtime::iterative::{
-    EdgeTable, RoutingConfig, RoutingError, RoutingMode, SignalChannel, logistic,
+    EdgeTable, IterativeExecution, RoutingConfig, RoutingError, RoutingMode, SignalChannel, logistic,
 };
 
 use super::gradients::{GradientError, Gradients};
@@ -42,7 +44,7 @@ use super::unrolling::{BackwardKernel, OutputGradient, Tape, UnrolledStep};
 /// Reference kernel: exact in aggregation and routing, straight-through in the cell.
 #[derive(Clone, Debug, PartialEq)]
 pub struct StraightThroughBackward {
-    edges: EdgeTable,
+    edges: Arc<EdgeTable>,
     routing: RoutingConfig,
 }
 
@@ -55,9 +57,17 @@ impl StraightThroughBackward {
     pub fn new(edges: &EdgeTable, routing: &RoutingConfig) -> Result<Self, RoutingError> {
         routing.validate()?;
         Ok(Self {
-            edges: edges.clone(),
+            edges: Arc::new(edges.clone()),
             routing: *routing,
         })
+    }
+
+    /// Reuses the immutable edge view of a validated execution.
+    pub fn from_execution(execution: &IterativeExecution) -> Self {
+        Self {
+            edges: execution.shared_edge_table(),
+            routing: execution.config().routing,
+        }
     }
 
     /// The edge table the kernel differentiates.
@@ -118,6 +128,127 @@ impl StraightThroughBackward {
         Ok(seeds)
     }
 
+    /// Differentiates the recorded continuous cells and the routed graph.
+    ///
+    /// The kernel must be built from the edge table and routing used by the
+    /// forward pass. Halting, threshold and budget selections are held fixed.
+    pub fn backward_continuous(
+        &self,
+        tape: &Tape,
+        seed: &OutputGradient,
+    ) -> Result<ContinuousBackward, GradientError> {
+        self.backward_continuous_with_state(tape, seed, &vec![0.0; self.edges.rows()])
+    }
+
+    /// Propagates an activity seed and a slow-state seed at the end of the tape.
+    /// The returned initial seeds can be supplied to the preceding window of
+    /// the same uninterrupted continuous trajectory.
+    pub fn backward_continuous_with_state(
+        &self,
+        tape: &Tape,
+        seed: &OutputGradient,
+        final_slow_seed: &[f32],
+    ) -> Result<ContinuousBackward, GradientError> {
+        let rows = self.edges.rows();
+        for found in [seed.rows.len(), final_slow_seed.len()] {
+            if found != rows {
+                return Err(GradientError::RowMismatch {
+                    expected: rows,
+                    found,
+                });
+            }
+        }
+        if !seed
+            .rows
+            .iter()
+            .chain(final_slow_seed)
+            .all(|value| value.is_finite())
+        {
+            return Err(GradientError::NonFinite);
+        }
+
+        let mut input_seeds = vec![Vec::new(); tape.len()];
+        let mut current = seed.rows.clone();
+        let mut memory = 0.0;
+        let mut memory_rows = vec![0.0_f32; rows];
+        let mut bias = 0.0;
+        let mut bias_rows = vec![0.0_f32; rows];
+        let mut gate = [0.0_f32; 3];
+        let mut slow = [0.0_f32; 3];
+        let mut noise = 0.0_f32;
+        let mut slow_seed = final_slow_seed.to_vec();
+        for (index, step) in tape.steps().iter().enumerate().rev() {
+            self.check_step(step)?;
+            let (params, transitions) = tape
+                .continuous_step(index)
+                .ok_or(GradientError::MissingContinuousStep)?;
+            if transitions.len() != rows {
+                return Err(GradientError::RowMismatch {
+                    expected: rows,
+                    found: transitions.len(),
+                });
+            }
+            let mut previous = Vec::with_capacity(rows);
+            let mut input = Vec::with_capacity(rows);
+            for ((((&transition, &output_seed), ds), row_bias), row_memory) in
+                transitions.iter().zip(&current).zip(&mut slow_seed).zip(&mut bias_rows).zip(&mut memory_rows)
+            {
+                let gradient = params.backward_state(transition, output_seed, *ds);
+                *ds = gradient.previous_slow;
+                previous.push(gradient.previous);
+                input.push(gradient.input);
+                memory += gradient.memory;
+                *row_memory += gradient.memory;
+                bias += gradient.bias;
+                *row_bias += gradient.bias;
+                noise += gradient.noise;
+                for (total, value) in gate.iter_mut().zip(gradient.gate) {
+                    *total += value;
+                }
+                for (total, value) in slow.iter_mut().zip(gradient.slow) {
+                    *total += value;
+                }
+            }
+            current = self.step_transport(step, &input);
+            for (seed, direct) in current.iter_mut().zip(previous) {
+                *seed += direct;
+            }
+            input_seeds[index] = input;
+        }
+
+        if !memory.is_finite()
+            || !bias.is_finite()
+            || !noise.is_finite()
+            || !gate
+                .iter()
+                .chain(&slow)
+                .chain(&slow_seed)
+                .chain(&bias_rows)
+                .chain(&memory_rows)
+                .all(|value| value.is_finite())
+            || !current
+                .iter()
+                .chain(input_seeds.iter().flatten())
+                .all(|value| value.is_finite())
+        {
+            return Err(GradientError::NonFinite);
+        }
+        let graph = self.parameter_gradients(tape, &input_seeds)?;
+        Ok(ContinuousBackward {
+            graph,
+            input_seeds,
+            initial_seed: current,
+            memory,
+            memory_rows,
+            bias,
+            bias_rows,
+            gate,
+            slow,
+            noise,
+            initial_slow_seed: slow_seed,
+        })
+    }
+
     /// Derivative of one step's seeded aggregation with respect to the outputs
     /// it read, which becomes the row seed of the preceding step.
     fn step_transport(&self, step: &UnrolledStep, rows_seed: &[f32]) -> Vec<f32> {
@@ -160,7 +291,7 @@ impl StraightThroughBackward {
         }
 
         for (edge, channel) in channels.iter().enumerate() {
-            if *channel != SignalChannel::Gate {
+            if *channel != SignalChannel::Gate || !self.edges.enabled()[edge] {
                 continue;
             }
             let source_row = sources[edge] as usize;
@@ -195,10 +326,46 @@ impl StraightThroughBackward {
     }
 }
 
+/// Derivatives of a loss through an unrolled continuous execution.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ContinuousBackward {
+    /// Synapse and routing parameter gradients.
+    pub graph: Gradients,
+    /// External input gradients in step and neuron row order.
+    pub input_seeds: Vec<Vec<f32>>,
+    /// Gradient with respect to the activity at the start of the tape.
+    pub initial_seed: Vec<f32>,
+    /// Gradient of the shared memory factor.
+    pub memory: f32,
+    /// Gradients of the additive state factors in neuron row order.
+    pub memory_rows: Vec<f32>,
+    /// Gradient of the shared cell bias.
+    pub bias: f32,
+    /// Gradients of the additive offsets, in neuron row order.
+    pub bias_rows: Vec<f32>,
+    /// Gradients of the update gate's recurrent coefficient, input coefficient and bias.
+    pub gate: [f32; 3],
+    /// Gradients of slow retention, input gain and coupling.
+    pub slow: [f32; 3],
+    /// Gradient of the noise standard deviation under the recorded samples.
+    pub noise: f32,
+    /// Gradient with respect to the slow state at the start of the tape.
+    pub initial_slow_seed: Vec<f32>,
+}
+
 impl BackwardKernel for StraightThroughBackward {
     fn backward(&self, tape: &Tape, seed: &OutputGradient) -> Result<Gradients, GradientError> {
         let row_seeds = self.row_seeds(tape, seed)?;
+        self.parameter_gradients(tape, &row_seeds)
+    }
+}
 
+impl StraightThroughBackward {
+    fn parameter_gradients(
+        &self,
+        tape: &Tape,
+        row_seeds: &[Vec<f32>],
+    ) -> Result<Gradients, GradientError> {
         let channels = self.edges.channels();
         let sources = self.edges.sources();
         let targets = self.edges.targets();
@@ -207,7 +374,7 @@ impl BackwardKernel for StraightThroughBackward {
 
         let mut gradients = Gradients::zeros(self.edges.len());
         let mut scalars = [0.0_f32; 3];
-        for (step, rows_seed) in tape.steps().iter().zip(&row_seeds) {
+        for (step, rows_seed) in tape.steps().iter().zip(row_seeds) {
             let controls = self.edges.gate_controls(&step.outputs_before);
 
             for (edge, (((channel, gate), (source, target)), (amplitude, sensitivity))) in channels

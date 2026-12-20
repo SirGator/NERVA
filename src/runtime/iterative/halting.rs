@@ -7,6 +7,7 @@ use std::{error::Error, fmt};
 
 /// Which condition may end a run before the hard step limit.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub enum HaltingMode {
     /// Always run exactly `max_steps` steps.
     #[default]
@@ -21,6 +22,7 @@ pub enum HaltingMode {
 
 /// Termination parameters of one iterative execution.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub struct HaltingConfig {
     /// Which condition may end a run early.
     pub mode: HaltingMode,

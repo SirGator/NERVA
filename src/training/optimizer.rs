@@ -7,7 +7,7 @@
 use std::{collections::BTreeMap, error::Error, fmt};
 
 use crate::{
-    core::{Network, SynapseError, SynapseId},
+    core::{Network, SynapseError, SynapseId, continuous::ContinuousParams},
     primitives::{Weight, WeightError},
     runtime::iterative::{EdgeTable, RoutingConfig, RoutingError},
 };
@@ -148,6 +148,30 @@ impl ParameterBuffers {
         min: Weight,
         max: Weight,
     ) -> Result<(), OptimizerError> {
+        self.write_back_impl(network, edges, routing, min, max, false)
+    }
+
+    /// Writes candidate weights only to enabled plastic synapses.
+    pub fn write_back_plastic(
+        &self,
+        network: &mut Network,
+        edges: &EdgeTable,
+        routing: &mut RoutingConfig,
+        min: Weight,
+        max: Weight,
+    ) -> Result<(), OptimizerError> {
+        self.write_back_impl(network, edges, routing, min, max, true)
+    }
+
+    fn write_back_impl(
+        &self,
+        network: &mut Network,
+        edges: &EdgeTable,
+        routing: &mut RoutingConfig,
+        min: Weight,
+        max: Weight,
+        plastic_only: bool,
+    ) -> Result<(), OptimizerError> {
         if self.edges != edges.len() {
             return Err(OptimizerError::Shape {
                 expected: edges.len(),
@@ -155,12 +179,15 @@ impl ParameterBuffers {
             });
         }
         for (index, id) in edges.synapse_ids().iter().enumerate() {
+            let synapse = network.synapse_mut(*id).ok_or(OptimizerError::UnknownSynapse(*id))?;
+            if plastic_only
+                && (!synapse.is_plastic() || !synapse.is_enabled() || !edges.channels()[index].carries_amplitude())
+            {
+                continue;
+            }
             let candidate = self.values[index].clamp(min.get(), max.get());
             let proposed = Weight::new(candidate).map_err(OptimizerError::Weight)?;
-            network
-                .synapse_mut(*id)
-                .ok_or(OptimizerError::UnknownSynapse(*id))?
-                .set_weight_clamped(proposed, min, max)?;
+            synapse.set_weight_clamped(proposed, min, max)?;
         }
 
         let [bias, gain, adaptive] = self.scalars();
@@ -204,6 +231,102 @@ impl Sgd {
         validate_hyperparameter("learning_rate", learning_rate, true)?;
         Ok(Self { learning_rate })
     }
+
+    /// Updates the shared continuous-cell parameters from one gradient pair.
+    pub fn step_continuous(
+        self,
+        params: ContinuousParams,
+        memory_gradient: f32,
+        bias_gradient: f32,
+    ) -> Result<ContinuousParams, OptimizerError> {
+        self.step_gated(params, memory_gradient, bias_gradient, [0.0; 3])
+    }
+
+    /// Updates the cell and its optional gate. Gate derivatives are ordered
+    /// as recurrent coefficient, input coefficient and bias.
+    pub fn step_gated(
+        self,
+        params: ContinuousParams,
+        memory_gradient: f32,
+        bias_gradient: f32,
+        gate_gradient: [f32; 3],
+    ) -> Result<ContinuousParams, OptimizerError> {
+        self.step_multistate(
+            params,
+            memory_gradient,
+            bias_gradient,
+            gate_gradient,
+            [0.0; 3],
+        )
+    }
+
+    /// Updates both states' parameters and any gate coefficients.
+    /// The slow derivatives are ordered as retention, input gain and coupling.
+    pub fn step_multistate(
+        self,
+        params: ContinuousParams,
+        memory_gradient: f32,
+        bias_gradient: f32,
+        gate_gradient: [f32; 3],
+        slow_gradient: [f32; 3],
+    ) -> Result<ContinuousParams, OptimizerError> {
+        self.step_stochastic(
+            params,
+            memory_gradient,
+            bias_gradient,
+            gate_gradient,
+            slow_gradient,
+            0.0,
+        )
+    }
+
+    /// Updates the cell, gate, slow state and nonnegative noise deviation.
+    pub fn step_stochastic(
+        self,
+        mut params: ContinuousParams,
+        memory_gradient: f32,
+        bias_gradient: f32,
+        gate_gradient: [f32; 3],
+        slow_gradient: [f32; 3],
+        noise_gradient: f32,
+    ) -> Result<ContinuousParams, OptimizerError> {
+        validate_hyperparameter("learning_rate", self.learning_rate, true)?;
+        if !memory_gradient.is_finite()
+            || !bias_gradient.is_finite()
+            || !noise_gradient.is_finite()
+            || !gate_gradient
+                .iter()
+                .chain(&slow_gradient)
+                .all(|value| value.is_finite())
+        {
+            return Err(GradientError::NonFinite.into());
+        }
+
+        let update = |field, value: f32, gradient: f32| {
+            let value = value - self.learning_rate * gradient;
+            if value.is_finite() {
+                Ok(value)
+            } else {
+                Err(OptimizerError::NonFiniteParameter { field, value })
+            }
+        };
+        params.memory = update("memory", params.memory, memory_gradient)?;
+        params.bias = update("bias", params.bias, bias_gradient)?;
+        if let Some(gate) = &mut params.gate {
+            gate.recurrent = update("gate.recurrent", gate.recurrent, gate_gradient[0])?;
+            gate.input = update("gate.input", gate.input, gate_gradient[1])?;
+            gate.bias = update("gate.bias", gate.bias, gate_gradient[2])?;
+        }
+        if let Some(slow) = &mut params.slow {
+            slow.retention = update("slow.retention", slow.retention, slow_gradient[0])?;
+            slow.input_gain = update("slow.input_gain", slow.input_gain, slow_gradient[1])?;
+            slow.coupling = update("slow.coupling", slow.coupling, slow_gradient[2])?;
+        }
+        if let Some(noise) = &mut params.noise {
+            noise.deviation = update("noise.deviation", noise.deviation, noise_gradient)?.max(0.0);
+        }
+        Ok(params)
+    }
 }
 
 impl Optimizer for Sgd {
@@ -229,6 +352,7 @@ impl Optimizer for Sgd {
 
 /// Adam with decoupled weight decay.
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub struct AdamW {
     /// Step size.
     pub learning_rate: f32,
@@ -349,6 +473,12 @@ impl AdamW {
         {
             return Err(OptimizerError::Gradient(GradientError::NonFinite));
         }
+        if second_moments.iter().any(|value| *value < 0.0) {
+            return Err(OptimizerError::InvalidHyperparameter {
+                field: "second_moment",
+                value: second_moments.iter().copied().fold(0.0, f32::min),
+            });
+        }
         self.steps = steps;
         self.first_moments = first_moments;
         self.second_moments = second_moments;
@@ -372,7 +502,7 @@ impl AdamW {
     /// position, a new synapse starts at zero, and a removed synapse is
     /// dropped. Positional buffers reset when their length changes, because
     /// nothing ties an old slot to a new parameter.
-    fn align(&mut self, parameters: &ParameterBuffers) {
+    pub fn align(&mut self, parameters: &ParameterBuffers) {
         let ids = parameters.synapse_ids();
         let total = parameters.len();
         if self.first_moments.len() == total && self.synapse_ids == ids {
@@ -430,6 +560,34 @@ impl Optimizer for AdamW {
         parameters: &mut ParameterBuffers,
         gradients: &Gradients,
     ) -> Result<(), OptimizerError> {
+        self.step_with_mask(parameters, gradients, None)
+    }
+}
+
+impl AdamW {
+    /// Applies AdamW while preserving masked weights and their optimizer history.
+    /// The mask is indexed by the edge order of the parameter buffer.
+    pub fn step_masked(
+        &mut self,
+        parameters: &mut ParameterBuffers,
+        gradients: &Gradients,
+        plastic: &[bool],
+    ) -> Result<(), OptimizerError> {
+        if plastic.len() != parameters.edges() {
+            return Err(OptimizerError::Shape {
+                expected: parameters.edges(),
+                found: plastic.len(),
+            });
+        }
+        self.step_with_mask(parameters, gradients, Some(plastic))
+    }
+
+    fn step_with_mask(
+        &mut self,
+        parameters: &mut ParameterBuffers,
+        gradients: &Gradients,
+        plastic: Option<&[bool]>,
+    ) -> Result<(), OptimizerError> {
         check_shape(parameters, gradients)?;
         if !gradients.is_finite() {
             return Err(OptimizerError::Gradient(GradientError::NonFinite));
@@ -438,6 +596,9 @@ impl Optimizer for AdamW {
         self.steps += 1;
 
         for (index, gradient) in gradient_values(gradients).enumerate() {
+            if plastic.and_then(|mask| mask.get(index)) == Some(&false) {
+                continue;
+            }
             // A parameter that joined later corrects against its own update
             // count, not against the global step count.
             let count = self.updates[index] + 1;
@@ -912,5 +1073,28 @@ mod tests {
             .expect("empty state");
         assert!(optimizer.first_moments().is_empty());
         assert!(optimizer.moment_synapse_ids().is_empty());
+    }
+}
+
+#[cfg(test)]
+mod masked_step_tests {
+    use super::*;
+
+    #[test]
+    fn masked_adamw_keeps_values_moments_and_update_counts() {
+        let mut parameters = ParameterBuffers::from_values(vec![0.4, 0.6, 0.0, 0.0, 0.0], 2);
+        let mut gradients = Gradients::zeros(2);
+        gradients.edge_weights_mut().fill(0.5);
+        let mut adam = AdamW::new(0.01, 0.9, 0.999, 1e-8, 0.1).unwrap();
+        adam.step(&mut parameters, &gradients).unwrap();
+        let fixed = parameters.weights()[0];
+        let first = adam.first_moments()[0];
+        let second = adam.second_moments()[0];
+        adam.step_masked(&mut parameters, &gradients, &[false, true]).unwrap();
+        assert_eq!(parameters.weights()[0], fixed);
+        assert_eq!(adam.first_moments()[0], first);
+        assert_eq!(adam.second_moments()[0], second);
+        assert_eq!(adam.parameter_updates()[..2], [1, 2]);
+        assert!(parameters.weights()[1] < 0.6);
     }
 }

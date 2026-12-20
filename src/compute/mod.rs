@@ -12,13 +12,16 @@
 pub mod backend;
 /// Deterministic reference CPU implementation.
 pub mod cpu;
-/// Optional synchronous CUDA prototype (fresh device buffers per call).
+/// Optional synchronous CUDA backend.
 #[cfg(feature = "cuda")]
 pub mod cuda;
 /// Dense numerical cell exports and checked state publication.
 pub mod dense;
 /// Flat input batches with explicit row offsets.
 pub mod inputs;
+
+/// Bounded ordered execution of independent batch items.
+pub mod parallel;
 
 /// Tensor-shaped batches over the same numerical records and kernels.
 #[cfg(feature = "tensor")]

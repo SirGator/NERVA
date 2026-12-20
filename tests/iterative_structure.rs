@@ -187,6 +187,9 @@ fn a_failing_edge_table_rolls_the_graph_back() {
         .set_channels(BTreeMap::from([(SynapseId(3), SignalChannel::Excitatory)]))
         .expect("the current graph stays readable");
 
+    execution.step(&[(NeuronId(1), 0.1)]).unwrap();
+    let state = execution.state().clone();
+
     let plan = StructuralPlan {
         neurons: vec![neuron(3, Polarity::Inhibitory)],
         synapses: vec![synapse(3, 3, 1)],
@@ -198,6 +201,7 @@ fn a_failing_edge_table_rolls_the_graph_back() {
         Err(StructuralError::Execution(_))
     ));
     assert_eq!(topology(&execution), before);
+    assert_eq!(execution.state(), &state);
 }
 
 #[test]

@@ -11,13 +11,15 @@ pub mod execution;
 pub mod halting;
 /// Connection roles and gate computation.
 pub mod routing;
+/// Real-arithmetic bounds for continuous execution.
+pub mod stability;
 /// Read-only observation carried between steps.
 pub mod state;
 /// Atomic births, connections and removals for the step mode.
 pub mod structure;
 
 pub use execution::{
-    IterativeConfig, IterativeError, IterativeExecution, IterativeReport, StepReport,
+    ContinuousExecutionTemplate, ContinuousReplayPoint, InferenceReport, IterativeConfig, IterativeError, IterativeExecution, IterativeReport, StepReport,
 };
 pub use halting::{
     HaltReason, HaltScorer, HaltingConfig, HaltingController, HaltingDecision, HaltingError,

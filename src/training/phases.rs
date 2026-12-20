@@ -17,6 +17,7 @@ use std::{error::Error, fmt};
 
 /// The three training phases of a developing model.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub enum TrainingPhase {
     /// High plasticity: the model may grow, prune and reorganize.
     #[default]
@@ -29,6 +30,7 @@ pub enum TrainingPhase {
 
 /// How strongly a structural or local mechanism may act in a phase.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub enum PlasticityLevel {
     /// The mechanism stays switched off.
     Off,
@@ -40,6 +42,7 @@ pub enum PlasticityLevel {
 
 /// What may still change about the topology.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub enum TopologyMode {
     /// Neurons and connections may appear and disappear.
     Mutable,
@@ -54,6 +57,7 @@ pub enum TopologyMode {
 /// Routing is never switched off: a model keeps reusing its neurons and taking
 /// different paths in every phase, including inference.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub enum RoutingDynamics {
     /// Gate parameters may train freely.
     High,
@@ -66,6 +70,7 @@ pub enum RoutingDynamics {
 /// The scheduler reports these values; it does not enforce them. A host that
 /// reads `neurogenesis == Off` is the one that stops growing.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub struct PhaseSettings {
     /// Whether new neurons may be created.
     pub neurogenesis: PlasticityLevel,
@@ -153,6 +158,7 @@ impl PhaseSettings {
 
 /// The settings of all three phases.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub struct PhasePolicy {
     /// Settings of [`TrainingPhase::Development`].
     pub development: PhaseSettings,
@@ -195,6 +201,7 @@ impl PhasePolicy {
 /// The window counts are consecutive evaluations, not epochs: a host decides
 /// what one evaluation covers.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub struct TransitionConfig {
     /// Evaluations without any structural change that end development.
     pub stability_windows: u32,
@@ -241,6 +248,24 @@ impl TransitionConfig {
             return Err(PhaseError::ZeroConsolidationEvaluations);
         }
         Ok(())
+    }
+}
+
+/// Resource limits that can end the development phase.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PhaseBudgets {
+    pub neurons: u64,
+    pub synapses: u64,
+    pub updates: u64,
+}
+
+impl Default for PhaseBudgets {
+    fn default() -> Self {
+        Self {
+            neurons: u64::MAX,
+            synapses: u64::MAX,
+            updates: u64::MAX,
+        }
     }
 }
 
@@ -382,6 +407,7 @@ impl Error for PhaseError {}
 /// [`Self::evaluate`] applies a transition before it returns it, so the host
 /// reads the new [`Self::settings`] right after a `Some` result.
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub struct PhaseScheduler {
     config: TransitionConfig,
     policy: PhasePolicy,

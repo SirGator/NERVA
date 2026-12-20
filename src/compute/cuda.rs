@@ -1,4 +1,4 @@
-//! Synchronous CUDA proof of concept, with fresh SoA device buffers per call.
+//! Synchronous CUDA backend for analytical neuron transitions.
 //!
 //! Canonical input reduction stays on the host. CUDA computes analytical cell
 //! transitions; CPU scheduling, learning, propagation and prediction stay intact.
@@ -6,29 +6,69 @@
 //! mutation and poisoning semantics. Driver/transfer failures never silently
 //! fall back. This prototype makes no speed or bit-identical replay promise.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use cudarc::{
-    driver::{CudaContext, CudaFunction, CudaStream, LaunchConfig, PushKernelArg},
+    driver::{CudaContext, CudaFunction, CudaSlice, CudaStream, LaunchConfig, PushKernelArg},
     nvrtc::{CompileOptions, compile_ptx_with_opts},
 };
 
 use super::{
     ComputeBackend, ComputeError, ComputeNeuronState, CpuCompute, DenseNeuronBatch,
-    FlatNeuronInputs, cpu::canonical_input_summary,
+    FlatNeuronInputs, backend::validate_continuous_offsets, cpu::canonical_input_summary,
 };
-use crate::core::{SimTime, Spike};
+use crate::core::{
+    SimTime, Spike,
+    continuous::{Activation, ContinuousInput, ContinuousParams, ContinuousStep},
+};
+
+#[cfg(feature = "tensor")]
+mod attention;
+#[cfg(feature = "tensor")]
+pub use attention::{CudaAttention, CudaAttentionWindow};
+#[cfg(feature = "tensor")]
+mod normalization;
+#[cfg(feature = "tensor")]
+mod synapse_aggregation;
 
 /// Tested comparison envelope; discrete state and spike decisions are checked exactly.
 pub const ABS_TOLERANCE: f32 = 2.0e-5;
 pub const REL_TOLERANCE: f32 = 2.0e-6;
 
-/// Optional accelerator holding only context, compiled kernel and stream.
-/// There is no persistent device copy of neural state.
+/// Optional accelerator with reusable continuous-step staging buffers.
+#[derive(Clone)]
 pub struct CudaCompute {
     stream: Arc<CudaStream>,
     kernel: CudaFunction,
+    continuous: CudaFunction,
+    continuous_scratch: Arc<Mutex<Option<ContinuousScratch>>>,
+    #[cfg(feature = "tensor")]
+    normalize: CudaFunction,
+    #[cfg(feature = "tensor")]
+    attention: CudaFunction,
+    #[cfg(feature = "tensor")]
+    attention_ring_scores: CudaFunction,
+    #[cfg(feature = "tensor")]
+    attention_query: CudaFunction,
+    #[cfg(feature = "tensor")]
+    attention_bias: CudaFunction,
+    #[cfg(feature = "tensor")]
+    attention_key_value: CudaFunction,
+    #[cfg(feature = "tensor")]
+    normalize_affine: CudaFunction,
+    #[cfg(feature = "tensor")]
+    compact_synapse_kernel: CudaFunction,
+    #[cfg(feature = "tensor")]
+    compact_synapse_scratch: Option<Arc<Mutex<Option<synapse_aggregation::DeviceGraph>>>>,
     device_name: String,
+}
+
+struct ContinuousScratch {
+    input: CudaSlice<f32>,
+    coefficients: CudaSlice<f32>,
+    output: CudaSlice<f32>,
+    host_input: Vec<f32>,
+    host_output: Vec<f32>,
 }
 
 fn failure(operation: &'static str, error: impl std::fmt::Display) -> ComputeError {
@@ -58,7 +98,17 @@ impl CudaCompute {
             .compute_capability()
             .map_err(|e| failure("device architecture", e))?;
         let ptx = compile_ptx_with_opts(
-            include_str!("cuda_kernel.cu"),
+            concat!(
+                include_str!("cuda_kernel.cu"),
+                "\n",
+                include_str!("continuous_kernel.cu"),
+                "\n",
+                include_str!("cuda/normalization.cu"),
+                "\n",
+                include_str!("cuda/attention.cu"),
+                "\n",
+                include_str!("cuda/synapse_aggregation.cu")
+            ),
             CompileOptions {
                 fmad: Some(false),
                 ftz: Some(false),
@@ -74,9 +124,47 @@ impl CudaCompute {
         let kernel = module
             .load_function("nerva_compute")
             .map_err(|e| failure("kernel load", e))?;
+        let continuous = module
+            .load_function("nerva_continuous")
+            .map_err(|e| failure("continuous kernel load", e))?;
         Ok(Self {
             stream: context.default_stream(),
             kernel,
+            continuous,
+            continuous_scratch: Arc::default(),
+            #[cfg(feature = "tensor")]
+            attention: module
+                .load_function("nerva_attention")
+                .map_err(|e| failure("attention kernel load", e))?,
+            #[cfg(feature = "tensor")]
+            attention_ring_scores: module
+                .load_function("nerva_attention_ring_scores")
+                .map_err(|e| failure("attention ring scores kernel load", e))?,
+            #[cfg(feature = "tensor")]
+            attention_query: module
+                .load_function("nerva_attention_query")
+                .map_err(|e| failure("attention query kernel load", e))?,
+            #[cfg(feature = "tensor")]
+            attention_bias: module
+                .load_function("nerva_attention_bias")
+                .map_err(|e| failure("load attention bias kernel", e))?,
+            #[cfg(feature = "tensor")]
+            attention_key_value: module
+                .load_function("nerva_attention_key_value")
+                .map_err(|e| failure("attention key/value kernel load", e))?,
+            #[cfg(feature = "tensor")]
+            normalize: module
+                .load_function("nerva_normalize")
+                .map_err(|e| failure("normalization kernel load", e))?,
+            #[cfg(feature = "tensor")]
+            normalize_affine: module
+                .load_function("nerva_normalize_affine")
+                .map_err(|e| failure("affine kernel load", e))?,
+            #[cfg(feature = "tensor")]
+            compact_synapse_kernel: module.load_function("nerva_compact_continuous")
+                .map_err(|e| failure("compact synapse kernel load", e))?,
+            #[cfg(feature = "tensor")]
+            compact_synapse_scratch: None,
             device_name,
         })
     }
@@ -250,7 +338,150 @@ impl CudaCompute {
     }
 }
 
+fn continuous_coefficients(
+    params: ContinuousParams,
+    custom_bias: bool,
+    custom_memory: bool,
+) -> ([f32; 9], u32, u32) {
+    let slow = params.slow.unwrap_or_default();
+    let gate = params.gate.unwrap_or_default();
+    let coefficients = [
+        params.memory,
+        params.bias,
+        params.noise.map_or(0.0, |noise| noise.deviation),
+        slow.retention,
+        slow.input_gain,
+        slow.coupling,
+        gate.recurrent,
+        gate.input,
+        gate.bias,
+    ];
+    let activation: u32 = match params.activation {
+        Activation::Identity => 0,
+        Activation::Tanh => 1,
+        Activation::Relu => 2,
+        Activation::Silu => 3,
+    };
+    let options = u32::from(params.noise.is_some())
+        | (u32::from(params.slow.is_some()) << 1)
+        | (u32::from(params.gate.is_some()) << 2)
+        | (u32::from(custom_bias) << 3)
+        | (u32::from(custom_memory) << 4);
+    (coefficients, activation, options)
+}
+
 impl ComputeBackend for CudaCompute {
+    #[cfg(feature = "tensor")]
+    fn supports_compact_continuous_inference(&self) -> bool {
+        self.compact_synapse_scratch.is_some()
+    }
+
+    #[cfg(feature = "tensor")]
+    fn compact_continuous_step(
+        &self,
+        edges: &Arc<crate::runtime::iterative::EdgeTable>,
+        params: ContinuousParams,
+        rows: &[ContinuousInput],
+        gates: &[f32],
+        external: &[(usize, f32)],
+        bias_offsets: &[f32],
+        memory_offsets: &[f32],
+    ) -> Result<Option<(Vec<ContinuousStep>, usize)>, ComputeError> {
+        self.fused_compact_step(edges, params, rows, gates, external, bias_offsets, memory_offsets)
+    }
+
+    fn continuous_step(
+        &mut self,
+        params: ContinuousParams,
+        rows: &[ContinuousInput],
+    ) -> Result<Vec<ContinuousStep>, ComputeError> {
+        self.continuous_step_with_offsets(params, rows, &[], &[])
+    }
+
+    fn continuous_step_with_offsets(
+        &mut self,
+        params: ContinuousParams,
+        rows: &[ContinuousInput],
+        bias_offsets: &[f32],
+        memory_offsets: &[f32],
+    ) -> Result<Vec<ContinuousStep>, ComputeError> {
+        validate_continuous_offsets(params, rows.len(), bias_offsets, memory_offsets)?;
+        let custom_bias = !bias_offsets.is_empty();
+        let custom_memory = !memory_offsets.is_empty();
+        let input_width = 4 + u32::from(custom_bias) + u32::from(custom_memory);
+        if rows.is_empty() {
+            return Ok(Vec::new());
+        }
+        let count = u32::try_from(rows.len())
+            .ok()
+            .filter(|n| n.checked_mul(input_width).is_some())
+            .ok_or(ComputeError::InvalidBatch {
+                reason: "CUDA batch exceeds device indexing range",
+            })?;
+        let (coefficients, activation, options) = continuous_coefficients(params, custom_bias, custom_memory);
+
+        let mut scratch = self.continuous_scratch.lock()
+            .map_err(|error| failure("continuous scratch lock", error))?;
+        let len = rows.len() * 4;
+        let input_len = len + bias_offsets.len() + memory_offsets.len();
+        if scratch.as_ref().is_none_or(|buffers| buffers.input.len() < input_len || buffers.output.len() < len) {
+            let allocation = |error| failure("continuous scratch allocation", error);
+            *scratch = Some(ContinuousScratch {
+                input: self.stream.alloc_zeros(input_len).map_err(allocation)?,
+                coefficients: self.stream.alloc_zeros(coefficients.len()).map_err(allocation)?,
+                output: self.stream.alloc_zeros(len).map_err(allocation)?,
+                host_input: Vec::with_capacity(input_len),
+                host_output: vec![0.0; len],
+            });
+        }
+        let buffers = scratch.as_mut().expect("continuous staging buffers are allocated");
+        buffers.host_input.clear();
+        buffers.host_input.extend(rows.iter().flat_map(|row| {
+            [row.previous, row.previous_slow, row.input, row.noise_sample]
+        }));
+        buffers.host_input.extend_from_slice(bias_offsets);
+        buffers.host_input.extend_from_slice(memory_offsets);
+        self.stream.memcpy_htod(&buffers.host_input, &mut buffers.input)
+            .map_err(|e| failure("continuous input upload", e))?;
+        self.stream.memcpy_htod(&coefficients, &mut buffers.coefficients)
+            .map_err(|e| failure("continuous parameter upload", e))?;
+        let mut launch = self.stream.launch_builder(&self.continuous);
+        launch
+            .arg(&buffers.input)
+            .arg(&buffers.coefficients)
+            .arg(&mut buffers.output)
+            .arg(&count)
+            .arg(&activation)
+            .arg(&options);
+        // SAFETY: the kernel receives nine coefficients and buffers with four
+        // floats per row. When requested, offsets follow the input rows.
+        // The kernel checks row bounds before reading or writing.
+        // cudarc tracks the allocation lifetimes and stream dependencies.
+        unsafe { launch.launch(LaunchConfig::for_num_elems(count)) }
+            .map_err(|e| failure("continuous kernel launch", e))?;
+        self.stream.memcpy_dtoh(&buffers.output.slice(..len), &mut buffers.host_output[..len])
+            .map_err(|e| failure("continuous output download", e))?;
+        self.stream
+            .synchronize()
+            .map_err(|e| failure("continuous synchronize", e))?;
+        Ok(rows
+            .iter()
+            .copied()
+            .zip(buffers.host_output[..len].chunks_exact(4))
+            .enumerate()
+            .map(|(index, (row, result))| {
+                ContinuousStep::from_device(
+                    row,
+                    [result[0], result[1], result[2], result[3]],
+                    ContinuousParams {
+                        memory: params.memory + memory_offsets.get(index).copied().unwrap_or_default(),
+                        ..params
+                    },
+                )
+            })
+            .collect())
+    }
+
     fn advance_neurons(
         &mut self,
         neurons: &mut DenseNeuronBatch,

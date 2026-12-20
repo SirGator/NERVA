@@ -1,0 +1,159 @@
+__device__ double nerva_dot(const float *a, const float *b, unsigned width) {
+    double sum = 0.0;
+    for (unsigned i = 0; i < width; ++i) sum += (double)a[i] * (double)b[i];
+    return sum;
+}
+
+// The host launches whole warps. Every active warp owns one complete row.
+__device__ double nerva_warp_sum(double value) {
+    for (unsigned delta = 16; delta > 0; delta >>= 1) {
+        value += __shfl_down_sync(0xffffffff, value, delta);
+    }
+    return __shfl_sync(0xffffffff, value, 0);
+}
+
+__device__ double nerva_warp_max(double value) {
+    for (unsigned delta = 16; delta > 0; delta >>= 1) {
+        value = fmax(value, __shfl_down_sync(0xffffffff, value, delta));
+    }
+    return __shfl_sync(0xffffffff, value, 0);
+}
+
+__device__ unsigned nerva_ring_row(unsigned logical, unsigned oldest, unsigned rows) {
+    unsigned tail = rows - oldest;
+    return logical < tail ? oldest + logical : logical - tail;
+}
+
+// A long single-query window can spread independent key scores across
+// blocks while retaining the scalar dot-product order within each thread.
+extern "C" __global__ void nerva_attention_ring_scores(
+    const float *query, const float *keys, double *scores, unsigned rows,
+    unsigned width, unsigned oldest, double scale, const float *bias, unsigned bias_len
+) {
+    unsigned logical = blockIdx.x * blockDim.x + threadIdx.x;
+    if (logical >= rows) return;
+    unsigned physical = nerva_ring_row(logical, oldest, rows);
+    double score = nerva_dot(query, keys + physical * width, width) * scale;
+    if (bias_len != 0) score += (double)bias[min(rows - 1 - logical, bias_len - 1)];
+    scores[logical] = score;
+}
+
+extern "C" __global__ void nerva_attention(
+    const float *q, const float *k, const float *v, double *prob, float *out,
+    unsigned nq, unsigned nk, unsigned stride, unsigned d, unsigned dv, unsigned causal,
+    unsigned offset, double scale, const float *bias, unsigned bias_len, unsigned oldest, unsigned scores_ready
+) {
+    unsigned row = blockIdx.x * (blockDim.x / 32) + threadIdx.x / 32;
+    unsigned lane = threadIdx.x % 32;
+    if (row >= nq) return;
+    unsigned end = causal ? offset + row + 1 : nk;
+    unsigned visible = min(end, stride);
+    unsigned start = end - visible;
+    double *p = prob + row * stride;
+    double maximum = -1.7976931348623157e308;
+    for (unsigned long long j = lane; j < visible; j += 32) {
+        if (!scores_ready) {
+            unsigned key_row = nerva_ring_row(start + (unsigned)j, oldest, nk);
+            p[j] = nerva_dot(q + row * d, k + key_row * d, d) * scale;
+            if (bias_len != 0) p[j] += (double)bias[min(visible - 1 - (unsigned)j, bias_len - 1)];
+        }
+        maximum = fmax(maximum, p[j]);
+    }
+    maximum = nerva_warp_max(maximum);
+    double total = 0.0;
+    for (unsigned long long j = lane; j < visible; j += 32) {
+        p[j] = exp(p[j] - maximum);
+        total += p[j];
+    }
+    total = nerva_warp_sum(total);
+    for (unsigned long long j = lane; j < visible; j += 32) p[j] /= total;
+    __syncwarp();
+    for (unsigned long long i = lane; i < dv; i += 32) {
+        double sum = 0.0;
+        for (unsigned j = 0; j < visible; ++j) {
+            unsigned key_row = nerva_ring_row(start + j, oldest, nk);
+            sum += p[j] * (double)v[key_row * dv + i];
+        }
+        out[row * dv + i] = (float)sum;
+    }
+}
+
+extern "C" __global__ void nerva_attention_query(
+    const float *k, const float *v, const double *prob, const float *seed,
+    double *score, float *dq, unsigned nq, unsigned nk, unsigned stride, unsigned d,
+    unsigned dv, unsigned causal, unsigned offset, double scale
+) {
+    unsigned row = blockIdx.x * (blockDim.x / 32) + threadIdx.x / 32;
+    unsigned lane = threadIdx.x % 32;
+    if (row >= nq) return;
+    unsigned end = causal ? offset + row + 1 : nk;
+    unsigned visible = min(end, stride);
+    unsigned start = end - visible;
+    const double *p = prob + row * stride;
+    double *ds = score + row * stride;
+    double mean = 0.0;
+    for (unsigned long long j = lane; j < visible; j += 32) {
+        ds[j] = nerva_dot(seed + row * dv, v + (start + j) * dv, dv);
+        mean += ds[j] * p[j];
+    }
+    mean = nerva_warp_sum(mean);
+    for (unsigned long long j = lane; j < visible; j += 32) ds[j] = p[j] * (ds[j] - mean) * scale;
+    __syncwarp();
+    for (unsigned long long i = lane; i < d; i += 32) {
+        double sum = 0.0;
+        for (unsigned j = 0; j < visible; ++j) sum += ds[j] * (double)k[(start + j) * d + i];
+        dq[row * d + i] = (float)sum;
+    }
+}
+
+extern "C" __global__ void nerva_attention_key_value(
+    const float *q, const double *prob, const double *score, const float *seed,
+    float *dk, float *dv_grad, unsigned nq, unsigned nk, unsigned stride, unsigned d,
+    unsigned dv, unsigned causal, unsigned offset
+) {
+    unsigned row = blockIdx.x * (blockDim.x / 32) + threadIdx.x / 32;
+    unsigned lane = threadIdx.x % 32;
+    if (row >= nk) return;
+    unsigned first = causal && row > offset ? row - offset : 0;
+    unsigned last = nq;
+    if (causal) {
+        // Use a wider sum before clipping to the query row count.
+        unsigned long long absolute_end = (unsigned long long)row + stride;
+        last = absolute_end > offset ? (unsigned)min(absolute_end - offset, (unsigned long long)nq) : 0;
+    }
+    for (unsigned long long i = lane; i < d; i += 32) {
+        double sum = 0.0;
+        for (unsigned t = first; t < last; ++t) {
+            unsigned end = causal ? offset + t + 1 : nk;
+            unsigned start = end - min(end, stride);
+            sum += score[t * stride + (row - start)] * (double)q[t * d + i];
+        }
+        dk[row * d + i] = (float)sum;
+    }
+    for (unsigned long long i = lane; i < dv; i += 32) {
+        double sum = 0.0;
+        for (unsigned t = first; t < last; ++t) {
+            unsigned end = causal ? offset + t + 1 : nk;
+            unsigned start = end - min(end, stride);
+            sum += prob[t * stride + (row - start)] * (double)seed[t * dv + i];
+        }
+        dv_grad[row * dv + i] = (float)sum;
+    }
+}
+
+extern "C" __global__ void nerva_attention_bias(
+    const double *score, float *grad, unsigned nq, unsigned stride, unsigned offset,
+    double scale, unsigned bias_len
+) {
+    unsigned bin = blockIdx.x * blockDim.x + threadIdx.x;
+    if (bin >= bias_len) return;
+    double sum = 0.0;
+    for (unsigned row = 0; row < nq; ++row) {
+        unsigned visible = min(offset + row + 1, stride);
+        if (bin >= visible) continue;
+        unsigned newest = visible - 1 - bin;
+        unsigned oldest = bin == bias_len - 1 ? 0 : newest;
+        for (unsigned key = oldest; key <= newest; ++key) sum += score[row * stride + key];
+    }
+    grad[bin] = (float)(sum / scale);
+}

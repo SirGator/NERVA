@@ -10,14 +10,16 @@
 //! Both modes share the graph, the neuron records and the numerical backend;
 //! they differ only in how time and signals are organised.
 
-use std::{collections::BTreeMap, error::Error, fmt};
+use std::{collections::BTreeMap, error::Error, fmt, sync::Arc};
 
 use crate::{
     compute::{ComputeBackend, ComputeError, CpuCompute, DenseNeuronBatch, FlatNeuronInputs},
     core::{
         Network, NetworkError, NeuronDynamicsState, NeuronError, NeuronId, SimTime, Spike,
         SynapseId,
+        continuous::{ContinuousInput, ContinuousParams, ContinuousStep},
     },
+    rng::DeterministicRng,
 };
 
 use super::{
@@ -84,6 +86,8 @@ impl IterativeConfig {
 /// Observation of one executed step.
 #[derive(Clone, Debug, PartialEq)]
 pub struct StepReport {
+    /// Continuous cell parameters and transitions in neuron row order.
+    pub continuous: Option<(ContinuousParams, Vec<ContinuousStep>)>,
     /// Number of steps executed so far, including this one.
     pub step: u32,
     /// Timestamp this step integrated at.
@@ -132,17 +136,94 @@ pub struct IterativeReport {
     pub updates: u64,
 }
 
+/// Summary of an iterative run without per-step observations.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InferenceReport {
+    pub steps: u32,
+    pub halt: HaltReason,
+    pub spikes: usize,
+    pub updates: u64,
+}
+
+struct EdgeObservations {
+    delivered: Vec<f32>,
+    aggregated_edges: usize,
+    active_edges: usize,
+}
+
 /// Second execution mode over one authoritative graph.
 pub struct IterativeExecution {
-    network: Network,
+    network: Arc<Network>,
+    continuous: Option<ContinuousParams>,
+    bias_offsets: Arc<BTreeMap<NeuronId, f32>>,
+    memory_offsets: Arc<BTreeMap<NeuronId, f32>>,
+    slow: Vec<f32>,
+    noise_rng: DeterministicRng,
     config: IterativeConfig,
-    edges: EdgeTable,
+    edges: Arc<EdgeTable>,
     channels: BTreeMap<SynapseId, SignalChannel>,
     controller: HaltingController,
     backend: Box<dyn ComputeBackend>,
     state: StepState,
     snapshot: BTreeMap<NeuronId, NeuronDynamicsState>,
     scorer: Option<Box<dyn HaltScorer>>,
+}
+
+/// Compact state at the boundary before a continuous run. It stores one
+/// activity row and, when present, one slow-state row per neuron. Static
+/// topology and parameter offsets are shared with the originating execution.
+pub struct ContinuousReplayPoint {
+    edges: Arc<EdgeTable>,
+    config: IterativeConfig,
+    params: ContinuousParams,
+    bias_offsets: Arc<BTreeMap<NeuronId, f32>>,
+    memory_offsets: Arc<BTreeMap<NeuronId, f32>>,
+    time: SimTime,
+    outputs: Vec<f32>,
+    slow: Vec<f32>,
+    noise_rng: DeterministicRng,
+}
+
+/// Shared continuous topology and configuration for independent zero-state lanes.
+pub struct ContinuousExecutionTemplate {
+    network: Arc<Network>,
+    edges: Arc<EdgeTable>,
+    config: IterativeConfig,
+    params: ContinuousParams,
+    channels: BTreeMap<SynapseId, SignalChannel>,
+    bias_offsets: Arc<BTreeMap<NeuronId, f32>>,
+    memory_offsets: Arc<BTreeMap<NeuronId, f32>>,
+    initial_gates: Vec<f32>,
+}
+
+impl ContinuousExecutionTemplate {
+    /// Starts an independent lane. Mutating a lane's graph detaches its copy.
+    pub fn spawn(&self, noise_seed: u64) -> Result<IterativeExecution, IterativeError> {
+        let config = self.config.clone();
+        let controller = HaltingController::new(config.halting)?;
+        let mut state = StepState::new(config.start_time, self.edges.rows(), self.edges.len());
+        state.reset(
+            config.start_time,
+            vec![0.0; self.edges.rows()],
+            self.initial_gates.clone(),
+        );
+        Ok(IterativeExecution {
+            network: Arc::clone(&self.network),
+            continuous: Some(self.params),
+            bias_offsets: self.bias_offsets.clone(),
+            memory_offsets: self.memory_offsets.clone(),
+            slow: if self.params.slow.is_some() { vec![0.0; self.edges.rows()] } else { Vec::new() },
+            noise_rng: DeterministicRng::new(noise_seed),
+            config,
+            edges: Arc::clone(&self.edges),
+            channels: self.channels.clone(),
+            controller,
+            backend: Box::new(CpuCompute),
+            state,
+            snapshot: BTreeMap::new(),
+            scorer: None,
+        })
+    }
 }
 
 impl IterativeExecution {
@@ -162,9 +243,14 @@ impl IterativeExecution {
         state.reset(config.start_time, outputs, gates);
 
         Ok(Self {
-            network,
+            network: Arc::new(network),
+            continuous: None,
+            bias_offsets: Arc::default(),
+            memory_offsets: Arc::default(),
+            slow: Vec::new(),
+            noise_rng: DeterministicRng::new(0),
             config,
-            edges,
+            edges: Arc::new(edges),
             channels,
             controller,
             backend: Box::new(CpuCompute),
@@ -174,11 +260,214 @@ impl IterativeExecution {
         })
     }
 
+    /// Builds a continuous execution over the same graph with zero initial activity.
+    pub fn new_continuous(
+        network: Network,
+        config: IterativeConfig,
+        params: ContinuousParams,
+    ) -> Result<Self, IterativeError> {
+        let mut execution = Self::new(network, config)?;
+        Self::validate_continuous(params)?;
+        execution.continuous = Some(params);
+        execution.reset()?;
+        Ok(execution)
+    }
+
+    /// Captures the current immutable graph for reuse by independent lanes.
+    /// A learned halting scorer belongs to its execution and must be
+    /// configured separately on each spawned lane.
+    pub fn continuous_template(&self) -> Result<ContinuousExecutionTemplate, IterativeError> {
+        let params = self.continuous.ok_or(IterativeError::Config(
+            "continuous template requires continuous dynamics",
+        ))?;
+        let initial_gates = self.edges.gates(&self.config.routing, &vec![0.0; self.edges.rows()]);
+        Ok(ContinuousExecutionTemplate {
+            network: Arc::clone(&self.network),
+            edges: Arc::clone(&self.edges),
+            config: self.config.clone(),
+            params,
+            channels: self.channels.clone(),
+            bias_offsets: self.bias_offsets.clone(),
+            memory_offsets: self.memory_offsets.clone(),
+            initial_gates,
+        })
+    }
+
+    /// Captures the state needed to replay the next continuous run.
+    pub fn continuous_replay_point(&self) -> Result<ContinuousReplayPoint, IterativeError> {
+        let params = self.continuous.ok_or(IterativeError::Config(
+            "replay point requires continuous dynamics",
+        ))?;
+        if self.config.halting.mode == super::HaltingMode::Learned {
+            return Err(IterativeError::Config("replay point does not capture a learned halting scorer"));
+        }
+        Ok(ContinuousReplayPoint {
+            edges: Arc::clone(&self.edges),
+            config: self.config.clone(),
+            params,
+            bias_offsets: Arc::clone(&self.bias_offsets),
+            memory_offsets: Arc::clone(&self.memory_offsets),
+            time: self.state.time(),
+            outputs: self.state.outputs().to_vec(),
+            slow: self.slow.clone(),
+            noise_rng: self.noise_rng,
+        })
+    }
+
+    /// Restores a boundary for the next run. Gates are reconstructed from
+    /// activity and the step counter restarts. Replay requires the same
+    /// numerical backend and immutable execution configuration.
+    pub fn restore_continuous_replay_point(
+        &mut self,
+        point: &ContinuousReplayPoint,
+    ) -> Result<(), IterativeError> {
+        if !Arc::ptr_eq(&self.edges, &point.edges)
+            || self.config != point.config
+            || self.continuous != Some(point.params)
+            || !Arc::ptr_eq(&self.bias_offsets, &point.bias_offsets)
+            || !Arc::ptr_eq(&self.memory_offsets, &point.memory_offsets)
+        {
+            return Err(IterativeError::Config("replay point does not match the continuous execution"));
+        }
+        let gates = self.edges.gates(&self.config.routing, &point.outputs);
+        self.state.reset(point.time, point.outputs.clone(), gates);
+        self.slow.clone_from(&point.slow);
+        self.noise_rng = point.noise_rng;
+        Ok(())
+    }
+
+    /// Returns the parameters shared by the continuous cells.
+    pub fn continuous_params(&self) -> Option<ContinuousParams> {
+        self.continuous
+    }
+
+    /// Updates the shared parameters without resetting activity.
+    pub fn set_continuous_params(
+        &mut self,
+        params: ContinuousParams,
+    ) -> Result<(), IterativeError> {
+        if self.continuous.is_none() {
+            return Err(IterativeError::Config("execution has no continuous cells"));
+        }
+        Self::validate_continuous(params)?;
+        if self.bias_offsets.values().any(|offset| !(params.bias + offset).is_finite())
+            || self.memory_offsets.values().any(|offset| !(params.memory + offset).is_finite())
+        {
+            return Err(IterativeError::Config("non-finite continuous parameter after offset"));
+        }
+        if params.slow.is_some() {
+            self.slow.resize(self.edges.rows(), 0.0);
+        } else {
+            self.slow.clear();
+        }
+        self.continuous = Some(params);
+        Ok(())
+    }
+
+    /// Slow states in the same row order as the observable activities.
+    pub fn slow_states(&self) -> &[f32] {
+        &self.slow
+    }
+
+    /// State of the noise stream for seeding and exact replay.
+    pub fn noise_stream_state(&self) -> u64 {
+        self.noise_rng.state()
+    }
+
+    /// Seeds the noise stream or resumes a previously captured stream state.
+    /// Resetting neuronal activity leaves this stream at its current position.
+    pub fn set_noise_stream_state(&mut self, state: u64) {
+        self.noise_rng = DeterministicRng::new(state);
+    }
+
+    fn validate_continuous(params: ContinuousParams) -> Result<(), IterativeError> {
+        if !params.is_finite() {
+            return Err(IterativeError::Config(
+                "continuous parameters must be finite",
+            ));
+        }
+        if !params.is_valid() {
+            return Err(IterativeError::Config(
+                "noise deviation must be nonnegative",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Replaces the additional continuous bias per neuron. Unlisted rows
+    /// retain just the shared bias. The change leaves runtime activity intact.
+    pub fn set_continuous_bias_offsets(
+        &mut self,
+        offsets: BTreeMap<NeuronId, f32>,
+    ) -> Result<(), IterativeError> {
+        let params = self.continuous.ok_or(IterativeError::Config(
+            "bias offsets require continuous dynamics",
+        ))?;
+        for (&id, &offset) in &offsets {
+            if self.edges.row_of(id).is_none() {
+                return Err(IterativeError::UnknownNeuron(id));
+            }
+            if !(params.bias + offset).is_finite() {
+                return Err(IterativeError::Config("non-finite continuous bias"));
+            }
+        }
+        self.bias_offsets = Arc::new(offsets);
+        Ok(())
+    }
+
+    /// Additional continuous biases indexed by stable neuron identity.
+    pub fn continuous_bias_offsets(&self) -> &BTreeMap<NeuronId, f32> {
+        &self.bias_offsets
+    }
+
+    /// Replaces the additive offsets on the shared continuous state factor.
+    pub fn set_continuous_memory_offsets(
+        &mut self,
+        offsets: BTreeMap<NeuronId, f32>,
+    ) -> Result<(), IterativeError> {
+        let params = self.continuous.ok_or(IterativeError::Config(
+            "memory offsets require continuous dynamics",
+        ))?;
+        for (&id, &offset) in &offsets {
+            if self.edges.row_of(id).is_none() {
+                return Err(IterativeError::UnknownNeuron(id));
+            }
+            if !(params.memory + offset).is_finite() {
+                return Err(IterativeError::Config("non-finite continuous state factor"));
+            }
+        }
+        self.memory_offsets = Arc::new(offsets);
+        Ok(())
+    }
+
+    /// Additional state factors indexed by stable neuron identity.
+    pub fn continuous_memory_offsets(&self) -> &BTreeMap<NeuronId, f32> {
+        &self.memory_offsets
+    }
+
+    fn append_offsets(&self, offsets: &BTreeMap<NeuronId, f32>, output: &mut Vec<f32>) {
+        output.extend(self.edges.neuron_ids().iter().map(|id| {
+            offsets.get(id).copied().unwrap_or_default()
+        }));
+    }
+
     /// Replaces the numerical backend, for example with a device prototype.
     #[must_use]
     pub fn with_backend(mut self, backend: Box<dyn ComputeBackend>) -> Self {
-        self.backend = backend;
+        self.set_backend(backend);
         self
+    }
+
+    /// Replaces the numerical backend without resetting the execution.
+    pub fn set_backend(&mut self, backend: Box<dyn ComputeBackend>) {
+        self.backend = backend;
+    }
+
+    /// Replaces the halting policy without resetting graph activity.
+    pub fn set_halting(&mut self, config: HaltingConfig) -> Result<(), IterativeError> {
+        self.controller = HaltingController::new(config)?;
+        self.config.halting = config;
+        Ok(())
     }
 
     /// Installs or removes the early-stopping scorer of learned halting.
@@ -193,8 +482,37 @@ impl IterativeExecution {
         &mut self,
         channels: BTreeMap<SynapseId, SignalChannel>,
     ) -> Result<(), IterativeError> {
-        self.channels = channels;
-        self.refresh_edges()
+        let previous = std::mem::replace(&mut self.channels, channels);
+        if let Err(error) = self.refresh_edges() {
+            self.channels = previous;
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    /// Explicit roles indexed by synapse identity.
+    pub fn channel_overrides(&self) -> &BTreeMap<SynapseId, SignalChannel> {
+        &self.channels
+    }
+
+    /// Keeps the rounded synaptic magnitudes in a compact aggregation buffer.
+    /// The encoded magnitudes must match the authoritative graph.
+    #[cfg(feature = "tensor")]
+    pub fn use_quantized_synaptic_magnitudes(
+        &mut self,
+        weights: &crate::compute::tensor::quantization::QuantizedSynapses,
+    ) -> Result<(), IterativeError> {
+        let (codes, scales) = weights.runtime_rows(&self.network)
+            .map_err(|_| IterativeError::Config("quantized magnitudes do not match the graph"))?;
+        if self.edges.synapse_ids().iter().copied().ne(self.network.synapses().map(|synapse| synapse.id()))
+            || self.edges.neuron_ids().iter().copied().ne(self.network.neuron_ids())
+        {
+            return Err(IterativeError::Config("quantized magnitudes require a current edge table"));
+        }
+        if codes.len() + scales.len() * size_of::<f32>() < codes.len() * size_of::<f32>() {
+            Arc::make_mut(&mut self.edges).set_quantized_amplitudes(codes.to_vec(), scales);
+        }
+        Ok(())
     }
 
     /// Re-reads topology, amplitudes and observation after a graph change.
@@ -203,20 +521,43 @@ impl IterativeExecution {
     /// neurons leave it. The step counter restarts because row indices may have
     /// changed.
     pub fn refresh_edges(&mut self) -> Result<(), IterativeError> {
-        self.edges =
+        let edges =
             EdgeTable::from_network(&self.network, self.config.decay_length, &self.channels)?;
-        let present: Vec<NeuronId> = self.edges.neuron_ids().to_vec();
-        self.snapshot.retain(|id, _| present.contains(id));
-        for &id in &present {
-            let neuron = self
-                .network
-                .neuron(id)
-                .ok_or(IterativeError::UnknownNeuron(id))?;
+        let outputs = if self.continuous.is_some() {
+            edges
+                .neuron_ids()
+                .iter()
+                .map(|id| {
+                    self.edges
+                        .row_of(*id)
+                        .map_or(0.0, |row| self.state.outputs()[row])
+                })
+                .collect()
+        } else {
+            read_outputs(&self.network, &edges, self.config.readout)
+        };
+        if self.continuous.is_some_and(|params| params.slow.is_some()) {
+            self.slow = edges
+                .neuron_ids()
+                .iter()
+                .map(|id| self.edges.row_of(*id).map_or(0.0, |row| self.slow[row]))
+                .collect();
+        }
+        self.edges = Arc::new(edges);
+        if self.bias_offsets.keys().any(|id| self.network.neuron(*id).is_none()) {
+            Arc::make_mut(&mut self.bias_offsets).retain(|id, _| self.network.neuron(*id).is_some());
+        }
+        if self.memory_offsets.keys().any(|id| self.network.neuron(*id).is_none()) {
+            Arc::make_mut(&mut self.memory_offsets).retain(|id, _| self.network.neuron(*id).is_some());
+        }
+        self.snapshot
+            .retain(|id, _| self.network.neuron(*id).is_some());
+        for neuron in self.network.neurons() {
+            let id = neuron.id();
             self.snapshot
                 .entry(id)
                 .or_insert_with(|| neuron.numerical_state());
         }
-        let outputs = read_outputs(&self.network, &self.edges, self.config.readout);
         let gates = self.edges.gates(&self.config.routing, &outputs);
         self.state.reset(self.state.time(), outputs, gates);
         Ok(())
@@ -228,8 +569,12 @@ impl IterativeExecution {
     /// their current state, and the step counter restarts because row indices
     /// may have changed.
     pub fn replace_network(&mut self, network: Network) -> Result<(), IterativeError> {
-        self.network = network;
-        self.refresh_edges()
+        let previous = std::mem::replace(&mut self.network, Arc::new(network));
+        if let Err(error) = self.refresh_edges() {
+            self.network = previous;
+            return Err(error);
+        }
+        Ok(())
     }
 
     /// Restores the initial dynamical state of every neuron.
@@ -240,9 +585,18 @@ impl IterativeExecution {
     /// to their initial values; timestamps keep advancing monotonically.
     pub fn reset(&mut self) -> Result<(), IterativeError> {
         let now = self.state.time();
+        if let Some(params) = self.continuous {
+            if params.slow.is_some() {
+                self.slow.resize(self.edges.rows(), 0.0);
+                self.slow.fill(0.0);
+            }
+            let outputs = vec![0.0; self.edges.rows()];
+            let gates = self.edges.gates(&self.config.routing, &outputs);
+            self.state.reset(now, outputs, gates);
+            return Ok(());
+        }
         for (id, state) in &self.snapshot {
-            let neuron = self
-                .network
+            let neuron = Arc::make_mut(&mut self.network)
                 .neuron_mut(*id)
                 .ok_or(IterativeError::UnknownNeuron(*id))?;
             let anchor = now.max(neuron.last_update());
@@ -265,133 +619,230 @@ impl IterativeExecution {
     /// Connections whose gate is zero are skipped instead of being aggregated
     /// as zeros, which is what makes sparse routing cheaper.
     pub fn step(&mut self, external: &[(NeuronId, f32)]) -> Result<StepReport, IterativeError> {
+        self.step_impl(external, true)
+    }
+
+    pub(super) fn step_impl(
+        &mut self,
+        external: &[(NeuronId, f32)],
+        record: bool,
+    ) -> Result<StepReport, IterativeError> {
         let time = self
             .state
             .time()
             .checked_add_us(self.config.step_us)
             .ok_or(IterativeError::TimeOverflow)?;
-        let outputs_before = self.state.outputs().to_vec();
-        let used_gates = self.state.gates().to_vec();
-        let active_edges = self.edges.active_edges(&used_gates);
-
-        let mut rows: Vec<Vec<f32>> = vec![Vec::new(); self.edges.rows()];
-        let mut delivered = vec![0.0_f32; self.edges.len()];
-        let mut aggregated_edges = 0_usize;
-        let channels = self.edges.channels();
-        let gates = &used_gates;
-        let amplitudes = self.edges.amplitudes();
-        let sources = self.edges.sources();
-        let targets = self.edges.targets();
-        debug_assert_eq!(channels.len(), gates.len());
-        debug_assert_eq!(channels.len(), amplitudes.len());
-        debug_assert_eq!(channels.len(), sources.len());
-        debug_assert_eq!(channels.len(), targets.len());
-        for (edge, ((((channel, gate), weight), source), target)) in channels
-            .iter()
-            .zip(gates)
-            .zip(amplitudes)
-            .zip(sources)
-            .zip(targets)
-            .enumerate()
-        {
-            if !channel.carries_amplitude() || *gate <= 0.0 {
-                continue;
+        let mut slow_delta = 0.0_f32;
+        let mut noise_rng = self.noise_rng;
+        let (outputs, spikes, continuous, observations) = if let Some(params) = self.continuous {
+            let mut offsets = Vec::new();
+            if !self.bias_offsets.is_empty() {
+                self.append_offsets(&self.bias_offsets, &mut offsets);
             }
-            let amplitude = gate * weight * outputs_before[*source as usize];
-            delivered[edge] = amplitude;
-            rows[*target as usize].push(amplitude);
-            aggregated_edges += 1;
-        }
-        for (id, amplitude) in external {
-            let row = self
-                .edges
-                .row_of(*id)
-                .ok_or(IterativeError::UnknownNeuron(*id))?;
-            rows[row].push(*amplitude);
-        }
-
-
-        let (outputs, spikes) = if let Some(params) = self.continuous {
-            let mut outputs = Vec::with_capacity(rows.len());
-
-            for (row, inputs) in rows.iter().enumerate() {
-                let input: f32 = inputs.iter().copied().sum();
-
-                let step = params.forward(
-                    outputs_before[row],
-                    input,
-                );
-
-                if !input.is_finite() || !step.output.is_finite()
-                    || !step.pre_activation.is_finite()
-                {
-                    return Err(IterativeError::Config(
-                        "non-finite continuous neuron state",
-                    ));
+            let mut memories = Vec::new();
+            if !self.memory_offsets.is_empty() {
+                self.append_offsets(&self.memory_offsets, &mut memories);
+            }
+            #[cfg(all(feature = "cuda", feature = "tensor"))]
+            let fused = if !record && self.backend.supports_compact_continuous_inference()
+                && self.edges.compact_amplitude_layout().is_some()
+            {
+                let external = external.iter().map(|&(id, amplitude)| {
+                    self.edges.row_of(id).map(|row| (row, amplitude)).ok_or(IterativeError::UnknownNeuron(id))
+                }).collect::<Result<Vec<_>, _>>()?;
+                let mut inputs = Vec::with_capacity(self.edges.rows());
+                let zeros = std::iter::repeat_n(0.0, self.edges.rows());
+                noise_rng = self.append_continuous_inputs(params, zeros, &mut inputs);
+                self.backend.compact_continuous_step(
+                    &self.edges, params, &inputs, self.state.gates(), &external, &offsets, &memories,
+                )?
+            } else {
+                None
+            };
+            #[cfg(not(all(feature = "cuda", feature = "tensor")))]
+            let fused: Option<(Vec<ContinuousStep>, usize)> = None;
+            let (transitions, observations) = if let Some((transitions, aggregated_edges)) = fused {
+                (transitions, EdgeObservations {
+                    delivered: Vec::new(), aggregated_edges, active_edges: 0,
+                })
+            } else {
+                let (sums, observations) = self.aggregate_continuous(external, record)?;
+                let mut inputs = Vec::with_capacity(self.edges.rows());
+                noise_rng = self.append_continuous_inputs(params, sums, &mut inputs);
+                let transitions = self.backend.continuous_step_with_offsets(params, &inputs, &offsets, &memories)?;
+                (transitions, observations)
+            };
+            if transitions.len() != self.edges.rows() {
+                return Err(ComputeError::InvalidBatch {
+                    reason: "continuous backend returned the wrong number of rows",
                 }
-
-                outputs.push(step.output);
+                .into());
+            }
+            if transitions.iter().any(|step| !step.is_finite()) {
+                return Err(IterativeError::Config("non-finite continuous neuron state"));
             }
 
-            (outputs, Vec::<Spike>::new())
+            let outputs = transitions.iter().map(|step| step.output).collect();
+            for (slow, step) in self.slow.iter_mut().zip(&transitions) {
+                slow_delta = slow_delta.max((step.slow - *slow).abs());
+                *slow = step.slow;
+            }
+            (
+                outputs,
+                Vec::new(),
+                record.then_some((params, transitions)),
+                observations,
+            )
         } else {
-            let mut batch = DenseNeuronBatch::from_network(
-                &self.network,
-                self.edges.neuron_ids(),
-            )?;
+            let (rows, observations) =
+                self.aggregate_step(external, record, Vec::new, Vec::push)?;
+            let mut batch = DenseNeuronBatch::from_network(&self.network, self.edges.neuron_ids())?;
 
-            let mut inputs = FlatNeuronInputs::from_rows(
-                self.edges.neuron_ids().iter().copied().zip(rows),
-            )?;
+            let mut inputs =
+                FlatNeuronInputs::from_rows(self.edges.neuron_ids().iter().copied().zip(rows))?;
 
             self.backend.advance_neurons(&mut batch, time)?;
 
-            let spikes = self.backend.integrate_neurons(
-                &mut batch,
-                &mut inputs,
-                time,
-            )?;
+            let spikes = self
+                .backend
+                .integrate_neurons(&mut batch, &mut inputs, time)?;
 
-            batch.write_back(&mut self.network)?;
+            batch.write_back(Arc::make_mut(&mut self.network))?;
 
-            let outputs = read_outputs(
-                &self.network,
-                &self.edges,
-                self.config.readout,
-            );
+            let outputs = read_outputs(&self.network, &self.edges, self.config.readout);
 
-            (outputs, spikes)
+            (outputs, spikes, None, observations)
         };
 
-
-        let outputs = read_outputs(&self.network, &self.edges, self.config.readout);
-
-        let next_gates = self.edges.gates(&self.config.routing, &outputs);
-        self.state.advance(time, outputs, next_gates);
-
-        let updates = u64::from(self.state.step())
-            * u64::try_from(self.edges.rows()).map_err(|_| IterativeError::RowCountOverflow)?;
-        let decision = self.controller.decide(
-            self.state.step(),
-            self.state.max_output_delta(),
-            updates,
-            self.state.outputs(),
-            self.scorer.as_deref(),
-        );
+        let recorded_gates = if record {
+            self.state.gates().to_vec()
+        } else {
+            Vec::new()
+        };
+        let (decision, updates) = self.publish_step(time, outputs, noise_rng, slow_delta)?;
 
         Ok(StepReport {
+            continuous,
             step: self.state.step(),
             time,
             max_output_delta: self.state.max_output_delta(),
             spikes,
             decision,
-            active_edges,
-            aggregated_edges,
+            active_edges: observations.active_edges,
+            aggregated_edges: observations.aggregated_edges,
             updates,
-            gates: used_gates,
-            delivered,
-            outputs: self.state.outputs().to_vec(),
+            gates: recorded_gates,
+            delivered: observations.delivered,
+            outputs: if record {
+                self.state.outputs().to_vec()
+            } else {
+                Vec::new()
+            },
         })
+    }
+
+    fn aggregate_continuous(
+        &self,
+        external: &[(NeuronId, f32)],
+        record: bool,
+    ) -> Result<(Vec<f32>, EdgeObservations), IterativeError> {
+        // Match the starting value and ordered addition of f32::sum.
+        self.aggregate_step(external, record, || -0.0, |sum, value| *sum += value)
+    }
+
+    fn aggregate_step<Row>(
+        &self,
+        external: &[(NeuronId, f32)],
+        record: bool,
+        empty: impl FnMut() -> Row,
+        mut add: impl FnMut(&mut Row, f32),
+    ) -> Result<(Vec<Row>, EdgeObservations), IterativeError> {
+        let outputs_before = self.state.outputs();
+        let used_gates = self.state.gates();
+        let active_edges = if record {
+            self.edges.active_edges(used_gates)
+        } else {
+            0
+        };
+
+        let mut rows: Vec<Row> = std::iter::repeat_with(empty)
+            .take(self.edges.rows())
+            .collect();
+        let mut delivered = if record {
+            vec![0.0_f32; self.edges.len()]
+        } else {
+            Vec::new()
+        };
+        let mut aggregated_edges = 0_usize;
+        self.edges.for_each_gated_amplitude(used_gates, |edge, source, target, gated| {
+            let amplitude = gated * outputs_before[source];
+            if record {
+                delivered[edge] = amplitude;
+            }
+            add(&mut rows[target], amplitude);
+            aggregated_edges += 1;
+        });
+        for (id, amplitude) in external {
+            let row = self
+                .edges
+                .row_of(*id)
+                .ok_or(IterativeError::UnknownNeuron(*id))?;
+            add(&mut rows[row], *amplitude);
+        }
+
+        Ok((
+            rows,
+            EdgeObservations {
+                delivered,
+                aggregated_edges,
+                active_edges,
+            },
+        ))
+    }
+
+    fn append_continuous_inputs(
+        &self,
+        params: ContinuousParams,
+        sums: impl IntoIterator<Item = f32>,
+        inputs: &mut Vec<ContinuousInput>,
+    ) -> DeterministicRng {
+        let mut rng = self.noise_rng;
+        inputs.extend(sums.into_iter().enumerate().map(|(row, input)| {
+            ContinuousInput {
+                previous: self.state.outputs()[row],
+                previous_slow: self.slow.get(row).copied().unwrap_or(0.0),
+                input,
+                noise_sample: params
+                    .noise
+                    .map_or(0.0, |noise| noise.sample(|| rng.unit_f64())),
+            }
+        }));
+        rng
+    }
+
+    fn publish_step(
+        &mut self,
+        time: SimTime,
+        outputs: Vec<f32>,
+        noise_rng: DeterministicRng,
+        slow_delta: f32,
+    ) -> Result<(HaltingDecision, u64), IterativeError> {
+        let next_gates = self.edges.gates(&self.config.routing, &outputs);
+        self.state.advance(time, outputs, next_gates);
+        self.noise_rng = noise_rng;
+
+        let updates = u64::from(self.state.step())
+            * u64::try_from(self.edges.rows()).map_err(|_| IterativeError::RowCountOverflow)?;
+        let max_state_delta = self.state.max_output_delta().max(slow_delta);
+        let decision = self.controller.decide(
+            self.state.step(),
+            max_state_delta,
+            updates,
+            self.state.outputs(),
+            self.scorer.as_deref(),
+        );
+
+        Ok((decision, updates))
     }
 
     /// Executes steps until the halting controller stops the run.
@@ -401,9 +852,7 @@ impl IterativeExecution {
     /// advancing, which is why two isolated runs share their outputs and step
     /// counts but not their absolute times.
     pub fn run(&mut self, external: &[(NeuronId, f32)]) -> Result<IterativeReport, IterativeError> {
-        if !self.config.persistent_state {
-            self.reset()?;
-        }
+        self.prepare_run()?;
         let mut step_reports = Vec::new();
         let halt = loop {
             let report = self.step(external)?;
@@ -428,6 +877,193 @@ impl IterativeExecution {
         })
     }
 
+    /// Runs the same transition and halting policy without recording a tape.
+    /// Final activations are available through [`Self::outputs`].
+    pub fn run_inference(
+        &mut self,
+        external: &[(NeuronId, f32)],
+    ) -> Result<InferenceReport, IterativeError> {
+        self.prepare_run()?;
+        let mut spikes = 0;
+        loop {
+            let step = self.step_impl(external, false)?;
+            spikes += step.spikes.len();
+            if let HaltingDecision::Halt(halt) = step.decision {
+                return Ok(InferenceReport {
+                    steps: step.step,
+                    halt,
+                    spikes,
+                    updates: step.updates,
+                });
+            }
+        }
+    }
+
+    /// Runs independent continuous executions with shared cell parameters.
+    /// Each wave sends all active rows to the provided backend in one call.
+    /// Lanes can differ in topology, inputs, RNG state and halting policy.
+    pub fn run_inference_batch(
+        executions: &mut [Self],
+        external: &[Vec<(NeuronId, f32)>],
+        backend: &mut dyn ComputeBackend,
+    ) -> Result<Vec<InferenceReport>, IterativeError> {
+        Self::run_packed(executions, external, backend, None)
+    }
+
+    /// Runs packed continuous lanes and collects the per-lane training tape.
+    pub fn run_recorded_batch(
+        executions: &mut [Self],
+        external: &[Vec<(NeuronId, f32)>],
+        backend: &mut dyn ComputeBackend,
+    ) -> Result<Vec<IterativeReport>, IterativeError> {
+        let mut traces = vec![Vec::new(); executions.len()];
+        let summaries = Self::run_packed(executions, external, backend, Some(&mut traces))?;
+        Ok(summaries
+            .into_iter()
+            .zip(traces)
+            .zip(executions)
+            .map(|((summary, trace), execution)| IterativeReport {
+                steps: summary.steps,
+                halt: summary.halt,
+                step_reports: trace,
+                outputs: execution.outputs().to_vec(),
+                updates: summary.updates,
+            })
+            .collect())
+    }
+
+    fn run_packed(
+        executions: &mut [Self],
+        external: &[Vec<(NeuronId, f32)>],
+        backend: &mut dyn ComputeBackend,
+        mut traces: Option<&mut [Vec<StepReport>]>,
+    ) -> Result<Vec<InferenceReport>, IterativeError> {
+        let record = traces.is_some();
+        if executions.len() != external.len() {
+            return Err(IterativeError::Config(
+                "batch inputs must match execution count",
+            ));
+        }
+        let Some(first) = executions.first() else {
+            return Ok(Vec::new());
+        };
+        let params = first.continuous.ok_or(IterativeError::Config(
+            "packed batches require continuous cells",
+        ))?;
+        for (execution, inputs) in executions.iter().zip(external) {
+            if execution.continuous != Some(params) {
+                return Err(IterativeError::Config(
+                    "packed lanes must share continuous parameters",
+                ));
+            }
+            for &(id, _) in inputs {
+                if execution.edges.row_of(id).is_none() {
+                    return Err(IterativeError::UnknownNeuron(id));
+                }
+            }
+        }
+        for execution in executions.iter_mut() {
+            execution.prepare_run()?;
+        }
+
+        let mut reports = vec![None; executions.len()];
+        let mut pending = executions.len();
+        let mut inputs = Vec::new();
+        let mut staged = Vec::new();
+        let use_biases = executions.iter().any(|execution| !execution.bias_offsets.is_empty());
+        let use_memories = executions.iter().any(|execution| !execution.memory_offsets.is_empty());
+        let mut offsets = Vec::new();
+        let mut memories = Vec::new();
+        while pending > 0 {
+            inputs.clear();
+            staged.clear();
+            offsets.clear();
+            memories.clear();
+            for (index, (execution, external)) in executions.iter().zip(external).enumerate() {
+                if reports[index].is_some() {
+                    continue;
+                }
+                let time = execution
+                    .state
+                    .time()
+                    .checked_add_us(execution.config.step_us)
+                    .ok_or(IterativeError::TimeOverflow)?;
+                let (sums, observations) = execution.aggregate_continuous(external, record)?;
+                let start = inputs.len();
+                let rng = execution.append_continuous_inputs(params, sums, &mut inputs);
+                if use_biases {
+                    execution.append_offsets(&execution.bias_offsets, &mut offsets);
+                }
+                if use_memories {
+                    execution.append_offsets(&execution.memory_offsets, &mut memories);
+                }
+                staged.push((index, start..inputs.len(), time, rng, observations));
+            }
+            let transitions = backend.continuous_step_with_offsets(params, &inputs, &offsets, &memories)?;
+            if transitions.len() != inputs.len() || transitions.iter().any(|step| !step.is_finite())
+            {
+                return Err(IterativeError::Config(
+                    "invalid continuous backend batch result",
+                ));
+            }
+            for (index, range, time, rng, observations) in staged.drain(..) {
+                let execution = &mut executions[index];
+                let transitions = &transitions[range];
+                let outputs = transitions.iter().map(|step| step.output).collect();
+                let mut slow_delta = 0.0_f32;
+                for (slow, step) in execution.slow.iter_mut().zip(transitions) {
+                    slow_delta = slow_delta.max((step.slow - *slow).abs());
+                    *slow = step.slow;
+                }
+                let gates = if record {
+                    execution.gates().to_vec()
+                } else {
+                    Vec::new()
+                };
+                let (decision, updates) = execution.publish_step(time, outputs, rng, slow_delta)?;
+                if let Some(traces) = traces.as_deref_mut() {
+                    traces[index].push(StepReport {
+                        continuous: Some((params, transitions.to_vec())),
+                        step: execution.state.step(),
+                        time,
+                        max_output_delta: execution.state.max_output_delta(),
+                        spikes: Vec::new(),
+                        decision,
+                        active_edges: observations.active_edges,
+                        aggregated_edges: observations.aggregated_edges,
+                        updates,
+                        gates,
+                        delivered: observations.delivered,
+                        outputs: execution.outputs().to_vec(),
+                    });
+                }
+                if let HaltingDecision::Halt(halt) = decision {
+                    reports[index] = Some(InferenceReport {
+                        steps: execution.state.step(),
+                        halt,
+                        spikes: 0,
+                        updates,
+                    });
+                    pending -= 1;
+                }
+            }
+        }
+        Ok(reports.into_iter().flatten().collect())
+    }
+
+    pub(super) fn prepare_run(&mut self) -> Result<(), IterativeError> {
+        if !self.config.persistent_state {
+            self.reset()?;
+        }
+        // Keep recurrent activity while starting a new halting budget.
+        if self.continuous.is_some() {
+            let outputs = self.state.outputs().to_vec();
+            let gates = self.state.gates().to_vec();
+            self.state.reset(self.state.time(), outputs, gates);
+        }
+        Ok(())
+    }
+
     /// The authoritative graph.
     pub fn network(&self) -> &Network {
         &self.network
@@ -435,12 +1071,17 @@ impl IterativeExecution {
 
     /// The authoritative graph; call [`Self::refresh_edges`] after topology changes.
     pub fn network_mut(&mut self) -> &mut Network {
-        &mut self.network
+        Arc::make_mut(&mut self.network)
     }
 
     /// The current edge view.
     pub fn edges(&self) -> &EdgeTable {
         &self.edges
+    }
+
+    #[cfg(feature = "training")]
+    pub(crate) fn shared_edge_table(&self) -> Arc<EdgeTable> {
+        Arc::clone(&self.edges)
     }
 
     /// The validated configuration.
