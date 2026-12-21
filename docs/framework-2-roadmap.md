@@ -13,7 +13,7 @@ gemeinsamen Stand fest.
 | 3 | Deklarative Grammatik, Komposition und validierte Ausführungspläne | Grammatik, Austauschformat und heterogene Portprüfung umgesetzt, gleichzeitige Ausführung offen |
 | 4 | Zell-, Synapsen-, Routing- und Topologievarianten | Bestehende Varianten erfasst |
 | 5 | Austauschbare Gedächtnisfamilien | Mehrskaliger State-Space-Speicher, gemeinsames KV-Fenster und lineares assoziatives Gedächtnis implementiert |
-| 6 | Attention, Selektion, Kompression, Rekonstruktion und Fusion | Differenzierbare Fusion, Blockkompression und Top-k-Selektion |
+| 6 | Attention, Selektion, Kompression, Rekonstruktion und Fusion | Differenzierbare Fusion, Blockkompression, Top-k-Selektion und typisierter Fenster-Attention-Readout |
 | 7 | Kombinierbare Lern-, Entwicklungs- und Phasenregeln | Registrierte Pullbacks und benannte Parameter für SGD und AdamW über zusammengesetzte Pläne |
 | 8 | Kompositionsalgebra, Kompatibilität, Stabilität, Terminierung, Gradientenfluss, Informationsverlust und Kosten in Lean | Vorhandene Beweisfamilien erfasst |
 | 9 | Wirkungen, Nebenwirkungen, Wechselwirkungen und Trade-offs | Bestehende Versuche als Referenz |
@@ -676,3 +676,22 @@ Top-1 bei beiden Verzögerungen allein auf der Front. Ohne Hinweis
 liegt das Budget 0,70 nur bei der kürzeren Verzögerung auf der
 Front. Dort hält es im Mittel 3,64 Keys. Alle Varianten bleiben
 ohne Hinweis unter der Zufallsreferenz der Kopieraufgabe.
+
+### Fenster-Attention in deklarativen Plänen
+
+`WindowAttention` liest einen unveränderlichen Snapshot des
+`WindowMemory` und verbindet ihn mit einem separaten Query-Port.
+Dichte Attention, festes Top-k und das Massenbudget verwenden
+dieselbe Ein- und Ausgabesignatur und können in einem Plan
+ausgetauscht oder bedingt aufgerufen werden. Der Adapter nutzt
+den bestehenden CPU-Kernel, prüft leere Caches und vergleicht
+die Query-Breite mit der gespeicherten Key-Breite. Die Value-Breite
+kommt aus dem Cache.
+
+Ein Integrationstest kompiliert ein serialisierbares `PlanDocument`,
+das Query und Cache über einen typisierten Join verbindet und
+zwischen Top-1 und Massenbudget verzweigt. Der Test prüft auch
+Ringpufferumläufe, getrennte Sitzungen, Reset und das Verwerfen
+eines Cache-Updates nach einem nachgelagerten Fehler. Die
+registrierte Planoperation unterstützt den Vorwärtslauf.
+Ein registrierter Pullback für den KV-Cache bleibt offen.

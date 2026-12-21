@@ -227,6 +227,11 @@ mod memory;
 pub use memory::{KeyValueRow, MemoryError, MemoryState, MultiScaleGradients, MultiScaleMemory};
 
 #[cfg(feature = "tensor")]
+mod window_attention;
+#[cfg(feature = "tensor")]
+pub use window_attention::{WindowAttention, WindowAttentionInput, WindowAttentionSelection};
+
+#[cfg(feature = "tensor")]
 mod window_memory;
 #[cfg(feature = "tensor")]
 pub use window_memory::WindowMemory;
