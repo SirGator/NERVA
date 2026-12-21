@@ -2765,3 +2765,19 @@ genau eine wirksame Taste. Ein Kaltstart mit anhaltend
 falschem Vorschlag vor der ersten wirksamen Rückmeldung
 bleibt als eigener VM-Versuch offen.
 [Versuchsplan, Replays und Zufallsreferenz](https://github.com/SirGator/NERVA_Modell/blob/5cee371/research/action_effect/debian_goal_choice/adaptive_layout_miss_replay/README.md)
+
+Die physische Sensory-Kaltstartprüfung nutzt zwei
+frische Offline-Gäste mit gegensätzlicher A/B-Belegung.
+Eine native Vorprüfung von 128 Netzstart-Belegungs-Paaren
+lieferte höchstens vier aufeinanderfolgende gleiche
+Fehlausführungen vor dem ersten Effekt. In den zwei
+gezielt gewählten Gästen wechseln Kontrolle, globaler
+Regler und Vier-Fehlversuche-Regler bei Gelegenheit fünf
+zur wirksamen Taste. Mit Schwelle drei erzeugt ein
+Gegentastentest bereits bei Gelegenheit vier den ersten
+sichtbaren Effekt. Die Gesamtzahl sichtbarer Effekte
+bleibt für alle Arme bei 16/24. Je Arm sind 12/12 eigene
+Vorschläge in der zweiten Hälfte wirksam. Alle 96
+Entscheidungen sind über die physischen RGB-Paare und
+das native Replay überprüft.
+[Vorprüfung, Gastprotokolle und Auswertung](https://github.com/SirGator/NERVA_Modell/blob/9ce1288/research/action_effect/debian_goal_choice/adaptive_layout_cold_live/README.md)
