@@ -1,0 +1,133 @@
+{
+  "environment": {
+    "binary": "25b2458216bb41f61cfdb167e0c67cb1e844540cce7af0b7a98be6e09fe0eba9",
+    "boot": "eda01b9162dd10497d549cddfb446a2004f505151a7fe89e159b9c3cb176abe6",
+    "guest": "cd74f79e641b9635d0821d47dd38b71b6f41b355e7c483e1d4586776f24cc54d",
+    "iso": "99e40aa5a1602454f28042a1199852e90c283182f29ba3736cb4f3f0fe174dae",
+    "qemu": "30e4df64e659597827b767a67e6442fbab6f76e20040484027c6917b71f8eb08"
+  },
+  "framework": "481f1d1296dcd072695a889a62210d1b512cb3c3",
+  "model": "ca44e508b2bdf21d7573ffac2e1990acbe88d2aa",
+  "reports": {
+    "frozen": {
+      "actions": {
+        "a": 9,
+        "b": 3,
+        "click": 14,
+        "down": 9,
+        "left": 4,
+        "right": 7,
+        "up": 12,
+        "wait": 2
+      },
+      "arm": "frozen",
+      "counts": {
+        "blocked": 0,
+        "capture_us": 5494798,
+        "changed": 58,
+        "changes": 0,
+        "checkpoint": 4,
+        "clipped": 0,
+        "extra_reads": 4,
+        "growth": 0,
+        "live": 60,
+        "spikes": 2891,
+        "start": 2
+      },
+      "first": {
+        "book": 2,
+        "shape": 54
+      },
+      "host_seconds": 42.665917,
+      "journal": "af66f6c32dda7b607679c07b5c2768f7fcff1ffab6aa29d4c0fb100b0df69f2e",
+      "model_seconds": 6.0,
+      "seen": 68,
+      "steps": 60,
+      "tick_hz": 10.919418693826415,
+      "uncommitted_bytes": 0,
+      "uses": {
+        "book": 13,
+        "shape": 1
+      }
+    },
+    "joint": {
+      "actions": {
+        "a": 12,
+        "b": 4,
+        "click": 10,
+        "down": 11,
+        "left": 5,
+        "right": 8,
+        "up": 9,
+        "wait": 1
+      },
+      "arm": "joint",
+      "counts": {
+        "blocked": 0,
+        "capture_us": 5414798,
+        "changed": 58,
+        "changes": 5181,
+        "checkpoint": 4,
+        "clipped": 0,
+        "extra_reads": 1,
+        "growth": 94,
+        "live": 60,
+        "spikes": 2962,
+        "start": 2
+      },
+      "first": {
+        "book": 2
+      },
+      "host_seconds": 42.53514,
+      "journal": "0d1315426d53c6a841f32927096ba7c26ff4890da2befa0900c68e32cf56cdf0",
+      "model_seconds": 6.0,
+      "seen": 64,
+      "steps": 60,
+      "tick_hz": 11.080745763738555,
+      "uncommitted_bytes": 0,
+      "uses": {
+        "book": 10
+      }
+    },
+    "random": {
+      "actions": {
+        "a": 7,
+        "b": 7,
+        "click": 12,
+        "down": 10,
+        "left": 6,
+        "right": 10,
+        "up": 8
+      },
+      "arm": "random",
+      "counts": {
+        "blocked": 0,
+        "capture_us": 5488108,
+        "changed": 60,
+        "changes": 0,
+        "checkpoint": 4,
+        "clipped": 0,
+        "extra_reads": 2,
+        "growth": 0,
+        "live": 60,
+        "spikes": 2811,
+        "start": 2
+      },
+      "first": {
+        "book": 5,
+        "draw": 3
+      },
+      "host_seconds": 41.830303,
+      "journal": "edcb33d8b43de92e8f58360376387d6db65117688cbeb09027c5a5c7f8545c84",
+      "model_seconds": 6.0,
+      "seen": 96,
+      "steps": 60,
+      "tick_hz": 10.932729457947985,
+      "uncommitted_bytes": 0,
+      "uses": {
+        "book": 6,
+        "draw": 6
+      }
+    }
+  }
+}

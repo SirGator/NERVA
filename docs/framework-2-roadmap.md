@@ -1991,3 +1991,12 @@ der Miniwelt. Der Fähigkeitstransfer in einer länger laufenden
 Debian-Sitzung bleibt ein eigener Nachweis.
 [VM-Versuchsaufbau](https://github.com/SirGator/NERVA_Modell/blob/ca44e50/research/baby0/README.md)
 [Baby-1-Messungen](https://github.com/SirGator/NERVA_Modell/blob/ca44e50/research/LR-0090-H.md)
+
+Baby-0 wurde mit dem aktuellen Framework aus getrennten Checkouts
+gebaut und in der Offline-Debian-VM gestartet. Der lernende,
+eingefrorene und zufällige Arm absolvierten je 60 Schritte mit
+Wiederaufnahme nach Schritt 30. Alle drei Journale bestanden das
+Audit. Nur der lernende Arm meldete Gewichtsänderungen und
+Wachstum. Die ausgelösten Funktionen zeigen in dieser kurzen
+Sitzung keinen Vorteil des lernenden Arms gegenüber den Kontrollen.
+[Versuch und Auditdaten](benchmarks/baby0-integration.md)
