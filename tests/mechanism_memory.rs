@@ -323,3 +323,77 @@ fn explicit_association_events_compose_with_memory_and_isolate_pending_keys() {
     ));
     assert_eq!(&*session.run(Query(key)).unwrap(), &[0.0, 0.0]);
 }
+
+#[cfg(feature = "training")]
+#[test]
+fn explicit_association_payload_gradients_match_numerical_differences() {
+    use nerva::framework::mechanism::{
+        AssociationEvent, AssociationEventError, AssociationEvents, AssociativeWriteRule,
+        LinearAssociativeMemory, PortCotangent,
+    };
+    use std::collections::BTreeMap;
+
+    let inputs = |values: &[f32; 6]| {
+        use AssociationEvent::{Key, Query, Value};
+        vec![
+            Key(vec![values[0]]),
+            Value(vec![values[1]]),
+            Key(vec![values[2]]),
+            Query(vec![values[3]]),
+            Value(vec![values[4]]),
+            Query(vec![values[5]]),
+        ]
+    };
+    let values = [0.7, 0.3, -0.5, 0.4, 0.9, -0.8];
+    let seeds = || {
+        [None, None, None, Some(0.3), None, Some(1.0)]
+            .map(|seed| seed.map(|seed| PortCotangent::new(vec![seed])))
+            .into_iter()
+            .collect()
+    };
+    for rule in [AssociativeWriteRule::Additive, AssociativeWriteRule::Delta] {
+        let width = NonZeroUsize::MIN;
+        let mut registry = PortRegistry::<AssociationEventError>::default();
+        AssociationEvents::new(width, width)
+            .register(&mut registry, "events".into())
+            .unwrap();
+        LinearAssociativeMemory::new(width, width, 0.75)
+            .unwrap()
+            .with_write_rule(rule)
+            .register(&mut registry, "memory".into())
+            .unwrap();
+        let spec = PlanSpec::Sequence(vec![
+            PlanSpec::Call("events".into()),
+            PlanSpec::Call("memory".into()),
+        ]);
+        let plan = registry
+            .compile::<AssociationEvent, Vec<f32>>(&spec, ExecutionMode::Research, 2)
+            .unwrap();
+        let (_, recorded) = plan.session().unwrap().record_sequence(inputs(&values), 6).unwrap();
+        let gradients = recorded.backward(seeds(), BTreeMap::new()).unwrap();
+        let (_, checkpointed) = plan.session().unwrap()
+            .record_checkpointed_sequence(inputs(&values), 6, NonZeroUsize::new(2).unwrap())
+            .unwrap();
+        let replayed = checkpointed.backward(seeds(), BTreeMap::new()).unwrap();
+        let objective = |values: &[f32; 6]| {
+            let mut session = plan.session().unwrap();
+            let output: Vec<_> = inputs(values)
+                .into_iter()
+                .map(|event| session.run(event).unwrap()[0])
+                .collect();
+            0.3 * output[3] + output[5]
+        };
+        for (index, step) in gradients.steps.iter().enumerate() {
+            let analytic = step.input.as_ref().unwrap().get::<Vec<f32>>().unwrap()[0];
+            let replayed_input = replayed.steps[index].input.as_ref().unwrap()
+                .get::<Vec<f32>>().unwrap()[0];
+            assert_eq!(analytic, replayed_input);
+            let mut plus = values;
+            let mut minus = values;
+            plus[index] += 0.001;
+            minus[index] -= 0.001;
+            let numeric = (objective(&plus) - objective(&minus)) / 0.002;
+            assert!((analytic - numeric).abs() < 0.0001, "{rule:?}, {index}: {analytic} vs {numeric}");
+        }
+    }
+}

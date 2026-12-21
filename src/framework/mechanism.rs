@@ -238,6 +238,10 @@ pub use window_memory::{WindowMemory, WindowMemoryGradient};
 
 mod association_events;
 pub use association_events::{AssociationEvent, AssociationEventError, AssociationEvents};
+#[cfg(feature = "training")]
+mod association_events_backward;
+#[cfg(feature = "training")]
+pub use association_events_backward::AssociativeInputGradient;
 mod associative_memory;
 pub use associative_memory::{
     AssociationWriteGradients, AssociativeGradients, AssociativeInput, AssociativeState,

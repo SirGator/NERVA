@@ -1796,3 +1796,14 @@ und One-Hot-Schlüssel. Beide Schreibregeln lösen jeweils sämtliche
 Das isoliert den Speicherzugriff von der Aufgabe, Ereignisrollen
 und geeignete Projektionen aus Daten zu lernen.
 [Experiment und Rohdaten](https://github.com/SirGator/Nerva-Token/commit/f392498)
+
+Der registrierte Pullback für `AssociationEvents` behandelt die
+Ereigniswahl als fest und differenziert die numerischen Nutzwerte.
+Ein späterer Lesefehler kann über den Matrixzustand und das
+Wertereignis bis zum vorangegangenen Schlüsselereignis zurücklaufen.
+Eine dazwischenliegende Abfrage reicht den Gradienten des
+wartenden Schlüssels weiter. Der assoziative Speicher liefert auch
+einen Retentionsgradienten pro Schreibzugriff. Für additive und
+Delta-Schreibregeln stimmen die Nutzwertgradienten mit zentrierten
+Differenzen überein. Segmentierte Wiederholung reproduziert die
+Gradienten des vollständigen Tapes exakt.
