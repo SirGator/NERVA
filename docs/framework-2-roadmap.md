@@ -14,7 +14,7 @@ gemeinsamen Stand fest.
 | 4 | Zell-, Synapsen-, Routing- und Topologievarianten | Bestehende Varianten erfasst |
 | 5 | Austauschbare Gedächtnisfamilien | Mehrskaliger State-Space-Speicher, gemeinsames KV-Fenster und lineares assoziatives Gedächtnis implementiert |
 | 6 | Attention, Selektion, Kompression, Rekonstruktion und Fusion | Vorhandene Tensorpfade erfasst |
-| 7 | Kombinierbare Lern-, Entwicklungs- und Phasenregeln | Rückwärtsausführung und SGD für zwei Speicher, Vorwärtsprotokoll für Pläne umgesetzt |
+| 7 | Kombinierbare Lern-, Entwicklungs- und Phasenregeln | Rückwärtsausführung und SGD für zwei Speicher, generisches Rückwärtsrouting für Pläne |
 | 8 | Kompositionsalgebra, Kompatibilität, Stabilität, Terminierung, Gradientenfluss, Informationsverlust und Kosten in Lean | Vorhandene Beweisfamilien erfasst |
 | 9 | Wirkungen, Nebenwirkungen, Wechselwirkungen und Trade-offs | Bestehende Versuche als Referenz |
 | 10 | Reproduzierbare Generierung, Ablationen und Pareto-Optimierung | Automatisierte Generierung und Auswertung offen |
@@ -266,6 +266,19 @@ geprüfte Downcasts zugänglich. Die Aufzeichnung ist optional.
 Sie klont Werte und Zustände des homogenen Plans, während die
 heterogene Referenz ihre unveränderlichen Snapshots über `Rc`
 teilt. Der Plancompiler begrenzt die Anzahl der Ereignisse bereits
-über das Aufrufbudget. Das automatische Rückwärtsrouting über
-diese Abhängigkeiten und die Zuordnung zu gemeinsam genutzten
-Parametern bleiben offen.
+über das Aufrufbudget. `PlanTrace::backward` führt Rückwärtssignale
+über diese Abhängigkeiten. An Forks addiert es die Beiträge zur selben
+Eingabe. Für einen wiederverwendeten Zustandsplatz reicht es das
+Zustandssignal an den jeweils früheren ausgeführten Aufruf weiter.
+Die Aufzeichnung legt den bedingten Pfad fest. Anwender stellen die
+lokalen Ableitungen von Aufrufen und Joins sowie die Addition
+typisierter Gradienten bereit. Ihre Parameterwerte müssen zum
+aufgezeichneten Vorwärtslauf passen.
+
+Ein Test vergleicht Eingabe- und Gewichtsgradienten eines Plans mit
+Verzweigung, wiederverwendetem Zustand und Join mit numerischen
+Differenzen. Ein zweiter Test verwendet die bestehende Ableitung
+des mehrskaligen Speichers für zwei verkettete heterogene Ports.
+Der Rückwärtslauf liefert Parameterbeiträge pro Aufruf mit
+registriertem Namen. Automatische Bindung der Ableitungen bei der
+Registrierung und allgemeine Optimierer-Anbindung bleiben offen.

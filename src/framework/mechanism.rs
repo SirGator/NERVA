@@ -211,8 +211,9 @@ pub use normalization::AffineNormalization;
 
 mod plan;
 pub use plan::{
-    Join, Plan, PlanDocument, PlanError, PlanSession, PlanSpec, PlanTrace, Predicate, TraceEvent,
-    ValueSource,
+    CallCotangents, CallParameterGradient, CallPullback, Join, Plan, PlanBackwardError,
+    PlanDocument, PlanError, PlanGradients, PlanPullback, PlanSession, PlanSpec, PlanTrace,
+    Predicate, TraceEvent, ValueSource,
 };
 
 mod ports;

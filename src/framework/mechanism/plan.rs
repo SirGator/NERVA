@@ -9,6 +9,12 @@ use std::{
     num::NonZeroUsize,
 };
 
+mod backward;
+pub use backward::{
+    CallCotangents, CallParameterGradient, CallPullback, PlanBackwardError, PlanGradients,
+    PlanPullback,
+};
+
 mod trace;
 use trace::Recorder;
 pub use trace::{PlanTrace, TraceEvent, ValueSource};
