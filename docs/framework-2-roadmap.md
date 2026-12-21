@@ -1972,3 +1972,22 @@ von 5,903842 auf 2,722474 Nats pro Zeichen. Der Testverlust von
 Generierungsbeispiele sind noch kaum lesbar. Die Ergebnisse
 umfassen einen Seed und getrennte, fachlich verwandte Dokumente.
 [Trainingslauf und Reproduktion](https://github.com/SirGator/Nerva-Token/blob/a06e8e6/docs/benchmarks/text-pilot.md)
+
+Der gepaarte CPU-Vergleich verwendet drei Seeds, fast gleiche
+Parameterzahlen und dieselben 24.576 Trainingsvorhersagen je Seed.
+Der kleine Transformer erreicht im Mittel 2,6929 Nats pro
+Testzeichen gegenüber 2,8595 für NERVA. Die Bigramm-Referenz
+liegt in diesem Protokoll bei 2,5552. Der Test trennt die
+Dokumente, verwendet aber dasselbe Fachgebiet. Der Vergleich
+der frei erzeugten Ausgaben und längere Trainingsbudgets
+stehen aus.
+[Vergleich und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/3030e43/docs/benchmarks/text-pilot.md#gepaarter-vergleich-mit-einem-kleinen-transformer)
+
+Für den Sensory-Strang steht der bestehende Baby-0-Pfad mit
+Offline-Debian, nativer Lernruntime, Wiederaufnahme und
+gepaarten eingefrorenen und zufälligen Kontrollarmen bereit.
+Baby-1 dokumentiert lokale Handlungs-Wirkungs-Lernbefunde in
+der Miniwelt. Der Fähigkeitstransfer in einer länger laufenden
+Debian-Sitzung bleibt ein eigener Nachweis.
+[VM-Versuchsaufbau](https://github.com/SirGator/NERVA_Modell/blob/ca44e50/research/baby0/README.md)
+[Baby-1-Messungen](https://github.com/SirGator/NERVA_Modell/blob/ca44e50/research/LR-0090-H.md)
