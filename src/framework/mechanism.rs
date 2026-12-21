@@ -260,6 +260,8 @@ pub use selection::{ScatterSelected, SparseRow, TopK};
 
 mod iterative_graph;
 pub use iterative_graph::ContinuousGraph;
+#[cfg(feature = "training")]
+pub use iterative_graph::ContinuousGraphCotangent;
 
 mod map_error;
 pub use map_error::MapMechanismError;

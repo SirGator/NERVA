@@ -1111,3 +1111,19 @@ vergleicht die Ausgaben einer Sequenz schrittweise mit den nativen
 erkennbar. Ein separater Vergleich prüft, dass der adaptierte
 Speicher dieselben lokalen Gradienten liefert und Formfehler als
 Speicherfehler weitergibt.
+
+Mit dem Feature `training` kann `ContinuousGraph::register`
+den vorhandenen kontinuierlichen BPTT-Kernel als lokalen
+Pullback registrieren. Die CPU-Ausführung rekonstruiert dafür
+den Lauf aus seinem gespeicherten Zustand. Die Gradienten
+umfassen Eingabeamplituden in Portreihenfolge und die
+Aktivitäts- sowie Slow-State-Kotangenten zwischen persistenten
+Aufrufen. Bei getrennten Aufrufen endet der Zustandsgradient
+am Reset. Die Graphparameter bleiben bei diesem Adapter fest.
+
+Ein Regressionstest vergleicht Eingabegradienten einer
+zweistufigen Sequenz mit zentralen Differenzen, einschließlich
+doppelter Eingabeneuronen und beider Persistenzmodi. Vollständige
+Aufzeichnung und Segment-Replay liefern im Test dieselben
+Gradienten. Diskrete Routing- und Halteentscheidungen werden
+während des Rückwärtslaufs festgehalten.

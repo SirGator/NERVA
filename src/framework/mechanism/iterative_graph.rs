@@ -7,6 +7,14 @@ use crate::{
     },
 };
 
+#[cfg(feature = "training")]
+use super::{
+    CallCotangents, CotangentError, PortCotangent, PortGradient, PortRegistry, PortRunError,
+    RegisteredBackwardError, RegisteredCall, RegisteredCallGradients, RegistrationError,
+};
+#[cfg(feature = "training")]
+use crate::training::{GradientError, OutputGradient, StraightThroughBackward, Tape};
+
 /// A bounded CPU inference transition over the shared continuous graph.
 /// Output rows follow the originating execution's neuron order. Each plan
 /// session owns its activity, slow state, simulation time and RNG boundary.
@@ -28,6 +36,88 @@ impl ContinuousGraph {
         Ok(Self {
             template: execution.continuous_template()?,
             noise_seed,
+        })
+    }
+
+    fn restore(&self, state: &ContinuousReplayPoint) -> Result<IterativeExecution, IterativeError> {
+        let mut execution = self.template.spawn(self.noise_seed)?;
+        execution.restore_continuous_replay_point(state)?;
+        Ok(execution)
+    }
+
+    /// Register the input and state pullback for this frozen graph.
+    /// Input gradients follow the order of amplitudes in the input carrier.
+    /// Decisions that change routing or iteration count are held fixed.
+    #[cfg(feature = "training")]
+    pub fn register(
+        self,
+        registry: &mut PortRegistry<'_, IterativeError>,
+        name: String,
+    ) -> Result<(), RegistrationError> {
+        registry.register_with_pullback::<Vec<(NeuronId, f32)>, _>(name, self, Self::pullback)
+    }
+
+    #[cfg(feature = "training")]
+    fn pullback(
+        &self,
+        call: RegisteredCall<'_, [(NeuronId, f32)], ContinuousReplayPoint, Vec<f32>>,
+    ) -> Result<RegisteredCallGradients, RegisteredBackwardError<IterativeError>> {
+        let runtime_error =
+            |error| RegisteredBackwardError::ForwardValue(PortRunError::Operation(error));
+        let mut execution = self.restore(call.previous_state).map_err(runtime_error)?;
+        let rows = call.output.len();
+        let mut seed = ContinuousGraphCotangent {
+            activity: vec![0.0; rows],
+            slow: vec![0.0; rows],
+        };
+        if let Some(output) = call.output_cotangent {
+            seed.activity.accumulate(output.get::<Vec<f32>>()?)?;
+        }
+        if let Some(next) = call.next_state_cotangent {
+            seed.accumulate(next.get::<ContinuousGraphCotangent>()?)?;
+        }
+
+        let tape = Tape::from_run(execution.run(call.input).map_err(runtime_error)?, &[]);
+        let kernel = StraightThroughBackward::from_execution(&execution);
+        let gradients = kernel
+            .backward_continuous_with_state(&tape, &OutputGradient::new(seed.activity), &seed.slow)
+            .map_err(|error| match error {
+                GradientError::NonFinite => {
+                    RegisteredBackwardError::Cotangent(CotangentError::NonFinite)
+                }
+                GradientError::LengthMismatch { .. } | GradientError::RowMismatch { .. } => {
+                    RegisteredBackwardError::Cotangent(CotangentError::Shape)
+                }
+                GradientError::MissingContinuousStep => {
+                    RegisteredBackwardError::ForwardValue(PortRunError::InvalidType)
+                }
+            })?;
+
+        let input = call
+            .input
+            .iter()
+            .map(|(id, _)| {
+                let row = execution
+                    .edges()
+                    .row_of(*id)
+                    .ok_or_else(|| runtime_error(IterativeError::UnknownNeuron(*id)))?;
+                let derivative: f32 = gradients.input_seeds.iter().map(|step| step[row]).sum();
+                if !derivative.is_finite() {
+                    return Err(CotangentError::NonFinite.into());
+                }
+                Ok(derivative)
+            })
+            .collect::<Result<Vec<_>, RegisteredBackwardError<IterativeError>>>()?;
+        let previous_state = execution.config().persistent_state.then(|| {
+            PortCotangent::new(ContinuousGraphCotangent {
+                activity: gradients.initial_seed,
+                slow: gradients.initial_slow_seed,
+            })
+        });
+        Ok(CallCotangents {
+            input: Some(PortCotangent::new(input)),
+            previous_state,
+            parameters: None,
         })
     }
 }
@@ -53,12 +143,31 @@ impl Mechanism for ContinuousGraph {
         input: &Self::Input,
         state: &Self::State,
     ) -> Result<(Self::Output, Self::State), Self::Error> {
-        let mut execution = self.template.spawn(self.noise_seed)?;
-        execution.restore_continuous_replay_point(state)?;
+        let mut execution = self.restore(state)?;
         execution.run_inference(input)?;
         Ok((
             execution.outputs().to_vec(),
             execution.continuous_replay_point()?,
         ))
+    }
+}
+
+/// Cotangent of the differentiable activity and slow-state rows at a call boundary.
+/// The slow row has the neuron width, including when its dynamics are disabled.
+#[cfg(feature = "training")]
+#[derive(Clone, Debug, PartialEq)]
+pub struct ContinuousGraphCotangent {
+    pub activity: Vec<f32>,
+    pub slow: Vec<f32>,
+}
+
+#[cfg(feature = "training")]
+impl PortGradient for ContinuousGraphCotangent {
+    fn accumulate(&mut self, contribution: &Self) -> Result<(), CotangentError> {
+        let mut combined = self.clone();
+        combined.activity.accumulate(&contribution.activity)?;
+        combined.slow.accumulate(&contribution.slow)?;
+        *self = combined;
+        Ok(())
     }
 }

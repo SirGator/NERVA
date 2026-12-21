@@ -687,3 +687,95 @@ fn continuous_graph_and_multiscale_memory_share_a_typed_plan() {
         );
     }
 }
+
+#[cfg(feature = "training")]
+#[test]
+fn continuous_graph_pullback_matches_sequence_finite_differences() {
+    use nerva::{
+        core::continuous::{ContinuousParams, SlowState},
+        framework::mechanism::{
+            ContinuousGraph, ContinuousGraphCotangent, ExecutionMode, PlanSpec, PortCotangent,
+            PortRegistry,
+        },
+    };
+
+    type Drive = Vec<(NeuronId, f32)>;
+    for persistent_state in [false, true] {
+        let config = IterativeConfig {
+            persistent_state,
+            ..config(3)
+        };
+        let params = ContinuousParams {
+            memory: 0.4,
+            slow: Some(SlowState {
+                retention: 0.5,
+                input_gain: 0.2,
+                coupling: 0.3,
+            }),
+            ..ContinuousParams::default()
+        };
+        let native = IterativeExecution::new_continuous(cyclic_network(), config, params).unwrap();
+        let mut registry = PortRegistry::default();
+        ContinuousGraph::new(&native, 9)
+            .unwrap()
+            .register(&mut registry, "graph".into())
+            .unwrap();
+        let spec = PlanSpec::Call("graph".into());
+        let plan = registry
+            .compile::<Drive, Vec<f32>>(&spec, ExecutionMode::Research, 1)
+            .unwrap();
+        let inputs = vec![
+            vec![(NeuronId(1), 0.2), (NeuronId(1), -0.05)],
+            vec![(NeuronId(2), 0.3)],
+        ];
+        let seeds = || vec![None, Some(PortCotangent::new(vec![1.0_f32, -0.5]))];
+        let (_, full) = plan
+            .session()
+            .unwrap()
+            .record_sequence(inputs.clone(), 2)
+            .unwrap();
+        let (_, replay) = plan
+            .session()
+            .unwrap()
+            .record_checkpointed_sequence(inputs.clone(), 2, std::num::NonZeroUsize::MIN)
+            .unwrap();
+        let full = full.backward(seeds(), BTreeMap::new()).unwrap();
+        let replay = replay.backward(seeds(), BTreeMap::new()).unwrap();
+        assert_eq!(full.initial_states.contains_key("graph"), persistent_state);
+        if persistent_state {
+            assert_eq!(
+                full.initial_states["graph"]
+                    .get::<ContinuousGraphCotangent>()
+                    .unwrap(),
+                replay.initial_states["graph"]
+                    .get::<ContinuousGraphCotangent>()
+                    .unwrap(),
+            );
+        }
+        let evaluate = |inputs: Vec<Drive>| {
+            let mut session = plan.session().unwrap();
+            session.run(inputs[0].clone()).unwrap();
+            let output = session.run(inputs[1].clone()).unwrap();
+            output[0] - 0.5 * output[1]
+        };
+        for (step, drive) in inputs.iter().enumerate() {
+            let analytic = full.steps[step].input.as_ref();
+            let replayed = replay.steps[step].input.as_ref();
+            assert_eq!(analytic.is_some(), replayed.is_some());
+            for index in 0..drive.len() {
+                let mut plus = inputs.clone();
+                let mut minus = inputs.clone();
+                let delta = 0.001;
+                plus[step][index].1 += delta;
+                minus[step][index].1 -= delta;
+                let numeric = (evaluate(plus) - evaluate(minus)) / (2.0 * delta);
+                let derivative = analytic.map_or(0.0, |row| row.get::<Vec<f32>>().unwrap()[index]);
+                assert!((numeric - derivative).abs() < 0.0002);
+                if let Some(row) = replayed {
+                    assert_eq!(derivative, row.get::<Vec<f32>>().unwrap()[index]);
+                }
+            }
+        }
+        assert!(full.steps.iter().all(|step| step.parameters.is_empty()));
+    }
+}
