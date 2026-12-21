@@ -2402,3 +2402,12 @@ für das Subword-Modell 3.322 Tokens/s gegenüber
 beiden Archiven schneller. Der Benchmark umfasst
 vorgegebenen Kontext.
 [Benchmark und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/9c8d3fa/docs/benchmarks/text-pilot.md#cpu--und-cuda-inferenz-auf-trainierter-prosa)
+
+Der CUDA-Benchmark umfasst jetzt freie Greedy-Generierung
+auf den trainierten Prosaarchiven. CPU und GPU erzeugen
+bei Packbreite 1, 4 und 16 pro Archiv jeweils exakt
+dieselben 512 neuen Tokens aus 16 Prompts. Beim
+Subword-Modell erreicht CUDA bei Packbreite 16
+2.447 Tokens/s gegenüber 2.397 auf der CPU. Bei
+Packbreite eins ist die CPU bei beiden Archiven schneller.
+[Greedy-Benchmark und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/2e971b9/docs/benchmarks/text-pilot.md#freie-greedy-generierung-auf-cpu-und-cuda)
