@@ -1884,3 +1884,13 @@ nach k Delta-Writes nur der gemeinsame Retentionsfaktor
 `r^k`. Die Sätze gelten für feste Schlüssel und reelle
 Arithmetik. `lake build Token` war erfolgreich.
 [Lean-Beweise](https://github.com/SirGator/NERVA_Math/commit/924f01c)
+
+Die auf eine Überschreibung trainierten Modelle wurden ohne
+Nachtraining mit zwei, vier und acht Wiederholungen des neuen
+Werts geprüft. Bei acht Writes behält Delta alle 1.080 Treffer
+auf unveränderten Schlüsseln. Die additive Regel erreicht dort
+372. Beide Regeln treffen bei allen 360 Abfragen nach dem neuen
+Wert. Der quadratische Fehler steigt schon beim zweiten Write,
+bevor Treffer verloren gehen. Die Retentionen wurden je Regel
+gelernt. Der Versuch vergleicht somit die trainierten Systeme.
+[Versuch und Rohdaten](https://github.com/SirGator/Nerva-Token/commit/0a30145)
