@@ -811,5 +811,15 @@ und Key-Pfad fest und leitet den Value-Gradienten weiter.
 Der Suffixverlust vor dem Update stimmt in den Tests mit
 der Streaming-Auswertung überein. Das Readout-Training hält
 den Backbone fest. Das gemeinsame Training ändert Gewichte
-bei stabilen Synapsen-IDs. Qualitätsvergleiche mit trainierten
-Readouts bleiben offen.
+bei stabilen Synapsen-IDs.
+
+Der [gepaarte Token-Vergleich](https://github.com/SirGator/Nerva-Token/blob/4579525/docs/benchmarks/associative-delayed-copy.md)
+trainiert Basis, diagonalen Speicher und beide assoziativen
+Schreibregeln mit fünf Seeds, zwei Verzögerungen und disjunkten
+Splits. Die drei Speicher-Readouts haben die gleiche Zahl
+trainierbarer Parameter. Bei Verzögerung 16 erreicht der
+additive Speicher den niedrigsten Validierungsverlust. Auf
+dem Testsplit erzielt die Basisvariante bei beiden
+Verzögerungen den niedrigsten mittleren Verlust. Keine
+Variante erreicht im Mittel die Zufallsreferenz der
+synthetischen Kopieraufgabe.
