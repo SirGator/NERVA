@@ -2659,3 +2659,17 @@ Der Beweis gilt für die reellwertige Matrix.
 Die Übereinstimmung der Folgeeingaben muss bei
 einem konkreten Kontexttausch getrennt geprüft werden.
 [Lean-Beweise und Einsetzen der Versuchswerte](https://github.com/SirGator/NERVA_Math/blob/294406d/Token/Research/ProjectedDeltaHistory.md)
+
+Der Sensory-Versuch trennt Bildkontextwechsel von
+A/B-Belegungswechseln über sechs Abschnitte in zwei
+neuen Offline-Gästen. Der Reglerarm verfehlt das
+vorab gesetzte Kriterium bei den Belegungswechseln.
+In der jeweils zweiten Hälfte sind beide Arme mit
+8/12 und 9/12 gleichauf. Bei der Rückkehr zum ersten
+sichtbaren Kontext erreicht der Reglerarm 12/12
+gegenüber 6/12. Ein einmaliger Gegentastentest in
+einem Gast trennt dort die folgenden Lernverläufe.
+Der zweite Gast zeigt keine Reglerintervention.
+Alle 288 Entscheidungen sind anhand physischer
+Bildpaare und im nativen Replay überprüft.
+[Versuchsplan, Phasen und Rohprotokoll](https://github.com/SirGator/NERVA_Modell/blob/9a30f1f/research/action_effect/debian_goal_choice/adaptive_layout_recovery_contexts/README.md)
