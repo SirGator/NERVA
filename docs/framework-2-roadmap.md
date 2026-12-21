@@ -3173,3 +3173,10 @@ und Folge, der Textarm Schreiben. Beide hatten null
 Zielsendungen. Die Kontrollarme für diese Aufgaben sind
 noch ausstehend.
 [Baby-1-Zieltextmessung](https://github.com/SirGator/NERVA_Modell/blob/cec7697/research/baby1_workbench/LONG_RUN.md)
+
+Der Transformer-Vergleich kann nummerierte
+Trainingszwischenstände in einem konfigurierbaren
+Intervall veröffentlichen. Ein CLI-Test setzte bei
+Update 2 fort und erzeugte nach Update 4 dasselbe
+Archiv wie der durchgehende Lauf.
+[Zwischencheckpoints der Referenz](https://github.com/SirGator/Nerva-Token/blob/ad7b8b1/docs/benchmarks/scale-training.md)
