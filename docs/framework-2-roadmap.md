@@ -2194,3 +2194,14 @@ liegt der lernende Arm unter den Kontrollen. Für den
 Transfervergleich bleiben eine vorab festgelegte Zielfunktion
 und gepaarte neue Ausgangssituationen erforderlich.
 [Formalisierung und Auswertung](benchmarks/baby0-integration.md#effektive-funktionsvielfalt)
+
+Der Token-Textpilot unterstützt Subword-Tokenisierung per
+Byte-Pair-Regeln aus den Trainingsdokumenten. Die Modellarchive
+speichern die Merge-Regeln. Ein Integrationstest mit 64 Regeln
+komprimiert 82.301 Trainingszeichen zu 51.692 Tokens,
+trainiert das Modell, lädt den Export und generiert freie
+Fortsetzungen. Ein bestehender Zeichenexport reproduziert
+den früheren Dokumentverlust. Der Vorteil für die
+Textqualität bleibt experimentell zu prüfen, mit vergleichbaren
+Budgets und gemeinsamem Maßstab auf Zeichenebene.
+[Implementierung und Pilot](https://github.com/SirGator/Nerva-Token/blob/64995ed/docs/benchmarks/text-pilot.md#subword-pilot)
