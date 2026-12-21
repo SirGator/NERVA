@@ -2645,3 +2645,17 @@ pro Token gegenüber +0,001524 mit kausaler
 Attention. Die freie Erstwortprobe erreicht
 3/216 ohne und 6/216 mit Wiederholungsstrafe.
 [Projiziertes Delta-Gedächtnis auf Prosa](https://github.com/SirGator/Nerva-Token/blob/9bed3f4/docs/benchmarks/text-pilot.md#projiziertes-assoziatives-gedächtnis-auf-subword-prosa)
+
+Für das projizierte Delta-Gedächtnis ist der
+historische Anteil des gemischten Readouts in Lean
+beschränkt. Bei gleichen Folgeschreibvorgängen,
+gleicher normalisierter Abfrage und gleichen
+direkten Merkmalen sinkt die obere Schranke für
+die Ausgabedifferenz mit dem Faktor `m · rⁿ`.
+Die im Prosaversuch gelernten Retentionen ergeben
+einen nominalen Faktor unter 0,0363 nach 16 und
+unter 0,00212 nach 48 gemeinsamen Schreibschritten.
+Der Beweis gilt für die reellwertige Matrix.
+Die Übereinstimmung der Folgeeingaben muss bei
+einem konkreten Kontexttausch getrennt geprüft werden.
+[Lean-Beweise und Einsetzen der Versuchswerte](https://github.com/SirGator/NERVA_Math/blob/294406d/Token/Research/ProjectedDeltaHistory.md)
