@@ -2450,3 +2450,16 @@ Trainingsbudgets ergeben 0/216 exakte nächste Wörter.
 Der niedrigere Testverlust allein zeigt hier keinen
 verlässlichen Fortschritt bei freier Textgenerierung.
 [Versuch, Rohdaten und Auswertung](https://github.com/SirGator/Nerva-Token/blob/c3c09ce/docs/benchmarks/text-pilot.md#kompaktes-subword-modell-nach-8192-updates)
+
+Die Prosa-Erstwortprobe vergleicht dieselben Wortpaare
+im Originalkontext und in elf anderen Prompts aus
+demselben Buchausschnitt. Bei 8.192 Updates verbessert
+der Originalkontext die mittlere Buchwortmarge in der
+Variante mit führendem Leerzeichen um 0,0256 Nats pro
+Suffix-Zeichen. In 397 von 792 Einzelvergleichen ist
+diese Marge im Original höher. Bei freiem Sampling mit
+erhaltener Wortgrenze treffen beide Budgets 3/216
+Buchwörter. Die Stichprobe zeigt nur eine schwache
+Kontextwirkung bei der Wortwahl und keinen beobachteten
+Erstwortgewinn durch das längere Training.
+[Kontrollierte Wortpaare und Sampling](https://github.com/SirGator/Nerva-Token/blob/449219b/docs/benchmarks/text-pilot.md#kontextkontrolle-bei-der-erstwortwahl)
