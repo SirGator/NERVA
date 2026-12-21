@@ -1851,3 +1851,15 @@ Abruf. Die Schranke betrifft beliebige reelle Zuweisungen. Sie sagt
 keine Trefferquote für endliche Klassifikationsaufgaben oder
 nichtlineare Speicher voraus. `lake build Token` war erfolgreich.
 [Lean-Beweise](https://github.com/SirGator/NERVA_Math/commit/d719ff8)
+
+Die Kapazitätsschranke ist jetzt auch für die normalisierte
+Delta-Regel formal hergeleitet. Bei festen Schlüsselprojektionen,
+fester Retention und fester Schreibreihenfolge ist der Zustand
+nach beliebig vielen Schreibvorgängen linear in den
+geschriebenen Skalarwerten. Ein linearer Readout kann daher
+k unabhängige reelle Werte nur bei mindestens k
+Schlüsseldimensionen exakt wiederherstellen. Der Beweis setzt
+einen Nullzustand voraus und betrifft exakte Rekonstruktion.
+Die endliche Klassifikationsaufgabe bleibt separat durch den
+Abrufversuch belegt. `lake build Token` war erfolgreich.
+[Lean-Beweis](https://github.com/SirGator/NERVA_Math/commit/43f3f0f)
