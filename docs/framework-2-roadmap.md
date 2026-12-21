@@ -3111,3 +3111,14 @@ Der Zufallsarm nutzte zehn zuvor beobachtete Funktionen
 erneut und vollendete eine Notizfolge. Die Einstundenläufe
 sind weiterhin in Arbeit.
 [Geprüfte Baby-1-Messpunkte für Exploration und Wiederverwendung](https://github.com/SirGator/NERVA_Modell/blob/73277ea/research/baby1_workbench/LONG_RUN.md)
+
+Als mathematische Folge der gemessenen kurzen wirksamen
+Historie ist jetzt eine bedingte Schranke für einen
+gemeinsamen Token-Suffix formalisiert. Kontrahiert jeder
+eingabeabhängige Übergang im Zustand mit einem einheitlichen
+Faktor kleiner eins, nimmt die maximal mögliche Differenz
+zwischen zwei früheren Zuständen geometrisch ab. Für einen
+Lipschitz-Readout kommt dessen Verstärkungsfaktor hinzu.
+Die Voraussetzungen wurden für die trainierten
+Small-Checkpoints noch nicht nachgewiesen.
+[Lean-Beweise für gemeinsame Eingabefolgen](https://github.com/SirGator/NERVA_Math/blob/304003b/Token/Stability/Contraction.lean)
