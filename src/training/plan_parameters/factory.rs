@@ -200,3 +200,62 @@ impl<'a, E: 'a> MaterializedPlan<'a, E> {
             .compile(self.plan.specification(), mode, call_budget)
     }
 }
+
+#[cfg(feature = "tensor")]
+impl<'a> PlanFactories<'a, crate::compute::tensor::attention::AttentionError> {
+    /// Registers a CPU window-attention slot with trainable relative bias.
+    /// Each distance bin uses the local name `relative_bias.<distance>`.
+    /// Bins may be aliases in the parameter table.
+    pub fn register_window_attention(
+        &mut self,
+        slot: impl Into<String>,
+        selection: crate::framework::mechanism::WindowAttentionSelection,
+        bins: std::num::NonZeroUsize,
+    ) -> Result<(), RegistrationError> {
+        use super::{NamedGradient, NamedGradients};
+        use crate::framework::mechanism::{
+            CallCotangents, PortCotangent, PortRunError, WindowAttention, WindowAttentionInput,
+        };
+
+        self.register_with_pullback::<WindowAttentionInput, _>(
+            slot,
+            move |values| {
+                let bias = (0..bins.get())
+                    .map(|distance| values.require(&format!("relative_bias.{distance}")))
+                    .collect::<Result<Vec<_>, _>>()?;
+                WindowAttention::new(selection, bias).map_err(PlanBuildError::Mechanism)
+            },
+            |mechanism, call| {
+                let Some(seed) = call.output_cotangent else {
+                    return Ok(CallCotangents {
+                        input: None,
+                        previous_state: None,
+                        parameters: None,
+                    });
+                };
+                let (input, derivatives) = mechanism
+                    .backward(call.input, seed.get::<Vec<f32>>()?, true)
+                    .map_err(|error| {
+                        RegisteredBackwardError::ForwardValue(PortRunError::Operation(error))
+                    })?;
+                let named: NamedGradients = mechanism
+                    .relative_bias()
+                    .iter()
+                    .zip(derivatives)
+                    .enumerate()
+                    .map(|(distance, (&value, derivative))| {
+                        (
+                            format!("relative_bias.{distance}"),
+                            NamedGradient { value, derivative },
+                        )
+                    })
+                    .collect();
+                Ok(CallCotangents {
+                    input: Some(PortCotangent::new(input)),
+                    previous_state: None,
+                    parameters: Some(Box::new(named)),
+                })
+            },
+        )
+    }
+}

@@ -86,6 +86,11 @@ impl WindowAttention {
         })
     }
 
+    #[cfg(feature = "training")]
+    pub(crate) fn relative_bias(&self) -> &[f32] {
+        &self.relative_bias
+    }
+
     /// Registers the readout with a pullback through its selected keys.
     /// Relative bias is fixed configuration in the declarative adapter.
     pub fn register(
@@ -98,8 +103,8 @@ impl WindowAttention {
                 .output_cotangent
                 .map(|seed| {
                     mechanism
-                        .backward(call.input, seed.get::<Vec<f32>>()?)
-                        .map(PortCotangent::new)
+                        .backward(call.input, seed.get::<Vec<f32>>()?, false)
+                        .map(|(input, _)| PortCotangent::new(input))
                         .map_err(|error| {
                             RegisteredBackwardError::ForwardValue(PortRunError::Operation(error))
                         })
@@ -113,11 +118,12 @@ impl WindowAttention {
         })
     }
 
-    fn backward(
+    pub(crate) fn backward(
         &self,
         input: &WindowAttentionInput,
         seed: &[f32],
-    ) -> Result<WindowAttentionGradient, AttentionError> {
+        train_bias: bool,
+    ) -> Result<(WindowAttentionGradient, Vec<f32>), AttentionError> {
         let (key, value) = input.window.get(0).ok_or(AttentionError::Shape)?;
         if input.query.len() != key.len() {
             return Err(AttentionError::Shape);
@@ -166,14 +172,22 @@ impl WindowAttention {
                 },
             )?,
         };
-        let AttentionGradients { query, key, value } = tape.backward(seed)?;
-        Ok(WindowAttentionGradient {
-            query,
-            window: WindowMemoryGradient {
-                keys: key,
-                values: value,
+        let (gradients, bias) = if train_bias {
+            tape.backward_with_relative_bias(seed)?
+        } else {
+            (tape.backward(seed)?, Vec::new())
+        };
+        let AttentionGradients { query, key, value } = gradients;
+        Ok((
+            WindowAttentionGradient {
+                query,
+                window: WindowMemoryGradient {
+                    keys: key,
+                    values: value,
+                },
             },
-        })
+            bias,
+        ))
     }
 }
 

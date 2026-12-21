@@ -569,3 +569,123 @@ fn checkpoint_v2_preserves_shared_bindings_and_one_optimizer_history() {
     assert_eq!(actual, expected);
     assert_eq!(resumed.parameter_updates("first", "weight"), 2);
 }
+
+#[cfg(feature = "tensor")]
+#[test]
+fn shared_window_attention_bias_matches_finite_differences_and_trains() {
+    use nerva::compute::tensor::attention::{DiscardedMassBudget, KeyValueWindow};
+    use nerva::framework::mechanism::{WindowAttentionInput, WindowAttentionSelection};
+    use nerva::training::PlanBuildError;
+    use std::rc::Rc;
+
+    let bins = NonZeroUsize::new(2).unwrap();
+    let mut factories = PlanFactories::default();
+    factories
+        .register_window_attention("dense", WindowAttentionSelection::Dense, bins)
+        .unwrap();
+    factories
+        .register_window_attention(
+            "adaptive",
+            WindowAttentionSelection::Mass(DiscardedMassBudget::new(0.2).unwrap()),
+            bins,
+        )
+        .unwrap();
+    factories.add_setup(|registry| {
+        registry.register_join_with_pullback(
+            "sum".into(),
+            |left: &Vec<f32>, right: &Vec<f32>| Ok(vec![left[0] + right[0]]),
+            |_, _, _, output| {
+                let seed = output.get::<Vec<f32>>()?;
+                Ok([
+                    Some(PortCotangent::new(seed.clone())),
+                    Some(PortCotangent::new(seed.clone())),
+                ])
+            },
+        )
+    });
+    let document = PlanDocument::V1(PlanSpec::Parallel {
+        branches: vec![
+            PlanSpec::Call("dense".into()),
+            PlanSpec::Call("adaptive".into()),
+        ],
+        join: "sum".into(),
+    });
+    assert!(matches!(
+        factories.materialize(&document, &PlanParameters::default()),
+        Err(PlanBuildError::MissingParameter { slot, name }) if slot == "adaptive" && name == "relative_bias.0"
+    ));
+
+    let parameters = |latest| {
+        let mut table = PlanParameters::default();
+        table
+            .register("shared", "latest", latest, -2.0..=2.0)
+            .unwrap();
+        for (slot, older) in [("dense", 0.1), ("adaptive", -0.15)] {
+            table
+                .bind(slot, "relative_bias.0", "shared", "latest")
+                .unwrap();
+            table
+                .register(slot, "relative_bias.1", older, -2.0..=2.0)
+                .unwrap();
+        }
+        table
+    };
+    let mut window = KeyValueWindow::new(NonZeroUsize::new(4).unwrap(), 1, 1).unwrap();
+    for (key, value) in [(-1.5, 0.5), (0.8, -0.7), (0.1, 0.3), (0.7, 1.2)] {
+        window.push(&[key], &[value]).unwrap();
+    }
+    let window = Rc::new(window);
+    let evaluate = |table: &PlanParameters| {
+        let generation = factories.materialize(&document, table).unwrap();
+        let plan = generation
+            .compile::<WindowAttentionInput, Vec<f32>>(ExecutionMode::Research, 3)
+            .unwrap();
+        let (output, recording) = plan
+            .session()
+            .unwrap()
+            .run_for_backward(WindowAttentionInput {
+                query: vec![1.0],
+                window: Rc::clone(&window),
+            })
+            .unwrap();
+        let gradients = recording
+            .backward(Some(PortCotangent::new(vec![1.0_f32])), BTreeMap::new())
+            .unwrap();
+        (output[0], gradients)
+    };
+
+    let original = parameters(0.2);
+    let (before, gradients) = evaluate(&original);
+    assert_eq!(gradients.parameters.len(), 2);
+    let derivative: f32 = gradients
+        .parameters
+        .iter()
+        .map(|event| {
+            let gradients = event.gradient.downcast_ref::<NamedGradients>().unwrap();
+            assert_eq!(gradients["relative_bias.0"].value, 0.2);
+            // All older distances share the final bin in each slot.
+            assert!(
+                (gradients["relative_bias.0"].derivative + gradients["relative_bias.1"].derivative)
+                    .abs()
+                    < 1e-6
+            );
+            gradients["relative_bias.0"].derivative
+        })
+        .sum();
+    let delta = 0.001;
+    let numeric = (evaluate(&parameters(0.2 + delta)).0 - evaluate(&parameters(0.2 - delta)).0)
+        / (2.0 * delta);
+    assert!((derivative - numeric).abs() < 0.0002);
+    let optimizer = Sgd::new(0.05).unwrap();
+    let batch = [gradients];
+    let updated = optimizer.update_plan_parameters(&original, &batch).unwrap();
+    let latest = updated.value("shared", "latest").unwrap();
+    assert!((latest - (0.2 - 0.05 * derivative)).abs() < 1e-6);
+    assert_eq!(updated.value("dense", "relative_bias.0"), Some(latest));
+    assert_eq!(updated.value("adaptive", "relative_bias.0"), Some(latest));
+    assert!(evaluate(&updated).0 < before);
+    assert!(matches!(
+        optimizer.update_plan_parameters(&updated, &batch),
+        Err(PlanParameterError::Stale { .. })
+    ));
+}

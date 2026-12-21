@@ -708,8 +708,8 @@ Vorzustand weitergegeben. Verdrängte Positionen tragen null bei.
 Ein Test reicht Zustandsgradienten über vier aufgezeichnete
 Planaufrufe zurück und vergleicht Key- und Value-Ableitungen
 mit zentralen Differenzen. Der Test umfasst dichte Auswahl,
-Top-1 und das Massenbudget. Der relative Bias bleibt im
-Planadapter feste Konfiguration. Diese Ausführung speichert
+Top-1 und das Massenbudget. Die direkte Registrierung
+verwendet einen festen Bias. Diese Ausführung speichert
 Cache-Snapshots und rekonstruiert beim Rückwärtslauf ein
 CPU-Tape. Der spezialisierte Token-Trainingspfad hat eigene
 Speicher- und Laufzeiteigenschaften.
@@ -724,3 +724,16 @@ Fensters mehr. Readout-Signale vor der Verdrängung können
 weiterhin zu diesen Zeilen beitragen. Der Rust-Test prüft den
 terminalen Fall zusätzlich über zwei volle Schreiboperationen
 bei Kapazität zwei.
+
+`PlanFactories::register_window_attention` bindet relative
+Biaswerte zusätzlich als trainierbare Skalare an deklarative
+Attention-Slots. Die lokalen Namen `relative_bias.0`,
+`relative_bias.1` usw. entsprechen den Distanzklassen.
+Bestehende Parameteraliase können dieselbe Identität über
+mehrere Slots teilen. Der Rückwärtslauf hält die ausgewählten
+Keys fest und verwendet die Bias-Ableitungen des Tensor-Tapes.
+Bei Materialisierung und SGD gelten die bestehenden
+Prüfungen auf fehlende Namen, Wertebereiche und veraltete
+Gradienten. Ein Test bindet dichte und adaptive Attention an
+denselben Bias, vergleicht seine gemeinsame Ableitung mit
+zentralen Differenzen und prüft das aggregierte Update.
