@@ -2857,3 +2857,27 @@ Bei zwei Fenstern pro Update erreicht CUDA rund
 In einer separaten Probe führt trunkiertes BPTT die Aktivität über
 zwei 256er-Abschnitte einer 512er-Sequenz fort.
 [Small-Pilot, Korpus und Archive](https://github.com/SirGator/Nerva-Token/blob/1930cad/docs/benchmarks/scale-training.md)
+
+Der Small-Trainingsvergleich aus Update 8 bestätigt
+den Ausgabekopf als konkreten Durchsatzhebel. Mit
+zusammenhängenden Gewichtslesezugriffen steigen die
+Vorhersagen/s auf CUDA von 572 auf 1.390 und auf
+der CPU von 1.123 auf 2.716. Die Exporte bleiben
+innerhalb jedes Backends bytegleich. Ein gemeinsamer
+Upload für CUDA-Zelleingaben und Koeffizienten
+liefert allein keinen messbaren Durchsatzgewinn.
+
+Mit dem eingefrorenen BPE-Tokenizer und derselben
+Backbone-Konstruktion wurden Medium (5.001.712)
+und Large (20.002.992 Koeffizienten) auf CUDA
+trainiert und exportiert. Bei Medium geht der
+vollständige Validierungsverlust nach vier Updates
+von 12,79405 bei Head-Lernrate 0,02 auf 9,57341
+bei 0,002 zurück. Der Lauf mit 0,002 erreicht bei
+Update 16 einen Verlust von 9,04354. Die passende
+Transformer-Referenz liegt auf beiden Testbüchern
+vorn. Large ist nach einem 256-Token-Update
+technisch verifiziert. Seine hohe Initialverlustzahl
+macht die Readout-Skalierung zu einem konkreten
+Startpunkt für den nächsten Skalierungsversuch.
+[GPU-Leistung, Medium-Vergleich und Large-Archive](https://github.com/SirGator/Nerva-Token/blob/d453cee/docs/benchmarks/scale-training.md)
