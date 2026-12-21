@@ -68,6 +68,56 @@ impl fmt::Display for AttentionError {
 
 impl Error for AttentionError {}
 
+/// Keep the largest biased logits among the keys visible to each query.
+#[derive(Clone, Copy, Debug)]
+pub struct TopKAttention<'a> {
+    pub mask: AttentionMask,
+    pub relative_bias: &'a [f32],
+    pub keys: NonZeroUsize,
+}
+
+#[derive(Clone, Debug)]
+struct ProbabilityRow {
+    visible: Range<usize>,
+    /// Absolute key rows after optional selection, in chronological order.
+    selected: Option<Vec<usize>>,
+    weights: Vec<f64>,
+}
+
+impl ProbabilityRow {
+    fn key_at(&self, position: usize) -> usize {
+        self.selected.as_ref().map_or_else(
+            || self.visible.start + position,
+            |selected| selected[position],
+        )
+    }
+
+    fn select(&mut self, keys: NonZeroUsize) {
+        let k = keys.get();
+        if self.weights.len() <= k {
+            return;
+        }
+        let mut selected: Vec<_> = (0..self.weights.len()).collect();
+        selected.select_nth_unstable_by(k, |&left, &right| {
+            self.weights[right]
+                .total_cmp(&self.weights[left])
+                .then_with(|| left.cmp(&right))
+        });
+        selected.truncate(k);
+        selected.sort_unstable();
+        self.weights = selected
+            .iter()
+            .map(|&position| self.weights[position])
+            .collect();
+        self.selected = Some(
+            selected
+                .into_iter()
+                .map(|position| self.visible.start + position)
+                .collect(),
+        );
+    }
+}
+
 /// Forward attention record. Masked keys are excluded from each probability row.
 #[derive(Clone, Debug)]
 pub struct Attention<'a> {
@@ -77,7 +127,7 @@ pub struct Attention<'a> {
     query_width: usize,
     value_width: usize,
     scale: f64,
-    probabilities: Vec<(usize, Vec<f64>)>,
+    probabilities: Vec<ProbabilityRow>,
     relative_bias_len: usize,
     output: Vec<f32>,
 }
@@ -133,6 +183,47 @@ impl<'a> Attention<'a> {
         mask: AttentionMask,
         relative_bias: &[f32],
     ) -> Result<Self, AttentionError> {
+        Self::forward_selected(
+            query,
+            key,
+            value,
+            (query_width, value_width),
+            mask,
+            relative_bias,
+            None,
+        )
+    }
+
+    /// Apply the causal/full mask, rank by signed biased logits, then
+    /// normalize the selected set. Ties prefer earlier visible keys.
+    pub fn forward_top_k(
+        query: &'a [f32],
+        key: &'a [f32],
+        value: &'a [f32],
+        query_width: usize,
+        value_width: usize,
+        options: TopKAttention<'_>,
+    ) -> Result<Self, AttentionError> {
+        Self::forward_selected(
+            query,
+            key,
+            value,
+            (query_width, value_width),
+            options.mask,
+            options.relative_bias,
+            Some(options.keys),
+        )
+    }
+
+    fn forward_selected(
+        query: &'a [f32],
+        key: &'a [f32],
+        value: &'a [f32],
+        (query_width, value_width): (usize, usize),
+        mask: AttentionMask,
+        relative_bias: &[f32],
+        top_k: Option<NonZeroUsize>,
+    ) -> Result<Self, AttentionError> {
         mask.validate_bias(relative_bias)?;
         let (query_rows, key_rows, output_len) =
             validate(query, key, value, query_width, value_width, mask)?;
@@ -144,20 +235,28 @@ impl<'a> Attention<'a> {
 
         for (row, projection) in query.chunks_exact(query_width).enumerate() {
             let visible = mask.visible(row, key_rows);
-            let mut weights: Vec<f64> = key[visible.start * query_width..visible.end * query_width]
+            let weights = key[visible.start * query_width..visible.end * query_width]
                 .chunks_exact(query_width)
                 .map(|key_row| dot(projection, key_row) * scale)
                 .collect();
-            normalize_weights(&mut weights, relative_bias);
+            let mut probability = ProbabilityRow {
+                visible,
+                selected: None,
+                weights,
+            };
+            add_relative_bias(&mut probability.weights, relative_bias);
+            if let Some(keys) = top_k {
+                probability.select(keys);
+            }
+            softmax(&mut probability.weights);
             result.fill(0.0);
-            accumulate_values(
-                &weights,
-                value[visible.start * value_width..visible.end * value_width]
-                    .chunks_exact(value_width),
-                &mut result,
-            );
+            let rows = (0..probability.weights.len()).map(|index| {
+                let start = probability.key_at(index) * value_width;
+                &value[start..start + value_width]
+            });
+            accumulate_values(&probability.weights, rows, &mut result);
             output.extend(result.iter().map(|&feature| feature as f32));
-            probabilities.push((visible.start, weights));
+            probabilities.push(probability);
         }
         finite(&output)?;
         Ok(Self {
@@ -207,31 +306,31 @@ impl<'a> Attention<'a> {
         let mut key = vec![0.0_f64; self.key.len()];
         let mut value = vec![0.0_f64; self.value.len()];
         let mut scores = Vec::new();
-        for (((projection, query_gradient), row_seed), (first, weights)) in self
+        for (((projection, query_gradient), row_seed), probability) in self
             .query
             .chunks_exact(self.query_width)
             .zip(query.chunks_exact_mut(self.query_width))
             .zip(seed.chunks_exact(self.value_width))
             .zip(&self.probabilities)
         {
+            let weights = &probability.weights;
             scores.clear();
-            scores.extend(
-                self.value[*first * self.value_width..(*first + weights.len()) * self.value_width]
-                    .chunks_exact(self.value_width)
-                    .map(|values| dot(row_seed, values)),
-            );
+            scores.extend((0..weights.len()).map(|index| {
+                let start = probability.key_at(index) * self.value_width;
+                dot(row_seed, &self.value[start..start + self.value_width])
+            }));
             let mean = weights
                 .iter()
                 .zip(&scores)
                 .map(|(weight, score)| weight * score)
                 .sum::<f64>();
             for (row, (&weight, &score)) in weights.iter().zip(&scores).enumerate() {
-                let key_row = first + row;
+                let key_row = probability.key_at(row);
                 let key_start = key_row * self.query_width;
                 let key_end = key_start + self.query_width;
                 let score_gradient = weight * (score - mean);
                 if !bias.is_empty() {
-                    let distance = weights.len() - 1 - row;
+                    let distance = probability.visible.end - 1 - key_row;
                     let bin = distance.min(bias.len() - 1);
                     bias[bin] += score_gradient;
                 }
@@ -357,12 +456,20 @@ impl AttentionRow {
 }
 
 fn normalize_weights(weights: &mut [f64], relative_bias: &[f32]) {
+    add_relative_bias(weights, relative_bias);
+    softmax(weights);
+}
+
+fn add_relative_bias(weights: &mut [f64], relative_bias: &[f32]) {
     if !relative_bias.is_empty() {
         for (distance, weight) in weights.iter_mut().rev().enumerate() {
             let bin = distance.min(relative_bias.len() - 1);
             *weight += f64::from(relative_bias[bin]);
         }
     }
+}
+
+fn softmax(weights: &mut [f64]) {
     let maximum = weights.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let mut total = 0.0;
     for weight in &mut *weights {

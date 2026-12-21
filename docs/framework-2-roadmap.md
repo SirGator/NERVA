@@ -462,4 +462,20 @@ nicht differenzierbar sein. Tests prüfen die Regel für Gleichstände
 und die Ableitung abseits dieser Grenze. Lean beweist den
 paarweisen Austauschschritt für den quadratischen
 Rekonstruktionsfehler. Ein Laufzeitvergleich mit dichter
-Ausführung und die Integration in Attention bleiben offen.
+Ausführung bleibt offen.
+
+### Top-k-Attention
+
+`Attention::forward_top_k` wählt pro Query bis zu `k` der
+zulässigen Keys nach vorzeichenbehaftetem Logit samt relativem Bias
+aus. Kausal- und Fenstermaske gelten vor der Auswahl. Softmax
+normalisiert nur die ausgewählten Einträge. Bei gleichen Logits
+hat der frühere Key Vorrang. Der gemeinsame Rückwärtslauf verwendet
+die ursprünglichen Key-Positionen für Bias-Ableitungen und hält
+die Auswahl für die lokale Ableitung fest.
+
+Tests prüfen dichte Gleichheit bei vollständiger Auswahl, kausale
+Gleichstände und Bias-Gradienten bei nicht zusammenhängenden Keys.
+Der CPU-Pfad berechnet weiterhin die Scores aller sichtbaren Keys,
+speichert aber nur ausgewählte Gewichte für Rückwärtslauf und
+Wertsumme. GPU-Kerne und der Einsatz im Token-Readout bleiben offen.

@@ -1,0 +1,87 @@
+#![cfg(feature = "tensor")]
+
+use nerva::compute::tensor::attention::{Attention, AttentionMask, TopKAttention};
+use std::num::NonZeroUsize;
+
+#[test]
+fn selections_use_signed_biased_logits_and_keep_original_distances() {
+    let query = [1.0];
+    let keys = [0.8, -9.0, 0.4, 99.0];
+    let values = [5.0, 50.0, -2.0, -99.0];
+    let bias = [0.1, 0.0, 0.2];
+    let mask = AttentionMask::Causal { query_offset: 2 };
+    let run = |bias: &[f32]| {
+        Attention::forward_top_k(
+            &query,
+            &keys,
+            &values,
+            1,
+            1,
+            TopKAttention {
+                mask,
+                relative_bias: bias,
+                keys: NonZeroUsize::new(2).unwrap(),
+            },
+        )
+        .unwrap()
+    };
+    let top = run(&bias);
+    let expected =
+        Attention::forward(&query, &[1.0, 0.5], &[5.0, -2.0], 1, 1, AttentionMask::Full).unwrap();
+    assert_eq!(top.output(), expected.output());
+    let (gradients, db) = top.backward_with_relative_bias(&[1.0]).unwrap();
+    assert_eq!(gradients.key[1], 0.0);
+    assert_eq!(gradients.key[3], 0.0);
+    assert_eq!(gradients.value[1], 0.0);
+    assert_eq!(gradients.value[3], 0.0);
+    assert_eq!(db[1], 0.0);
+    for (index, &analytic) in db.iter().enumerate() {
+        let mut plus = bias;
+        let mut minus = bias;
+        plus[index] += 0.001;
+        minus[index] -= 0.001;
+        let numeric = (run(&plus).output()[0] - run(&minus).output()[0]) / 0.002;
+        assert!((numeric - analytic).abs() < 0.0002);
+    }
+}
+
+#[test]
+fn full_selection_matches_dense_and_ties_choose_earliest_visible_key() {
+    let query = [1.0, 1.0];
+    let key = [100.0, 2.0, 2.0, 9.0];
+    let value = [4.0, 8.0, 16.0, 32.0];
+    let mask = AttentionMask::SlidingCausal {
+        query_offset: 2,
+        window: NonZeroUsize::new(2).unwrap(),
+    };
+    let bias = [0.0, 0.0];
+    let dense =
+        Attention::forward_with_score_bias(&query, &key, &value, 1, 1, mask, &bias).unwrap();
+    let run = |keys| {
+        Attention::forward_top_k(
+            &query,
+            &key,
+            &value,
+            1,
+            1,
+            TopKAttention {
+                mask,
+                keys,
+                relative_bias: &bias,
+            },
+        )
+        .unwrap()
+    };
+    let full = run(NonZeroUsize::new(4).unwrap());
+    assert_eq!(full.output(), dense.output());
+    assert_eq!(
+        full.backward_with_relative_bias(&[1.0, -1.0]),
+        dense.backward_with_relative_bias(&[1.0, -1.0])
+    );
+    let selected = run(NonZeroUsize::MIN);
+    assert_eq!(selected.output(), &[8.0, 32.0]);
+    assert_eq!(
+        selected.backward(&[1.0, -1.0]).unwrap().value,
+        [0.0, 1.0, 0.0, -1.0]
+    );
+}
