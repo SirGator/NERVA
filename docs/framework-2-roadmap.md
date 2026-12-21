@@ -1576,3 +1576,13 @@ Retentionen hinsichtlich Impulsverhalten und Stabilität vergleichen.
 Gleitkommafehler und Modellqualität liegen außerhalb dieser Sätze.
 `lake build Token` war erfolgreich.
 [Lean-Beweise](https://github.com/SirGator/NERVA_Math/blob/c22e93d/Token/Memory/InputSensitivity.lean)
+
+Die Folgesätze erfassen den mehrskaligen Token-Readout vor der
+Vokabularprojektion. Über den reellen Zahlen bleibt dieselbe
+Fehlerschranke für das arithmetische Mittel der Speicherbänke und
+dessen konvexe Mischung mit der aktuellen Rohaktivierung erhalten.
+Der Sequenzsatz umfasst unterschiedliche Retentionen je Bank im
+Intervall `[0, 1]` und berücksichtigt die aktuelle Eingabe sowohl
+beim Zustandsupdate als auch im Readout. `lake build Token` war
+erfolgreich.
+[Lean-Beweise](https://github.com/SirGator/NERVA_Math/commit/0c43752)
