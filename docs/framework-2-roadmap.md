@@ -2507,3 +2507,16 @@ Steuerungseingriffe gehen nicht als Treffer ein.
 Der Schwellenwert wurde am Archiv gewählt. Die
 Übertragung auf neue Live-Netzstarts ist offen.
 [Interventionsvergleich, Motorsteuerung und Replay](https://github.com/SirGator/NERVA_Modell/blob/dc49535/research/action_effect/debian_goal_choice/adaptive_layout_replay/README.md)
+
+Die begrenzte Gegentasten-Erkundung erfüllte das
+vorab gesetzte Kriterium in zwei neuen Offline-Gästen.
+Bei vertauschter und bei wiederhergestellter
+Belegung erzielte der Reglerarm in der jeweils
+zweiten Hälfte 16/16 wirksame native Vorschläge,
+der ebenfalls lokal plastische Kontrollarm 8/16.
+Der Regler prüfte pro Netzstart einmal die Gegentaste,
+in einem Gast nach dem Tausch und im anderen nach
+Rückstellung. Diese Tests zählen nicht als native
+Treffer. Alle 192 physischen Entscheidungen wurden
+mit den RGB-Paaren und im nativen Replay geprüft.
+[Live-Versuch, Auswertung und Protokolle](https://github.com/SirGator/NERVA_Modell/blob/2b9b3f6/research/action_effect/debian_goal_choice/adaptive_layout_recovery_live/README.md)
