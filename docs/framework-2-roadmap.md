@@ -1705,3 +1705,13 @@ Verzögerung von 780 auf 496 µs beziehungsweise von 1.574 auf
 Zufallsreferenz. Das Ergebnis gilt für den positionsgestützten
 Abruf und die geprüften Verzögerungen.
 [Versuch und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/f0005ff/docs/benchmarks/declarative-halting.md#top-1-attention-mit-und-ohne-positionshinweis)
+
+Der zusätzliche Test mit freier Greedy-Generierung verwendet nur
+den Prompt bis zum letzten Trennzeichen. Mit Positionshinweis
+erzeugt Top-1-Attention bei jeder geprüften Verzögerung mit
+adaptiver Halteregel 45 von 45 vollständigen Kopien, gegenüber
+41 von 45 bei fester Tiefe. Diagonaler Speicher und Top-1 ohne
+Positionshinweis erzeugen keine vollständige Kopie. Verluste,
+Trefferzahlen und Regelauswahl bei Teacher Forcing wurden im
+erweiterten Lauf exakt reproduziert.
+[Versuch und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/231be81/docs/benchmarks/declarative-halting.md#freie-generierung-auf-dem-testsplit)
