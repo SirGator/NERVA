@@ -2928,3 +2928,39 @@ in beiden Netzstarts aus. Der Lauf mit Seed 90601
 setzte die VM und das native Modell nach Schritt 36
 aus dem gemeinsamen Checkpoint fort.
 [Motorprotokoll und Folgeversuch](https://github.com/SirGator/NERVA_Modell/blob/da1de60/research/baby1_workbench/TIE_BREAK.md)
+
+Im Baby-1-Langzeitvergleich sind die ersten fünf
+Minuten Modellzeit für alle drei Arme geprüft.
+Der plastische Arm erzielte 18 sichtbare
+Funktionsaufrufe, eingefrorene Gewichte fünf und
+die Zufallsreferenz 1.473. Im getrennten
+Randversuch stiegen die Aufrufe durch eine
+Hostregel von 12 auf 34. Anschließend wechselte
+der Zeiger über 2.053 Schritte zwischen zwei
+Positionen. Beide Befunde begrenzen die Aussage
+über selbstständiges Navigieren. Die Auswertung
+nach zehn Minuten und einer Stunde läuft weiter.
+[Langzeitprotokoll und Randprobe](https://github.com/SirGator/NERVA_Modell/blob/0932d62/research/baby1_workbench/LONG_RUN.md)
+
+Bei Token Large verringerte eine Head-Lernrate von
+0,0002 den Validierungsverlust nach 32 Updates
+von 9,881 auf 8,345 Nats pro Token gegenüber
+0,002 bei gleichem Seed und Updatebudget. Auf 72
+generierten Fortsetzungen sank die Wiederholung
+von Zeichen-Vierergruppen. Die Zahl exakter
+Erstworttreffer sank von zwei auf null. Die
+Generierungsprobe vergleicht Checkpoints nach
+vier und 32 Updates und isoliert den
+Lernrateneffekt daher nur im Validierungsvergleich.
+[Large-Training und Generierung](https://github.com/SirGator/Nerva-Token/blob/95afade/docs/benchmarks/scale-training.md)
+
+Der größere Token-Korpus umfasst 26 Trainingsbücher
+mit 22,4 Millionen normalisierten Zeichen. Die
+bestehenden Validierungs- und Testdateien behalten
+ihre Prüfsummen. Eine Prüfung über die vollständigen
+Bücher fand bei 80 Paaren aus verschiedenen Splits
+keine identische normalisierte 16-Wort-Folge.
+Ein Small-Lauf mit 4.096 BPE-Tokens und
+parametergleicher Transformer-Referenz startet
+auf diesem Korpus.
+[Quellen, Prüfsummen und Split-Prüfung](https://github.com/SirGator/Nerva-Token/blob/d75bb7a/docs/benchmarks/scale-training.md)
