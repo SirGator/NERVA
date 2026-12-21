@@ -3092,3 +3092,12 @@ erneut ausgegebene Referenzarchiv war byteidentisch. Der
 Medium-Vergleich auf den 24 Testprompts ist gestartet und
 speichert die trainierte Referenz zur späteren Auswertung.
 [Auswertung aus Checkpoints](https://github.com/SirGator/Nerva-Token/blob/e026956/docs/benchmarks/scale-training.md)
+
+Die feste Grenzauswertung vergleicht dieselben Testziele
+mit Vorgeschichten von null bis 2.048 Tokens. Bei Small
+nach 4.096 und 7.168 Updates erreichte der Backbone-Readout
+auf beiden Testbüchern ab 16 Historientokens dieselben
+Verluste bis zur ausgegebenen Genauigkeit. Längere
+Zustandsführung allein lieferte in dieser Probe keinen
+zusätzlichen Qualitätsgewinn.
+[Small-Kontextmessung](https://github.com/SirGator/Nerva-Token/blob/2262905/docs/benchmarks/scale-training.md)
