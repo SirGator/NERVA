@@ -2589,3 +2589,16 @@ Prompt-Tokens exakt gleiche Verluste. Damit ist
 der gemessene Vorteil des längeren Kontexts
 in diesem Prosamodell sehr klein.
 [Kontexttausch, Paarauswahl und Einzelverluste](https://github.com/SirGator/Nerva-Token/blob/2ba2bc8/docs/benchmarks/text-pilot.md#gleiche-wortgrenze-vertauschter-prosakontext)
+
+Im Prosaversuch wurde die langsame Retention von
+0,95 statt 0,75 gestartet. Nach 256 identischen
+Trainingsupdates liegen die drei gelernten Retentionen
+zwischen 0,9994 und 1. Die langsame Bahn kann damit
+innerhalb von 48 Schritten aus Null höchstens 2,67 %
+der Eingabeamplitude erreichen. Der mittlere
+Testverlust bei 48 Vorhersagen sinkt leicht von
+1,95993 auf 1,95695 Nats pro Zeichen. Die
+Originalkontextmarge sinkt dagegen bei allen drei
+Seeds. Für die Zieltokens 5 bis 16 fällt sie von
+0,000386 auf rund 0,000003 Nats pro Token.
+[Gelernte Retentionen, Kontexttausch und freie Fortsetzungen](https://github.com/SirGator/Nerva-Token/blob/622d68c/docs/benchmarks/text-pilot.md#langsamere-retention-als-startwert)
