@@ -3083,3 +3083,12 @@ Small-Fortsetzungen ergab für NERVA und Transformer
 2. Kein Text erreichte den Höchstwert. Ein
 unabhängiger menschlicher Vergleich steht aus.
 [Small-Textbewertung und Bogen](https://github.com/SirGator/Nerva-Token/blob/2fcb368/docs/benchmarks/scale-training.md)
+
+Der Trainer kann einen vorhandenen NERVA-Export und einen
+Transformer-Checkpoint am gespeicherten Schritt für neue
+Prompts auswerten. Im CLI-Test stimmten Verluste und
+Fortsetzungen mit dem ursprünglichen Lauf überein. Das
+erneut ausgegebene Referenzarchiv war byteidentisch. Der
+Medium-Vergleich auf den 24 Testprompts ist gestartet und
+speichert die trainierte Referenz zur späteren Auswertung.
+[Auswertung aus Checkpoints](https://github.com/SirGator/Nerva-Token/blob/e026956/docs/benchmarks/scale-training.md)
