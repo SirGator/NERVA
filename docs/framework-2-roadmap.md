@@ -1377,3 +1377,14 @@ ohne Profilierung. Die günstigere Route benötigt in der
 Testkonfiguration drei statt der maximal fünf Callbacks pro Token.
 Die Zähler bleiben pro Sequenz isoliert.
 [Token-Implementierung](https://github.com/SirGator/Nerva-Token/commit/d4d49df)
+
+Der RMS-Routing-Versuch bestimmt die Schwelle pro Backbone
+ausschließlich aus Trainingssequenzen und misst auf getrennten
+Validierungs- und Testdaten. In den 90 Ergebniszeilen stimmen
+profilierte und unprofilierte Qualitätswerte überein. Bei
+Verzögerung 16 und 64 spart das Routing rund 10 und 14 Prozent
+der Callbacks gegenüber ständig aktivem State-Space-Speicher.
+Bei Verzögerung 0 bleibt der Aufrufaufwand praktisch gleich.
+Der ständig aktive Speicher erzielt bei allen drei
+Verzögerungen den kleineren Testverlust.
+[Messprotokoll und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/cf584a8/docs/benchmarks/declarative-context-routed.md)
