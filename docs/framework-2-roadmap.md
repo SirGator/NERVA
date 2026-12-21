@@ -2377,3 +2377,16 @@ Die Präfixbedingung ergibt 248 wiederholte Vierergruppen
 gegenüber 257 und 276 in den beiden Kontrollen. Der
 Anteil bekannter verschiedener Wörter ist etwas niedriger.
 [Implementierung und Messwerte](https://github.com/SirGator/Nerva-Token/blob/65a02c9/docs/benchmarks/text-pilot.md#leerzeichen-am-promptende-beim-sampling-erhalten)
+
+Der kompakte Subword-Pilot vergleicht 24 und 48 Vorhersagen
+je Trainingsfenster bei gleichbleibenden 96 Vorhersagen
+pro Update. Bei festem Testfenster 24 steigt der
+mittlere NERVA-Testverlust von 2,0049 auf 2,0091 Nats pro
+Zeichen. Das kürzere Training liegt auch bei Testfenster
+48 im Mittel vorn (2,0030 gegenüber 2,0077). Eine längere
+Auswertung allein senkt den Testverlust aller sechs
+Archive geringfügig. Beim Sampling steigt der Anteil
+verschiedener bekannter Wörter mit längeren
+Trainingsfenstern von 59,7 % auf 63,5 %. Beide Varianten
+erreichen 1/216 exakte erste Buchwörter.
+[Kontextvergleich und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/0eb21a4/docs/benchmarks/text-pilot.md#doppelte-kontextlänge-im-subword-training)
