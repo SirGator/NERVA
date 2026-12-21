@@ -108,6 +108,19 @@ impl ProbabilityRow {
 
 fn select_top_indices(weights: &mut Vec<f64>, k: usize, selected: &mut Vec<usize>) {
     selected.clear();
+    if k == 1 {
+        let winner = weights.iter().enumerate().fold(0, |best, (index, weight)| {
+            if weight.total_cmp(&weights[best]).is_gt() {
+                index
+            } else {
+                best
+            }
+        });
+        selected.push(winner);
+        weights[0] = weights[winner];
+        weights.truncate(1);
+        return;
+    }
     selected.extend(0..weights.len());
     selected.select_nth_unstable_by(k, |&left, &right| {
         weights[right].total_cmp(&weights[left]).then_with(|| left.cmp(&right))
@@ -507,6 +520,10 @@ fn add_relative_bias(weights: &mut [f64], relative_bias: &[f32]) {
 }
 
 fn softmax(weights: &mut [f64]) {
+    if let [weight] = weights {
+        *weight = 1.0;
+        return;
+    }
     let maximum = weights.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let mut total = 0.0;
     for weight in &mut *weights {

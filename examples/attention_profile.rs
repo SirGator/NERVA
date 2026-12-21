@@ -1,7 +1,7 @@
 //! Compares per-query and sequence-wide sliding causal attention forward/backward.
 use std::{error::Error, hint::black_box, num::NonZeroUsize, time::Instant};
 
-use nerva::compute::tensor::attention::{Attention, AttentionMask};
+use nerva::compute::tensor::attention::{Attention, AttentionMask, AttentionRow, TopKAttention};
 
 const WINDOW: NonZeroUsize = NonZeroUsize::new(72).unwrap();
 const SAMPLES: usize = 7;
@@ -100,49 +100,148 @@ fn profile(backend: &Backend, rows: usize, width: usize) -> Result<()> {
         )
     };
 
-    separate()?;
-    sliding()?;
-    let time = |run: &dyn Fn() -> Result<()>| -> Result<f64> {
-        let start = Instant::now();
-        run()?;
-        Ok(start.elapsed().as_secs_f64() * 1_000.0)
-    };
-    let mut separate_ms = Vec::with_capacity(SAMPLES);
-    let mut sliding_ms = Vec::with_capacity(SAMPLES);
-    for sample in 0..SAMPLES {
-        if sample % 2 == 0 {
-            separate_ms.push(time(&separate)?);
-            sliding_ms.push(time(&sliding)?);
-        } else {
-            sliding_ms.push(time(&sliding)?);
-            separate_ms.push(time(&separate)?);
-        }
-    }
-    separate_ms.sort_by(f64::total_cmp);
-    sliding_ms.sort_by(f64::total_cmp);
+    let (separate_ms, sliding_ms) = paired_medians(separate, sliding)?;
     println!(
         "{},{rows},{offset},{},{width},{SAMPLES},{:.6},{:.6}",
         backend.name(),
         WINDOW,
-        separate_ms[SAMPLES / 2],
-        sliding_ms[SAMPLES / 2],
+        separate_ms,
+        sliding_ms,
     );
     Ok(())
 }
 
+fn paired_medians(
+    dense: impl FnMut() -> Result<()>,
+    selected: impl FnMut() -> Result<()>,
+) -> Result<(f64, f64)> {
+    fn time(run: &mut impl FnMut() -> Result<()>) -> Result<f64> {
+        let start = Instant::now();
+        run()?;
+        Ok(start.elapsed().as_secs_f64() * 1_000.0)
+    }
+    let (mut dense, mut selected) = (dense, selected);
+    dense()?;
+    selected()?;
+    let (mut dense_ms, mut selected_ms) = ([0.0; SAMPLES], [0.0; SAMPLES]);
+    for sample in 0..SAMPLES {
+        if sample % 2 == 0 {
+            dense_ms[sample] = time(&mut dense)?;
+            selected_ms[sample] = time(&mut selected)?;
+        } else {
+            selected_ms[sample] = time(&mut selected)?;
+            dense_ms[sample] = time(&mut dense)?;
+        }
+    }
+    dense_ms.sort_by(f64::total_cmp);
+    selected_ms.sort_by(f64::total_cmp);
+    Ok((dense_ms[SAMPLES / 2], selected_ms[SAMPLES / 2]))
+}
+
+fn profile_top_k(width: usize) -> Result<()> {
+    const QUERIES: usize = 256;
+    println!("mode,queries,window,k,width,samples,dense_ms,selected_ms");
+    for capacity in [32, 128, 512] {
+        let window = NonZeroUsize::new(capacity).unwrap();
+        let data = |rows, phase| {
+            (0..rows * width)
+                .map(|index| ((index * 23 + phase) % 97) as f32 / 48.0 - 1.0)
+                .collect::<Vec<_>>()
+        };
+        let query = data(QUERIES, 7);
+        let seed = data(QUERIES, 41);
+        let key = data(QUERIES + capacity - 1, 11);
+        let value = data(QUERIES + capacity - 1, 19);
+        let bias: Vec<_> = (0..capacity).map(|index| -(index as f32) / 64.0).collect();
+        let mask = AttentionMask::SlidingCausal {
+            query_offset: capacity - 1,
+            window,
+        };
+
+        for count in [1, 4, 16] {
+            let keys = NonZeroUsize::new(count).unwrap();
+            let dense = || -> Result<()> {
+                let tape = Attention::forward_with_score_bias(
+                    &query, &key, &value, width, width, mask, &bias,
+                )?;
+                black_box(tape.output());
+                black_box(tape.backward_with_relative_bias(&seed)?);
+                Ok(())
+            };
+            let selected = || -> Result<()> {
+                let tape = Attention::forward_top_k(
+                    &query,
+                    &key,
+                    &value,
+                    width,
+                    width,
+                    TopKAttention {
+                        keys,
+                        mask,
+                        relative_bias: &bias,
+                    },
+                )?;
+                black_box(tape.output());
+                black_box(tape.backward_with_relative_bias(&seed)?);
+                Ok(())
+            };
+            let (dense_ms, selected_ms) = paired_medians(dense, selected)?;
+            println!(
+                "forward-backward,{QUERIES},{capacity},{count},{width},{SAMPLES},{dense_ms:.6},{selected_ms:.6}"
+            );
+
+            let stream = |selection| {
+                let mut scratch = AttentionRow::default();
+                let query = &query;
+                let key = &key;
+                let value = &value;
+                let bias = &bias;
+                move || -> Result<()> {
+                    for (row, projection) in query.chunks_exact(width).enumerate() {
+                        let split = (row + capacity / 2) * width;
+                        let start = row * width;
+                        let end = (row + capacity) * width;
+                        let keys_in = [&key[start..split], &key[split..end]];
+                        let values = [&value[start..split], &value[split..end]];
+                        if let Some(keys) = selection {
+                            black_box(
+                                scratch.forward_top_k(
+                                    projection, keys_in, values, width, bias, keys,
+                                )?,
+                            );
+                        } else {
+                            black_box(scratch.forward(projection, keys_in, values, width, bias)?);
+                        }
+                    }
+                    Ok(())
+                }
+            };
+            let (dense_ms, selected_ms) = paired_medians(stream(None), stream(Some(keys)))?;
+            println!(
+                "streaming,{QUERIES},{capacity},{count},{width},{SAMPLES},{dense_ms:.6},{selected_ms:.6}"
+            );
+        }
+    }
+    Ok(())
+}
+
 fn main() -> Result<()> {
-    let backend = match std::env::args().nth(1).as_deref() {
-        None | Some("cpu") => Backend::Cpu,
-        #[cfg(feature = "cuda")]
-        Some("cuda") => Backend::Cuda(nerva::compute::CudaCompute::new(0)?),
-        _ => return Err("select cpu or build with the cuda feature to select cuda".into()),
-    };
+    let mode = std::env::args().nth(1);
     let width: NonZeroUsize = std::env::args()
         .nth(2)
         .map_or(Ok(NonZeroUsize::new(24).unwrap()), |width| width.parse())?;
     if width.get() > 512 {
         return Err("select a benchmark width between 1 and 512".into());
     }
+    if mode.as_deref() == Some("top-k") {
+        return profile_top_k(width.get());
+    }
+    let backend = match mode.as_deref() {
+        None | Some("cpu") => Backend::Cpu,
+        #[cfg(feature = "cuda")]
+        Some("cuda") => Backend::Cuda(nerva::compute::CudaCompute::new(0)?),
+        _ => return Err("select cpu, top-k or build with the cuda feature to select cuda".into()),
+    };
     println!("backend,rows,query_offset,window,width,samples,separate_ms,sliding_ms");
     for rows in [128, 512, 2048] {
         profile(&backend, rows, width.get())?;
