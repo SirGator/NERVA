@@ -1440,3 +1440,14 @@ einen geringeren Testverlust als die harte Route, aber einen
 höheren Verlust und mehr CPU-Aufwand als die feste Mischung.
 Der ständig aktive Speicher bleibt beim Testverlust vorn.
 [Messprotokoll und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/30c93f5/docs/benchmarks/declarative-context-routed.md#weiches-gate-und-feste-mischung)
+
+`RmsGate` und `GateBranches` stellen die weiche RMS-Mischung
+als wiederverwendbare Framework-Joins bereit. Der lokale Pullback
+liefert Gradienten für das Steuersignal, beide Zweigausgaben,
+Zentrum und Breite. Bei RMS null verwendet er einen dokumentierten
+Null-Subgradienten. Der registrierte Join reicht die Portgradienten
+weiter und behandelt Zentrum und Breite als feste Konfiguration.
+Zentrale Differenzen prüfen alle lokalen Gradienten und den
+Rückfluss durch einen zusammengesetzten Fork/Join-Plan mit
+gemeinsamem Eingang. Der deklarative Token-Pfad verwendet
+denselben Framework-Join für die Inferenz.

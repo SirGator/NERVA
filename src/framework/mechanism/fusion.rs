@@ -16,12 +16,14 @@ pub enum ElementwiseFusion {
 pub enum FusionError {
     Shape,
     NonFinite,
+    InvalidGate,
 }
 
 impl fmt::Display for FusionError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
             Self::Shape => "fusion requires equally sized rows",
+            Self::InvalidGate => "gate center must be non-negative and width must be positive",
             Self::NonFinite => "fusion requires finite inputs, parameters and results",
         })
     }
