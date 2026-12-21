@@ -2811,3 +2811,16 @@ exakten Erstworttreffern oder wiederholten Vierergruppen.
 Die zusätzlichen Validierungen ändern die
 Abschlussarchive byteweise nicht.
 [Checkpoints, Verlauf und Generierungsprobe](https://github.com/SirGator/Nerva-Token/blob/7ac3efd/docs/benchmarks/text-pilot.md#export-nach-vollständigem-validierungsverlust)
+
+Die Prosa-Auswertung prüft freie Fortsetzungen der
+auf dem Validierungsbuch gewählten Mischung aus NERVA
+und Bigramm. Die 24 Testprompts behalten ihre Wortgrenze.
+Mit drei Modell- und drei Sampling-Seeds erreicht jede
+Verteilung bei 10.240 Updates 0/216 exakte Erstworttreffer.
+Die Mischung erzeugt 253/13.176 wiederholte
+Zeichen-Vierergruppen, gegenüber 228/13.176 bei NERVA
+und 198/13.176 beim Bigramm. Der zuvor gemessene Vorteil
+der Mischung beim Verlust auf vorgegebenen Testtokens
+überträgt sich in dieser Stichprobe weder auf die
+Erstworttreffer noch auf die Wiederholungsrate.
+[Versuchsplan und freie Fortsetzungen](https://github.com/SirGator/Nerva-Token/blob/2fcf848/docs/benchmarks/text-pilot.md#freie-generierung-mit-der-kalibrierten-mischung)
