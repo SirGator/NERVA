@@ -1715,3 +1715,15 @@ Positionshinweis erzeugen keine vollständige Kopie. Verluste,
 Trefferzahlen und Regelauswahl bei Teacher Forcing wurden im
 erweiterten Lauf exakt reproduziert.
 [Versuch und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/231be81/docs/benchmarks/declarative-halting.md#freie-generierung-auf-dem-testsplit)
+
+Lean charakterisiert den Einfluss eines additiven Positionsbias auf
+Top-1-Attention. Ein sichtbarer Key gewinnt strikt genau dann, wenn
+sein Biasvorsprung gegenüber jedem Rivalen dessen Vorteil im
+Inhaltsscore übersteigt. Sind alle Inhaltsscores betragsmäßig durch
+B beschränkt, genügt ein Biasabstand größer als 2B. Bei kleinerem
+oder gleichem Abstand können zulässige Scores einen Gleichstand
+oder einen Sieg des Rivalen erzeugen. Das Modell verwendet reelle
+Scores und überträgt die Aussage auf den ausgewählten Value.
+Die Schranke B wurde für die trainierten Kopiermodelle nicht
+bestimmt. `lake build Token` war erfolgreich.
+[Lean-Beweise](https://github.com/SirGator/NERVA_Math/commit/e99aeaa)
