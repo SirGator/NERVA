@@ -912,5 +912,15 @@ die Gradienten eines Plans mit verkürztem Endblock gegen
 zentrale Differenzen. Bei gleichem Budget von zwei Skalaren
 unterscheiden zwei Mittelwertblöcke und ein affiner Block
 jeweils verschiedene Eingabepaare. Der Vergleich prüft
-konstruierte Kollisionen. Die Token-Anbindung und die
-Auswertung auf trainierten Readouts stehen noch aus.
+konstruierte Kollisionen.
+
+[Die Token-Anbindung](https://github.com/SirGator/Nerva-Token/commit/bda9b2d)
+lässt Mittelwert und affine Koeffizienten über
+`AssociativeKeyProjection` in Generierung, Suffixauswertung
+und Training austauschen. Beide Varianten normalisieren Key
+und Query nach der Projektion und behalten volle Values.
+Die Rückwärtsrechnung verwendet die Ableitung der ausgewählten
+Framework-Projektion. Die Tests prüfen zentrale Differenzen
+und den Abgleich von Training und Streaming-Inferenz für
+beide Schreibregeln. Der gepaarte Qualitätsvergleich bei
+gleichem Zustandsbudget steht noch aus.
