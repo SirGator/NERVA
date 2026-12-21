@@ -2492,3 +2492,18 @@ Wiederanpassung verfehlte das vorab gesetzte
 Kriterium. Alle 192 Entscheidungen wurden mit den
 physischen Bildpaaren und einem nativen Replay geprüft.
 [VM-Versuch, Rohdaten und Replay](https://github.com/SirGator/NERVA_Modell/blob/bd6f2ae/research/action_effect/debian_goal_choice/adaptive_layout_live/README.md)
+
+Im gepaarten Replay der getauschten Belegung genügte
+eine vorgegebene Erfahrung mit der neu wirksamen Taste
+und gemessenen Effektpulsen für jeweils 11/15 wirksame
+eigene Folgeentscheidungen. Mit stummgeschaltetem
+Effektkanal waren es 2/15 und 0/15. Eine getrennte
+Motorsteuerung reagiert auf vier ausbleibende native
+Wirkungsrückmeldungen mit einem einmaligen Versuch der
+Gegentaste. Auf denselben zwei archivierten Netzstarts
+stieg die Zahl wirksamer nativer Entscheidungen in der
+zweiten Hälfte von 7/16 auf 13/16. Die beiden
+Steuerungseingriffe gehen nicht als Treffer ein.
+Der Schwellenwert wurde am Archiv gewählt. Die
+Übertragung auf neue Live-Netzstarts ist offen.
+[Interventionsvergleich, Motorsteuerung und Replay](https://github.com/SirGator/NERVA_Modell/blob/dc49535/research/action_effect/debian_goal_choice/adaptive_layout_replay/README.md)
