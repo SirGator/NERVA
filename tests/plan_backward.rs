@@ -180,74 +180,47 @@ fn reverse_plan_matches_finite_differences_for_shared_inputs_and_parameters() {
 }
 
 #[test]
-fn reverse_heterogeneous_plan_uses_the_memory_derivative() {
+fn registered_pullback_uses_the_same_heterogeneous_mechanism() {
     use nerva::framework::mechanism::{
-        DifferentiableMechanism, MemoryState, MultiScaleGradients, MultiScaleMemory, PortRegistry,
+        DifferentiableMechanism, MemoryError, MemoryState, MultiScaleGradients, MultiScaleMemory,
+        PortCotangent, PortRegistry, PortRunError, RegisteredBackwardError, RegisteredCall,
+        RegisteredCallGradients,
     };
-    use std::{any::Any, rc::Rc};
 
-    struct MemoryKernel<'a>(&'a MultiScaleMemory);
-    impl PlanPullback<Rc<dyn Any>, Rc<dyn Any>> for MemoryKernel<'_> {
-        type ValueCotangent = Vec<f32>;
-        type StateCotangent = Vec<f32>;
-        type Parameters = MultiScaleGradients;
-        type Error = &'static str;
-
-        fn call(
-            &mut self,
-            call: CallPullback<'_, Rc<dyn Any>, Rc<dyn Any>, Vec<f32>, Vec<f32>>,
-        ) -> Result<CallCotangents<Vec<f32>, Vec<f32>, MultiScaleGradients>, Self::Error> {
-            let input = if let Some(value) = call.input.downcast_ref::<Vec<f32>>() {
-                value.as_slice()
-            } else {
-                call.input
-                    .downcast_ref::<MemoryState>()
-                    .ok_or("input type")?
-                    .as_ref()
-            };
-            let state = call
-                .previous_state
-                .downcast_ref::<MemoryState>()
-                .ok_or("state type")?;
-            let zero = [0.0];
-            let gradients = self
-                .0
-                .backward(
-                    input,
-                    state,
-                    call.output_cotangent.map_or(&zero, Vec::as_slice),
-                    call.next_state_cotangent.map_or(&zero, Vec::as_slice),
-                )
-                .map_err(|_| "memory pullback")?;
-            Ok(CallCotangents {
-                input: Some(gradients.input.clone()),
-                previous_state: Some(gradients.previous_state.clone()),
-                parameters: Some(gradients),
-            })
-        }
-
-        fn join(
-            &mut self,
-            _: &str,
-            _: &[&Rc<dyn Any>],
-            _: &Rc<dyn Any>,
-            _: &Vec<f32>,
-        ) -> Result<Vec<Option<Vec<f32>>>, Self::Error> {
-            Err("unexpected join")
-        }
-
-        fn add_values(&mut self, _: &mut Vec<f32>, _: Vec<f32>) -> Result<(), Self::Error> {
-            Err("unexpected fan-in")
-        }
+    fn backward(
+        mechanism: &MultiScaleMemory,
+        call: RegisteredCall<'_, [f32], MemoryState, MemoryState>,
+    ) -> Result<RegisteredCallGradients, RegisteredBackwardError<MemoryError>> {
+        let zero = vec![0.0; call.output.as_ref().len()];
+        let output = call
+            .output_cotangent
+            .map(PortCotangent::get::<Vec<f32>>)
+            .transpose()?
+            .unwrap_or(&zero);
+        let state = call
+            .next_state_cotangent
+            .map(PortCotangent::get::<Vec<f32>>)
+            .transpose()?
+            .unwrap_or(&zero);
+        let gradients = mechanism
+            .backward(call.input, call.previous_state, output, state)
+            .map_err(|error| {
+                RegisteredBackwardError::ForwardValue(PortRunError::Operation(error))
+            })?;
+        Ok(CallCotangents {
+            input: Some(PortCotangent::new(gradients.input.clone())),
+            previous_state: Some(PortCotangent::new(gradients.previous_state.clone())),
+            parameters: Some(Box::new(gradients)),
+        })
     }
 
-    let memory = || MultiScaleMemory::new(NonZeroUsize::MIN, vec![0.5]).unwrap();
+    let memory = |retention| MultiScaleMemory::new(NonZeroUsize::MIN, vec![retention]).unwrap();
     let mut registry = PortRegistry::default();
     registry
-        .register_borrowed::<Vec<f32>, _>("first".into(), memory())
+        .register_with_pullback::<Vec<f32>, _>("first".into(), memory(0.5), backward)
         .unwrap();
     registry
-        .register_borrowed::<MemoryState, _>("second".into(), memory())
+        .register_with_pullback::<MemoryState, _>("second".into(), memory(0.75), backward)
         .unwrap();
     let spec = PlanSpec::Sequence(vec![
         PlanSpec::Call("first".into()),
@@ -256,15 +229,77 @@ fn reverse_heterogeneous_plan_uses_the_memory_derivative() {
     let plan = registry
         .compile::<Vec<f32>, MemoryState>(&spec, ExecutionMode::Research, 2)
         .unwrap();
-    let (result, trace) = plan.session().unwrap().run_recorded(vec![4.0]).unwrap();
-    assert_eq!(result.as_ref().as_ref(), &[1.0]);
-    let mut kernel = MemoryKernel(&memory());
-    let gradients = trace
-        .backward(Some(vec![1.0]), BTreeMap::new(), &mut kernel)
+    let (result, recording) = plan.session().unwrap().run_for_backward(vec![4.0]).unwrap();
+    assert_eq!(result.as_ref().as_ref(), &[0.5]);
+    let gradients = recording
+        .backward(Some(PortCotangent::new(vec![1.0_f32])), BTreeMap::new())
         .unwrap();
-    assert_eq!(gradients.input, Some(vec![0.25]));
-    assert_eq!(gradients.initial_states["first"], [0.25]);
-    assert_eq!(gradients.initial_states["second"], [0.5]);
-    assert_eq!(gradients.parameters[0].gradient.retentions, [-2.0]);
-    assert_eq!(gradients.parameters[1].gradient.retentions, [-2.0]);
+    assert_eq!(
+        gradients.input.unwrap().get::<Vec<f32>>().unwrap(),
+        &[0.125]
+    );
+    assert_eq!(
+        gradients.initial_states["second"]
+            .get::<Vec<f32>>()
+            .unwrap(),
+        &[0.75]
+    );
+    let retentions = |i: usize| {
+        &gradients.parameters[i]
+            .gradient
+            .downcast_ref::<MultiScaleGradients>()
+            .unwrap()
+            .retentions
+    };
+    assert_eq!(retentions(0), &[-1.0]);
+    assert_eq!(retentions(1), &[-2.0]);
+}
+
+#[test]
+fn registered_join_accumulates_shared_sources_and_reports_missing_pullbacks() {
+    use nerva::framework::mechanism::{PortCotangent, PortRegistry, RegisteredBackwardError};
+
+    let mut registry = PortRegistry::<&str>::default();
+    registry
+        .register_join_with_pullback(
+            "sum".into(),
+            |left: &Vec<f32>, right: &Vec<f32>| Ok(vec![left[0] + right[0]]),
+            |_, _, _, output| {
+                let gradient = output.get::<Vec<f32>>()?;
+                Ok([
+                    Some(PortCotangent::new(gradient.clone())),
+                    Some(PortCotangent::new(gradient.clone())),
+                ])
+            },
+        )
+        .unwrap();
+    registry.register("forward".into(), Affine(2.0)).unwrap();
+    let identity = || PlanSpec::Sequence(vec![]);
+    let spec = PlanSpec::Parallel {
+        branches: vec![identity(), identity()],
+        join: "sum".into(),
+    };
+    let plan = registry
+        .compile::<Vec<f32>, Vec<f32>>(&spec, ExecutionMode::Research, 1)
+        .unwrap();
+    let (output, recording) = plan.session().unwrap().run_for_backward(vec![3.0]).unwrap();
+    assert_eq!(output.as_ref(), &[6.0]);
+    let result = recording
+        .backward(Some(PortCotangent::new(vec![2.0_f32])), BTreeMap::new())
+        .unwrap();
+    assert_eq!(result.input.unwrap().get::<Vec<f32>>().unwrap(), &[4.0]);
+
+    let forward = registry
+        .compile::<f64, f64>(
+            &PlanSpec::Call("forward".into()),
+            ExecutionMode::Research,
+            1,
+        )
+        .unwrap();
+    let (_, recording) = forward.session().unwrap().run_for_backward(2.0).unwrap();
+    assert!(matches!(
+        recording.backward(Some(PortCotangent::new(vec![1.0_f32])), BTreeMap::new()),
+        Err(PlanBackwardError::Pullback { event: 0, error: RegisteredBackwardError::MissingCall(name) })
+        if name == "forward"
+    ));
 }

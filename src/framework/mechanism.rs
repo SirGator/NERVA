@@ -217,7 +217,11 @@ pub use plan::{
 };
 
 mod ports;
-pub use ports::{PortRegistry, PortRunError, TypedPlan, TypedPlanTrace, TypedSession};
+pub use ports::{
+    CotangentError, PortCotangent, PortGradient, PortRegistry, PortRunError,
+    RegisteredBackwardError, RegisteredCall, RegisteredCallGradients, RegisteredPlanGradients,
+    RegisteredRecording, TypedPlan, TypedPlanTrace, TypedSession,
+};
 
 mod memory;
 pub use memory::{KeyValueRow, MemoryError, MemoryState, MultiScaleGradients, MultiScaleMemory};

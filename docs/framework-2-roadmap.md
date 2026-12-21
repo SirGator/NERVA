@@ -14,7 +14,7 @@ gemeinsamen Stand fest.
 | 4 | Zell-, Synapsen-, Routing- und Topologievarianten | Bestehende Varianten erfasst |
 | 5 | Austauschbare Gedächtnisfamilien | Mehrskaliger State-Space-Speicher, gemeinsames KV-Fenster und lineares assoziatives Gedächtnis implementiert |
 | 6 | Attention, Selektion, Kompression, Rekonstruktion und Fusion | Vorhandene Tensorpfade erfasst |
-| 7 | Kombinierbare Lern-, Entwicklungs- und Phasenregeln | Rückwärtsausführung und SGD für zwei Speicher, generisches Rückwärtsrouting für Pläne |
+| 7 | Kombinierbare Lern-, Entwicklungs- und Phasenregeln | Rückwärtsausführung und SGD für zwei Speicher, registrierte Pullbacks für Pläne |
 | 8 | Kompositionsalgebra, Kompatibilität, Stabilität, Terminierung, Gradientenfluss, Informationsverlust und Kosten in Lean | Vorhandene Beweisfamilien erfasst |
 | 9 | Wirkungen, Nebenwirkungen, Wechselwirkungen und Trade-offs | Bestehende Versuche als Referenz |
 | 10 | Reproduzierbare Generierung, Ablationen und Pareto-Optimierung | Automatisierte Generierung und Auswertung offen |
@@ -280,5 +280,16 @@ Verzweigung, wiederverwendetem Zustand und Join mit numerischen
 Differenzen. Ein zweiter Test verwendet die bestehende Ableitung
 des mehrskaligen Speichers für zwei verkettete heterogene Ports.
 Der Rückwärtslauf liefert Parameterbeiträge pro Aufruf mit
-registriertem Namen. Automatische Bindung der Ableitungen bei der
-Registrierung und allgemeine Optimierer-Anbindung bleiben offen.
+registriertem Namen.
+
+`PortRegistry::register_with_pullback` bindet eine lokale Ableitung
+an dieselbe Mechanismusinstanz wie den Vorwärtsaufruf.
+`register_join_with_pullback` bindet die Ableitung eines binären Joins.
+`run_for_backward` hält die zum Lauf gehörende Registry fest und
+verwendet deren Ableitungen beim Rückwärtslauf. Fehlende Ableitungen
+werden beim Rückwärtslauf gemeldet, wenn ein Gradient den betreffenden
+Aufruf erreicht. `PortGradient` definiert die Addition am
+gemeinsam genutzten Port. Die Referenz für `Vec<f32>` prüft Typ,
+Länge und endliche Summen.
+Eine gemeinsame Parametertabelle und allgemeine Optimierer-Anbindung
+für zusammengesetzte Pläne bleiben offen.

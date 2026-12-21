@@ -14,6 +14,13 @@ use std::{
     rc::Rc,
 };
 
+mod backward;
+pub use backward::{
+    CotangentError, PortCotangent, PortGradient, RegisteredBackwardError, RegisteredCall,
+    RegisteredCallGradients, RegisteredPlanGradients, RegisteredRecording,
+};
+use backward::{Pullbacks, recorded};
+
 type Value = Rc<dyn Any>;
 type State = Rc<dyn Any>;
 
@@ -77,7 +84,7 @@ impl Port {
 type Erased<'a, E> =
     Box<dyn Mechanism<Input = Value, Output = Value, State = State, Error = PortRunError<E>> + 'a>;
 
-struct Adapter<M, I>(M, PhantomData<fn(I)>);
+struct Adapter<M, I>(Rc<M>, PhantomData<fn(I)>);
 
 impl<M: Mechanism, I> Mechanism for Adapter<M, I>
 where
@@ -123,6 +130,7 @@ pub struct PortRegistry<'a, E> {
     mechanisms: Registry<Erased<'a, E>>,
     predicates: Predicates<'a, E>,
     joins: Joins<'a, E>,
+    pullbacks: Pullbacks<'a, E>,
     mechanism_ports: BTreeMap<String, (Port, Port)>,
     predicate_ports: BTreeMap<String, Port>,
     join_ports: BTreeMap<String, ([Port; 2], Port)>,
@@ -134,6 +142,7 @@ impl<E> Default for PortRegistry<'_, E> {
             mechanisms: Registry::default(),
             predicates: Registry::default(),
             joins: Registry::default(),
+            pullbacks: Pullbacks::default(),
             mechanism_ports: BTreeMap::new(),
             predicate_ports: BTreeMap::new(),
             join_ports: BTreeMap::new(),
@@ -158,6 +167,59 @@ impl<'a, E: 'a> PortRegistry<'a, E> {
         &mut self,
         name: String,
         mechanism: M,
+    ) -> Result<(), RegistrationError>
+    where
+        I: Borrow<M::Input> + 'static,
+        M: Mechanism<Error = E> + 'a,
+        M::Output: 'static,
+        M::State: 'static,
+    {
+        self.register_shared::<I, M>(name, Rc::new(mechanism))
+    }
+
+    /// Register a mechanism and its local derivative against the same immutable
+    /// configuration. The input carrier may lend a slice or another view.
+    /// A pullback must not change the mechanism configuration or session state.
+    pub fn register_with_pullback<I, M>(
+        &mut self,
+        name: String,
+        mechanism: M,
+        backward: impl Fn(
+            &M,
+            RegisteredCall<'_, M::Input, M::State, M::Output>,
+        ) -> Result<RegisteredCallGradients, RegisteredBackwardError<E>>
+        + 'a,
+    ) -> Result<(), RegistrationError>
+    where
+        I: Borrow<M::Input> + 'static,
+        M: Mechanism<Error = E> + 'a,
+        M::Output: 'static,
+        M::State: 'static,
+    {
+        let mechanism = Rc::new(mechanism);
+        self.register_shared::<I, M>(name.clone(), Rc::clone(&mechanism))?;
+        self.pullbacks.calls.register(
+            name,
+            Box::new(move |event| {
+                let input: &I = recorded(event.input)?;
+                backward(
+                    &mechanism,
+                    RegisteredCall {
+                        input: input.borrow(),
+                        previous_state: recorded(event.previous_state)?,
+                        output: recorded(event.output)?,
+                        output_cotangent: event.output_cotangent,
+                        next_state_cotangent: event.next_state_cotangent,
+                    },
+                )
+            }),
+        )
+    }
+
+    fn register_shared<I, M>(
+        &mut self,
+        name: String,
+        mechanism: Rc<M>,
     ) -> Result<(), RegistrationError>
     where
         I: Borrow<M::Input> + 'static,
@@ -208,6 +270,38 @@ impl<'a, E: 'a> PortRegistry<'a, E> {
         Ok(())
     }
 
+    /// Register the derivative together with the ordered binary join.
+    pub fn register_join_with_pullback<L: 'static, R: 'static, O: 'static>(
+        &mut self,
+        name: String,
+        join: impl Fn(&L, &R) -> Result<O, E> + 'a,
+        backward: impl Fn(
+            &L,
+            &R,
+            &O,
+            &PortCotangent,
+        ) -> Result<[Option<PortCotangent>; 2], RegisteredBackwardError<E>>
+        + 'a,
+    ) -> Result<(), RegistrationError> {
+        self.register_join(name.clone(), join)?;
+        self.pullbacks.joins.register(
+            name,
+            Box::new(move |inputs, output, cotangent| {
+                let [left, right] = inputs else {
+                    return Err(RegisteredBackwardError::ForwardValue(
+                        PortRunError::InvalidType,
+                    ));
+                };
+                backward(
+                    recorded(left)?,
+                    recorded(right)?,
+                    recorded(output)?,
+                    cotangent,
+                )
+            }),
+        )
+    }
+
     pub fn compile<'r, I: 'static, O: 'static>(
         &'r self,
         spec: &PlanSpec,
@@ -226,6 +320,7 @@ impl<'a, E: 'a> PortRegistry<'a, E> {
         Port::of::<O>().require(output, "plan output")?;
         Ok(TypedPlan {
             plan,
+            pullbacks: &self.pullbacks,
             ports: PhantomData,
         })
     }
@@ -279,6 +374,7 @@ impl<'a, E: 'a> PortRegistry<'a, E> {
 
 pub struct TypedPlan<'r, 'a, I, O, E> {
     plan: Plan<'r, Erased<'a, E>>,
+    pullbacks: &'r Pullbacks<'a, E>,
     ports: PhantomData<fn(I) -> O>,
 }
 
@@ -292,17 +388,22 @@ impl<'r, 'a, I: 'static, O: 'static, E> TypedPlan<'r, 'a, I, O, E> {
     ) -> Result<TypedSession<'_, 'r, 'a, I, O, E>, InstanceError<PortRunError<E>>> {
         Ok(TypedSession {
             session: self.plan.session()?,
+            pullbacks: self.pullbacks,
             ports: PhantomData,
         })
     }
 }
 
+type RegisteredRun<'r, 'a, O, E> =
+    Result<(Rc<O>, RegisteredRecording<'r, 'a, E>), InstanceError<PortRunError<E>>>;
+
 pub struct TypedSession<'p, 'r, 'a, I, O, E> {
     session: PlanSession<'p, 'r, Erased<'a, E>>,
+    pullbacks: &'r Pullbacks<'a, E>,
     ports: PhantomData<fn(I) -> O>,
 }
 
-impl<I: 'static, O: 'static, E> TypedSession<'_, '_, '_, I, O, E> {
+impl<'r, 'a, I: 'static, O: 'static, E> TypedSession<'_, 'r, 'a, I, O, E> {
     pub fn run(&mut self, input: I) -> Result<Rc<O>, InstanceError<PortRunError<E>>> {
         self.session
             .run(Rc::new(input))?
@@ -319,6 +420,17 @@ impl<I: 'static, O: 'static, E> TypedSession<'_, '_, '_, I, O, E> {
             .downcast()
             .map_err(|_| InstanceError::Mechanism(PortRunError::InvalidType))?;
         Ok((output, trace))
+    }
+
+    pub fn run_for_backward(&mut self, input: I) -> RegisteredRun<'r, 'a, O, E> {
+        let (output, trace) = self.run_recorded(input)?;
+        Ok((
+            output,
+            RegisteredRecording {
+                trace,
+                pullbacks: self.pullbacks,
+            },
+        ))
     }
 
     pub fn reset(&mut self) -> Result<(), InstanceError<PortRunError<E>>> {
