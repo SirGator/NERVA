@@ -3011,3 +3011,11 @@ fünf Minuten lag der plastische Arm bei drei sichtbaren
 Funktionen und die Zufallsreferenz bei zwölf. Die Messpunkte
 liegen vor dem Test zielgerichteter Wiederverwendung.
 [Geprüfte Baby-1-Messpunkte](https://github.com/SirGator/NERVA_Modell/blob/bcff138/research/baby1_workbench/LONG_RUN.md)
+
+Der Bericht für die Greedy-Generierung prüft pro Lauf die
+24 festgelegten Prompts aus den beiden Testbüchern und
+exportiert beide vollständigen Fortsetzungen je Prompt.
+Wiederholungen und Wortstatistik werden für dieselbe
+Zeichenlänge ausgewertet. Das Prüfwerkzeug wurde mit der
+Ausgabe eines einzelnen realen Promptvergleichs validiert.
+[Auswertung der Greedy-Fortsetzungen](https://github.com/SirGator/Nerva-Token/blob/7a0e6c5/docs/benchmarks/scale-training.md)
