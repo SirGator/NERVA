@@ -3201,8 +3201,8 @@ ein anderer Seed andere Fortsetzungen.
 Die erste vollständige Medium-Sampling-Stichprobe auf 24
 Prompts ergab bei Basis-Seed 73 für NERVA 23 und für den
 Transformer 35 wiederholte Zeichen-Vierergruppen. Bei
-Greedy waren es 39 und 979. Die verbleibenden Sampling-
-Seeds laufen. Das Prüfwerkzeug verlangt identische
+Greedy waren es 39 und 979. Die vollständige Stichprobe
+über drei Seeds ist unten dokumentiert. Das Prüfwerkzeug verlangt identische
 Decoding-Einstellungen und vollständige Promptpaare.
 [Erste Medium-Sampling-Messung](https://github.com/SirGator/Nerva-Token/blob/b86b9d3/docs/benchmarks/scale-training.md)
 
@@ -3221,3 +3221,12 @@ Gradienten enden an denselben Grenzen. Beide
 Arme setzen den Checkpoint aus Update 8.192 für
 262.144 zusätzliche Zielübergänge fort.
 [Trainingsvergleich zur Zustandsübernahme](https://github.com/SirGator/Nerva-Token/blob/616e540/docs/benchmarks/scale-training.md)
+
+Die Medium-Sampling-Stichprobe ist mit drei Seeds
+abgeschlossen. NERVA wiederholte 58 von 4.392
+Zeichen-Vierergruppen, der Transformer 101. Die
+Greedy-Raten lagen bei 2,66 und 66,87 Prozent,
+die Sampling-Raten bei 1,32 und 2,30 Prozent.
+Beide Modelle trafen null von 72 erwarteten
+Erstwörtern.
+[Alle Medium-Sampling-Fortsetzungen](https://github.com/SirGator/Nerva-Token/blob/c7bb18d/docs/benchmarks/scale-training.md)
