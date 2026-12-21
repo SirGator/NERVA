@@ -1,0 +1,141 @@
+use nerva::framework::mechanism::{
+    ExecutionMode, InstanceError, Mechanism, MemoryError, MemoryState, MultiScaleMemory, PlanSpec,
+    PortRegistry, PortRunError,
+};
+use std::num::NonZeroUsize;
+
+#[test]
+fn memory_filters_at_multiple_scales_with_isolated_sessions() {
+    let mut registry = PortRegistry::default();
+    let memory = MultiScaleMemory::new(NonZeroUsize::new(2).unwrap(), vec![0.0, 0.5, 1.0]).unwrap();
+    registry
+        .register_borrowed::<Vec<f32>, _>("memory".into(), memory)
+        .unwrap();
+    let plan = registry
+        .compile::<Vec<f32>, MemoryState>(
+            &PlanSpec::Call("memory".into()),
+            ExecutionMode::TokenInference,
+            1,
+        )
+        .unwrap();
+    let mut session = plan.session().unwrap();
+    let first = session.run(vec![8.0, -4.0]).unwrap();
+    assert_eq!(first.as_ref().as_ref(), &[8.0, -4.0, 4.0, -2.0, 0.0, 0.0]);
+    assert!(matches!(
+        session.run(vec![f32::NAN, 1.0]),
+        Err(InstanceError::Mechanism(PortRunError::Operation(
+            MemoryError::NonFiniteInput { index: 0 }
+        )))
+    ));
+    assert_eq!(
+        session.run(vec![0.0, 0.0]).unwrap().as_ref().as_ref(),
+        &[0.0, 0.0, 2.0, -1.0, 0.0, 0.0]
+    );
+    let mut independent = plan.session().unwrap();
+    assert_eq!(
+        independent.run(vec![0.0, 0.0]).unwrap().as_ref().as_ref(),
+        &[0.0; 6]
+    );
+    session.reset().unwrap();
+    assert_eq!(
+        session.run(vec![0.0, 0.0]).unwrap().as_ref().as_ref(),
+        &[0.0; 6]
+    );
+}
+
+#[test]
+fn memory_rejects_invalid_shapes_and_accepts_finite_extremes() {
+    let width = NonZeroUsize::MIN;
+    assert!(matches!(
+        MultiScaleMemory::new(width, vec![]),
+        Err(MemoryError::NoScales)
+    ));
+    assert!(matches!(
+        MultiScaleMemory::new(width, vec![f32::INFINITY]),
+        Err(MemoryError::InvalidRetention { scale: 0 })
+    ));
+    assert!(matches!(
+        MultiScaleMemory::new(NonZeroUsize::MAX, vec![0.5]),
+        Err(MemoryError::CapacityOverflow)
+    ));
+    let memory = MultiScaleMemory::new(width, vec![0.5]).unwrap();
+    let state = memory.initial_state().unwrap();
+    assert!(matches!(
+        memory.transition(&[], &state),
+        Err(MemoryError::InputWidth {
+            expected: 1,
+            actual: 0
+        })
+    ));
+    let mut state = state;
+    for _ in 0..32 {
+        state = memory.transition(&[f32::MAX], &state).unwrap().1;
+        assert!(state.as_ref()[0].is_finite());
+    }
+}
+
+#[test]
+fn memory_local_derivatives_match_centered_differences() {
+    let width = NonZeroUsize::MIN;
+    let step = |retention, state: &MemoryState, input| {
+        MultiScaleMemory::new(width, vec![retention])
+            .unwrap()
+            .transition(&[input], state)
+            .unwrap()
+            .0
+            .as_ref()[0]
+    };
+    let retention = 0.75;
+    let memory = MultiScaleMemory::new(width, vec![retention]).unwrap();
+    let initial = memory.initial_state().unwrap();
+    let state = |value| memory.transition(&[value], &initial).unwrap().1;
+    let delta = 0.001;
+    let prev = state(2.0);
+    let input = -0.5;
+    let dx = (step(retention, &prev, input + delta) - step(retention, &prev, input - delta))
+        / (2.0 * delta);
+    let dr = (step(retention + delta, &prev, input) - step(retention - delta, &prev, input))
+        / (2.0 * delta);
+    let ds = (step(retention, &state(2.0 + 4.0 * delta), input)
+        - step(retention, &state(2.0 - 4.0 * delta), input))
+        / (2.0 * delta);
+    for (numeric, analytic) in [
+        (dx, 1.0 - retention),
+        (dr, prev.as_ref()[0] - input),
+        (ds, retention),
+    ] {
+        assert!(
+            (numeric - analytic).abs() < 0.0001,
+            "{numeric} != {analytic}"
+        );
+    }
+}
+
+#[test]
+fn memory_banks_compose_across_scales() {
+    let mut registry = PortRegistry::default();
+    let first = MultiScaleMemory::new(NonZeroUsize::MIN, vec![0.0, 0.5]).unwrap();
+    let second = MultiScaleMemory::new(NonZeroUsize::new(2).unwrap(), vec![0.5]).unwrap();
+    registry
+        .register_borrowed::<Vec<f32>, _>("first".into(), first)
+        .unwrap();
+    registry
+        .register_borrowed::<MemoryState, _>("second".into(), second)
+        .unwrap();
+    let spec = PlanSpec::Sequence(vec![
+        PlanSpec::Call("first".into()),
+        PlanSpec::Call("second".into()),
+    ]);
+    let plan = registry
+        .compile::<Vec<f32>, MemoryState>(&spec, ExecutionMode::TokenInference, 2)
+        .unwrap();
+    let mut session = plan.session().unwrap();
+    assert_eq!(
+        session.run(vec![8.0]).unwrap().as_ref().as_ref(),
+        &[4.0, 2.0]
+    );
+    assert_eq!(
+        session.run(vec![0.0]).unwrap().as_ref().as_ref(),
+        &[2.0, 2.0]
+    );
+}

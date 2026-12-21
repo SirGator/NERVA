@@ -12,7 +12,7 @@ gemeinsamen Stand fest.
 | 2 | Verträge, Registrierung, typisierte Ports und Zustandsverwaltung | Typisierter Rust-Vertrag und erste Adapter geprüft, planübergreifende Verträge offen |
 | 3 | Deklarative Grammatik, Komposition und validierte Ausführungspläne | Grammatik, Austauschformat und heterogene Portprüfung umgesetzt, gleichzeitige Ausführung offen |
 | 4 | Zell-, Synapsen-, Routing- und Topologievarianten | Bestehende Varianten erfasst |
-| 5 | Austauschbare Gedächtnisfamilien | Bestehende Zellzustände und KV-Fenster erfasst |
+| 5 | Austauschbare Gedächtnisfamilien | Diagonaler mehrskaliger State-Space-Speicher implementiert, weitere Familien offen |
 | 6 | Attention, Selektion, Kompression, Rekonstruktion und Fusion | Vorhandene Tensorpfade erfasst |
 | 7 | Kombinierbare Lern-, Entwicklungs- und Phasenregeln | Bestehende Übergaben erfasst |
 | 8 | Kompositionsalgebra, Kompatibilität, Stabilität, Terminierung, Gradientenfluss, Informationsverlust und Kosten in Lean | Vorhandene Beweisfamilien erfasst |
@@ -133,3 +133,26 @@ weiterreichen. Mechanismen erhalten geliehene Eingaben und verwenden
 einen gemeinsamen Fehlertyp pro Registry. Die Implementierung prüft
 Rust-Typidentität. Laufzeitabhängige Formen oder Tensor-Layouts
 bleiben Voraussetzungen der jeweiligen Mechanismen.
+
+## Paket 5 – diagonaler mehrskaliger State-Space-Speicher
+
+`MultiScaleMemory` verwendet pro Kanal und Retention einen Zustand.
+Der Übergang ist `s' = r*s + (1-r)*x`. Ein Plan kann ihn unter
+demselben Mechanismenvertrag wie andere Zustandsübergänge einsetzen.
+In Token-Inferenz ändern sich ausschließlich Sitzungszustände.
+Reset stellt den Nullzustand her. Die Ausgabe hält eine unveränderliche
+Referenz auf den aktualisierten Zustand in der Reihenfolge
+Retentionsskala, Kanal.
+
+Bei Eingabebreite `d` und `k` Retentionen benötigt der Filter pro Schritt
+`k*d` Zustandswerte und entsprechend viele skalare Aktualisierungen.
+Der Zustand wächst unabhängig von der Länge der Eingabefolge.
+Er verdichtet den Verlauf zu gewichteten Summen. Einzelne frühere
+Einträge sind im Allgemeinen nicht rekonstruierbar. Der Filter ist
+damit ein Kandidat für verzögerungsarme Kontextzusammenfassungen.
+Vergleichende Gedächtnis- und Sprachmodellmessungen stehen aus.
+
+Numerische Differenzen prüfen die lokalen Ableitungen nach Eingang,
+Vorzustand und Retention. Die Retention ist derzeit Konfiguration.
+Eine Anbindung an globales Gradiententraining sowie der Vergleich
+mit fensterbasiertem und assoziativem Gedächtnis bleiben offen.

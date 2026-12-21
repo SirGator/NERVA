@@ -214,3 +214,6 @@ pub use plan::{Join, Plan, PlanDocument, PlanError, PlanSession, PlanSpec, Predi
 
 mod ports;
 pub use ports::{PortRegistry, PortRunError, TypedPlan, TypedSession};
+
+mod memory;
+pub use memory::{MemoryError, MemoryState, MultiScaleMemory};
