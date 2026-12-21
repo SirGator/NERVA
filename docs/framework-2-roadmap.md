@@ -2563,3 +2563,15 @@ bytegleich. Die Ergebnisse unterscheiden die
 Häufigkeit von Wiederholungen von ihrer Konzentration
 auf einzelne Sequenzen.
 [Freie Fortsetzungen mit 64 und 256 Zeichen](https://github.com/SirGator/Nerva-Token/blob/9b674ce/docs/benchmarks/text-pilot.md#freie-fortsetzungen-bis-256-zeichen)
+
+Die Wiederholungsstrafe ist jetzt auch für deklarative
+Sampling-Pfade konfigurierbar. Auf dem Validierungsbuch
+wurde Faktor 1,4 für die letzten 24 Tokens gewählt.
+Im Prosa-Test sinken wiederholte Vierergruppen beim
+Speicherarm von 4.925 auf 4.171 und Fortsetzungen mit
+starker Wiederholung von 15/180 auf 2/180. Der
+Nullmix-Arm erreicht mit derselben Einstellung 4.045
+statt 4.907 wiederholte Vierergruppen. Die exakten
+Erstworttreffer bleiben selten, mit 4/216 beim
+Speicherarm und 5/216 beim Nullmix-Arm.
+[Validierungsauswahl und freies Test-Sampling](https://github.com/SirGator/Nerva-Token/blob/93654d9/docs/benchmarks/text-pilot.md#wiederholungsstrafe-für-freie-fortsetzungen)
