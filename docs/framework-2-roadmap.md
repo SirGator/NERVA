@@ -922,5 +922,12 @@ und Query nach der Projektion und behalten volle Values.
 Die Rückwärtsrechnung verwendet die Ableitung der ausgewählten
 Framework-Projektion. Die Tests prüfen zentrale Differenzen
 und den Abgleich von Training und Streaming-Inferenz für
-beide Schreibregeln. Der gepaarte Qualitätsvergleich bei
-gleichem Zustandsbudget steht noch aus.
+beide Schreibregeln.
+
+Der [gepaarte Qualitätsvergleich](https://github.com/SirGator/Nerva-Token/blob/ae5f8f5/docs/benchmarks/affine-associative-delayed-copy.md)
+vergleicht Blockmittelwerte und affine Projektionen mit 16
+beziehungsweise 32 Kontextskalaren auf denselben fünf Seeds.
+Affin senkt den mittleren Testverlust in fünf von acht
+Vergleichen. Die vier Delta-Vergleiche gehören dazu. Keine
+affine Variante erreicht die Validierungsfront. Die
+Referenzen reproduzieren ihre vorherigen Qualitätswerte pro Seed.
