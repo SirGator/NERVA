@@ -1727,3 +1727,13 @@ Scores und überträgt die Aussage auf den ausgewählten Value.
 Die Schranke B wurde für die trainierten Kopiermodelle nicht
 bestimmt. `lake build Token` war erfolgreich.
 [Lean-Beweise](https://github.com/SirGator/NERVA_Math/commit/e99aeaa)
+
+Die Host-Attention-Diagnose misst den Abstand des erwarteten
+Kopier-Keys zu allen sichtbaren Rivalen. Die aus der pauschalen
+Inhaltsschranke abgeleitete Biasreserve ist in allen gemessenen
+Konfigurationen negativ. Mit Positionshinweis und adaptiver
+Halteregel liegt der tatsächliche Mindestabstand bei beiden
+Verzögerungen über 0,19 in jeweils 180 Testabfragen. Mit fester
+Tiefe fällt er auf −0,74. Damit unterscheiden sich die beobachteten
+Auswahlentscheidungen trotz identischer trainierter Biasparameter.
+[Messprotokoll und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/361529e/docs/benchmarks/declarative-halting.md#score-abstände-am-richtigen-kopier-key)
