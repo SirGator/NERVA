@@ -1666,3 +1666,12 @@ Präfix zusätzlich n − 1 Präfixdurchläufe. Die Aussagen zählen
 Token-Übergänge und machen keine Aussage über interne Graph-Schritte
 oder Laufzeit. `lake build Token` war erfolgreich.
 [Lean-Beweise](https://github.com/SirGator/NERVA_Math/commit/eec4fd3)
+
+Die gepackte Generierung bietet nun ein optionales Laufzeitprofil.
+Es erfasst Token-Wellen, tatsächliche Token-Übergänge, größte
+Batchbreite und interne Iterationen. Die Summe der Iterationen über
+alle Fortsetzungen und die Summe der jeweiligen Wellenmaxima
+werden aus den Inferenzberichten berechnet. Der Regressionstest
+verifiziert exakte Zählwerte für gemischte Suffixlängen bei fester
+Tiefe. Ein Unit-Test prüft die Aggregation verschiedener Haltepunkte.
+[Implementierung und Tests](https://github.com/SirGator/Nerva-Token/commit/af28142)
