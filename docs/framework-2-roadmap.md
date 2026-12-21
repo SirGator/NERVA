@@ -2631,3 +2631,17 @@ die späte Marge gegen null. Die freien
 Erstwortproben bleiben bei 4/216 mit und ohne
 Wiederholungsstrafe.
 [Attention-Nachtraining und kontrollierte Prosa-Auswertung](https://github.com/SirGator/Nerva-Token/blob/4b47d43/docs/benchmarks/text-pilot.md#kausale-attention-auf-dem-subword-prosamodell)
+
+Der Prosa-Pilot unterstützt gemeinsames Nachtraining
+mit dem projizierten Delta-Gedächtnis. Seine
+21 × 327 Speichermatrix bleibt über die Sequenz
+konstant groß. Bei 48 Vorhersagen sinkt der
+Testverlust gegenüber dem gepaarten Nullmix
+von 1,96579 auf 1,95964 Nats pro Zeichen.
+Mit abgeschaltetem Speicher desselben Archivs
+steigt er auf 1,99288. Die Kontextmarge für die
+Zieltokens 5 bis 16 liegt bei −0,000119 Nats
+pro Token gegenüber +0,001524 mit kausaler
+Attention. Die freie Erstwortprobe erreicht
+3/216 ohne und 6/216 mit Wiederholungsstrafe.
+[Projiziertes Delta-Gedächtnis auf Prosa](https://github.com/SirGator/Nerva-Token/blob/9bed3f4/docs/benchmarks/text-pilot.md#projiziertes-assoziatives-gedächtnis-auf-subword-prosa)
