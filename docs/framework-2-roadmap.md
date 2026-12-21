@@ -1514,3 +1514,15 @@ FP32- ebenso wie mit INT8-Einbettungen und -Vokabularkopf.
 Die CPU-Prüfung umfasst weiterhin die älteren Archivvarianten.
 Der GPU-spezifische Test bleibt als hardwareabhängig markiert.
 [Token-Implementierung](https://github.com/SirGator/Nerva-Token/commit/632235d)
+
+`ContinuousGraph` kann ein CUDA-Backend über Replay-Grenzen
+hinweg wiederverwenden. NERVA Token reicht sein ausgewähltes
+Backend an den deklarativen Backbone weiter. Der GPU-Test
+vergleicht nach INT8-Archivimport native und deklarative
+Ausführung mit dem kompakten CUDA-Kernel. Auf einer RTX 3060
+stimmten Verlust, Treffer und generierte Tokens im Test überein.
+Im Profil mit 32 und 256 Neuronen blieb die CPU für die
+seriellen Sequenzen schneller. Die größte absolute
+Verlustabweichung beim CPU/GPU-Vergleich lag bei rund
+`1,19e-7`. Speichermechanismus und Plansteuerung liefen
+in diesem Profil auf dem Host.

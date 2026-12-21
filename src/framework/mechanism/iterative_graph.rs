@@ -32,12 +32,14 @@ pub(crate) struct ContinuousGraphParameters {
     pub weights: BTreeSet<SynapseId>,
 }
 
-/// A bounded CPU inference transition over the shared continuous graph.
+/// A bounded inference transition over the shared continuous graph.
 /// Output rows follow the originating execution's neuron order. Each plan
 /// session owns its activity, slow state, simulation time and RNG boundary.
 pub struct ContinuousGraph {
     template: ContinuousExecutionTemplate,
     noise_seed: u64,
+    #[cfg(feature = "cuda")]
+    cuda: Option<crate::compute::CudaCompute>,
 }
 
 impl ContinuousGraph {
@@ -53,11 +55,25 @@ impl ContinuousGraph {
         Ok(Self {
             template: execution.continuous_template()?,
             noise_seed,
+            #[cfg(feature = "cuda")]
+            cuda: None,
         })
     }
 
+    /// Reuse a CUDA backend and its scratch buffers across graph calls.
+    #[cfg(feature = "cuda")]
+    pub fn with_cuda_backend(mut self, backend: crate::compute::CudaCompute) -> Self {
+        self.cuda = Some(backend);
+        self
+    }
+
     fn restore(&self, state: &ContinuousReplayPoint) -> Result<IterativeExecution, IterativeError> {
-        self.template.spawn_from_replay(state)
+        let lane = self.template.spawn_from_replay(state)?;
+        #[cfg(feature = "cuda")]
+        if let Some(backend) = &self.cuda {
+            return Ok(lane.with_backend(Box::new(backend.clone())));
+        }
+        Ok(lane)
     }
 
     /// Register the input and state pullback for this frozen graph.
@@ -110,7 +126,12 @@ impl ContinuousGraph {
             }
             execution.refresh_edges()?;
         }
-        Self::new(&execution, self.noise_seed)
+        let graph = Self::new(&execution, self.noise_seed)?;
+        #[cfg(feature = "cuda")]
+        if let Some(backend) = &self.cuda {
+            return Ok(graph.with_cuda_backend(backend.clone()));
+        }
+        Ok(graph)
     }
 
     #[cfg(feature = "training")]
