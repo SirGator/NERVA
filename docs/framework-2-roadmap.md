@@ -3140,3 +3140,20 @@ stimmen mit dem Validierungscheckpoint aus Update
 1.024 überein. Die Untersuchung auf dem erweiterten
 Korpus läuft getrennt.
 [Large-Testergebnisse und Archivprüfsummen](https://github.com/SirGator/Nerva-Token/blob/ad6613f/docs/benchmarks/scale-training.md)
+
+Der Medium-Textvergleich bei Seed 17 ist abgeschlossen.
+NERVA traf eines von 24 erwarteten Erstwörtern und
+wiederholte 39 von 1.464 Zeichen-Vierergruppen. Die
+kalibrierte Transformer-Referenz traf kein Erstwort
+und wiederholte 979 Zeichen-Vierergruppen. Beide
+Modelle zeigten sprachliche Brüche. Die trainierte
+Referenz ist zur erneuten Auswertung archiviert.
+[Medium-Fortsetzungen](https://github.com/SirGator/Nerva-Token/blob/4fcb9f8/docs/benchmarks/scale-training.md)
+
+Gespeicherte Token-Modelle lassen sich auch bei der
+separaten Zeichen- und Tokenverlustmessung per CUDA
+auswerten. Auf einem Large-Testausschnitt bewerteten
+CPU und CUDA dieselben 260 Zielübergänge und erzielten
+bis auf weniger als 0,00000001 Nats pro Token denselben
+Verlust.
+[CUDA-Auswertung des Large-Exports](https://github.com/SirGator/Nerva-Token/blob/4b0d2ac/docs/benchmarks/scale-training.md)
