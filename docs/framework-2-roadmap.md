@@ -2011,3 +2011,12 @@ in kurze Wiederholungen. Die Verbesserung des
 Validierungswerts reicht damit in diesem Lauf weder für einen
 Testvorteil noch für lesbare freie Fortsetzungen.
 [Messwerte und Generierungsproben](https://github.com/SirGator/Nerva-Token/blob/c95b1e9/docs/benchmarks/text-pilot.md#längerer-gepaarter-lauf-und-freie-fortsetzungen)
+
+Der Token-Textpilot verwendet optional Nucleus-Sampling und eine
+Wiederholungsstrafe. Bei festem Modell und vier Testprompts fallen
+die wiederholten Zeichen-Vierergruppen von 228 bei Greedy auf
+20 mit Temperatursampling und auf fünf mit Nucleus und Strafe.
+Die Ausgaben bleiben kaum lesbar. Das grenzt die Wiederholung
+als Decoderproblem ein, während der Aufbau zusammenhängender
+Ausgaben weiterhin eine bessere Modellqualität erfordert.
+[Versuch und vollständige Ausgaben](https://github.com/SirGator/Nerva-Token/blob/b36819e/docs/benchmarks/text-pilot.md#decodierung-mit-festen-gewichten)
