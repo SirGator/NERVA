@@ -1414,3 +1414,18 @@ Zentrum und darüber, verzweigte Speicherzustände über mehrere
 Aufrufe, Reset, Budget und verschachtelte Kontexte. Zentrum und
 Breite sind in der Inferenzkonfiguration fest.
 [Token-Implementierung](https://github.com/SirGator/Nerva-Token/commit/2547b4b)
+
+Für das weiche RMS-Gate beweist Lean eine Störungsschranke
+im reellen Modell. Der Beitrag der Gewichtsänderung ist durch
+den Abstand der Zweigausgaben und die Gate-Empfindlichkeit
+`1 / (4 * Breite)` begrenzt. RMS hat bei Breite `n > 0`
+bezüglich der euklidischen Norm den Faktor `1 / sqrt(n)`.
+Wenn beide Zweigfunktionen die Lipschitz-Konstante `L` und
+einen gleichmäßig beschränkten Abstand `B` haben, besitzt
+ihre adaptive Mischung die Schranke
+`L + B / (4 * Breite * sqrt(n))`. Die Aussage gilt für
+einen reellen Mischschritt unter diesen Annahmen. Für die
+gesamte rekurrente Sequenz wären zusätzlich Schranken
+für die Zustandsübergänge nötig.
+`lake build Token` war erfolgreich.
+[Lean-Nachweis](https://github.com/SirGator/NERVA_Math/commit/370601a)
