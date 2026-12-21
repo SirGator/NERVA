@@ -3122,3 +3122,11 @@ Lipschitz-Readout kommt dessen Verstärkungsfaktor hinzu.
 Die Voraussetzungen wurden für die trainierten
 Small-Checkpoints noch nicht nachgewiesen.
 [Lean-Beweise für gemeinsame Eingabefolgen](https://github.com/SirGator/NERVA_Math/blob/304003b/Token/Stability/Contraction.lean)
+
+Medium wird auf dem erweiterten Korpus mit Seeds 37 und 91
+repliziert. Jeder Lauf vergleicht NERVA mit einer kalibrierten
+Transformer-Referenz über 262.144 Trainingsübergänge und
+dieselben 24 Testprompts. Seed 37 ist gestartet, Seed 91
+folgt im selben Ablauf. Beide Referenzarchive werden
+gespeichert.
+[Medium-Replikationsprotokoll](https://github.com/SirGator/Nerva-Token/blob/2c81a71/docs/benchmarks/scale-training.md)
