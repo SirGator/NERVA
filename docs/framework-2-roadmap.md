@@ -1645,3 +1645,13 @@ Unterschied kleiner und wechselte je nach Seed. Auf jedem Backend
 lieferten die drei Generierungspfade in sämtlichen 72
 Messwiederholungen dieselben Tokens.
 [Messprotokoll und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/6022e9e/docs/benchmarks/declarative-branches-cpu.md#größere-graphen)
+
+Gepackte Generierung verarbeitet nun Suffixe unterschiedlicher Länge
+gemeinsam. Jede Fortsetzung wechselt unabhängig von vorgegebenen
+Tokens zur Generierung und behält bei der Verdichtung ihren
+Graph-, Kontext- und Rauschzustand. Die Ausgabe bleibt in Eingabereihenfolge.
+Alle zwölf Tests zur deklarativen Generierung bestanden. In jeweils
+144 CPU- und CUDA-Messwiederholungen stimmten die Tokensequenzen
+zwischen einzeln ausgewerteten Prompts, sequenzieller
+Präfix-Wiederverwendung und gepackter Ausführung überein.
+[Benchmark und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/cfaf34a/docs/benchmarks/declarative-branches-cpu.md#gemischte-suffixlängen)
