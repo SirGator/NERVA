@@ -3325,3 +3325,13 @@ End-to-End-Durchsatz stieg auf rund 186 Tokens
 pro Sekunde mit CPU- und 189 mit CUDA-Backbone.
 Die erzeugten Tokens blieben exakt gleich.
 [Large-Projektionsmessung](https://github.com/SirGator/Nerva-Token/blob/d5b4fd2/docs/benchmarks/scale-training.md)
+
+Baby-1s Journalbudget wurde für die 24-Stunden-Phase
+auf 8 GiB erhöht. Die Hochrechnung aus einem
+committeten 57.500-Schritte-Checkpoint ergab
+rund 2,23 GiB und lag damit über dem alten Limit.
+Die bestehende Schritt- und Checkpoint-Folge passt
+mit konservativ begrenzter Eintragslänge in das
+neue Budget. Der Auditbericht für bereits
+gespeicherte Messpunkte blieb byteidentisch.
+[Journalbudget für Baby-1-Langläufe](https://github.com/SirGator/NERVA_Modell/blob/91cf6d9/research/baby1_workbench/LONG_RUN.md)
