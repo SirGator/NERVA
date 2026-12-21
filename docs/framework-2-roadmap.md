@@ -1295,3 +1295,15 @@ State-Space lag im Mittel bei der Trefferquote vorn, dichte
 Fenster-Attention beim Testverlust. Die absoluten Trefferquoten
 lagen zwischen 25,67 und 27,67 Prozent.
 [Messprotokoll und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/99eb1c8/docs/benchmarks/declarative-context-joint.md)
+
+`DeclarativeReadout::Cascade` verbindet mehrere Token-Kontexte
+in einer geordneten Sequenz. Jede Stufe erhält die Features der
+vorherigen Stufe und besitzt ihre eigenen Session-Slots. Damit
+kann ein Plan auch mehrere Instanzen desselben Mechanismustyps
+verwenden. Verschachtelte Kaskaden werden in derselben
+Ausführungsreihenfolge aufgelöst. Die Aufruf- und Knotenbudgets
+werden beim Kompilieren über alle Stufen geprüft. Die Tests
+decken flache und verschachtelte Pläne, unterschiedliche
+Reihenfolgen, wiederholte Speicherstufen und isolierte
+Sessions innerhalb eines Batches ab.
+[Token-Implementierung](https://github.com/SirGator/Nerva-Token/commit/059e156)
