@@ -9,7 +9,7 @@ gemeinsamen Stand fest.
 | Paket | Liefergegenstand | Stand |
 | --- | --- | --- |
 | 1 | Mechanismenkatalog, Fähigkeits- und Kompatibilitätsmatrix | [Bestandsaufnahme](framework-2-inventory.md) |
-| 2 | Verträge, Registrierung, typisierte Ports und Zustandsverwaltung | Offen |
+| 2 | Verträge, Registrierung, typisierte Ports und Zustandsverwaltung | Typisierter Rust-Vertrag und erste Adapter geprüft, planübergreifende Verträge offen |
 | 3 | Deklarative Grammatik, Komposition und validierte Ausführungspläne | Offen, nach Paket 2 |
 | 4 | Zell-, Synapsen-, Routing- und Topologievarianten | Bestehende Varianten erfasst |
 | 5 | Austauschbare Gedächtnisfamilien | Bestehende Zellzustände und KV-Fenster erfasst |
@@ -41,3 +41,23 @@ Gradientenvergleiche. Diskrete Übergänge und Näherungen werden
 dokumentiert. Je Paket werden die einschlägigen Rust-Tests, Clippy,
 Lean-Builds und CPU-/GPU-Messungen ausgeführt und die Ergebnisse hier
 oder im zugehörigen Paketdokument festgehalten.
+
+## Paket 2 – erster typisierter Vertrag
+
+`framework::mechanism::Mechanism` typisiert Eingabe, Ausgabe, Zustand
+und Fehler. Eine Instanz hält den Zustand eines einzelnen Aufrufswegs
+und veröffentlicht den Folgezustand erst bei erfolgreicher Transition.
+Mehrere Instanzen können dieselbe Konfiguration nutzen. Der Reset
+initialisiert die jeweilige Instanz neu. Die Registrierung verhindert
+Namenskollisionen und bietet eine deterministische Reihenfolge.
+
+Der Token-Inferenzmodus prüft deklarierte Parameter- und
+Topologieschreibzugriffe sowie autonome Aktivität. Diese Prüfung setzt
+korrekte Deklarationen der Implementierungen voraus. Zeitgrenzen und
+typisierte Verbindungen zwischen verschiedenen Signaturen gehören zur
+Ausführungsplanung aus Paket 3. Die freie Komposition ist noch offen.
+
+Der erste Adapter verwendet die vorhandenen RMSNorm- und LayerNorm-Kerne.
+Ein Integrationstest verkettet beide Adapter und vergleicht ihre
+Ausgaben mit den direkten Tensoraufrufen. Weitere Tests prüfen
+Instanzisolation, Reset, Fehlerzustand und Registrierungsgrenzen.
