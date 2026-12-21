@@ -1769,3 +1769,14 @@ Bei ungesehenen Abständen gelang in dieser Variante keine
 vollständige Kopie. Die vorherige Transfer-Auswertung wurde
 bis auf Laufzeiten unverändert reproduziert.
 [Versuch und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/9246f06/docs/benchmarks/declarative-halting.md#gemeinsames-training-auf-zwei-abrufabständen)
+
+Der Schlüssel-Wert-Abruf ergänzt die positionsgestützten
+Kopierexperimente um einen Inhaltsvergleich bei wechselnden
+Positionen und zurückgehaltenen Wertzuordnungen. Dichte Attention
+erreicht 396 von 720 Einzelabfragen und damit dieselbe Quote wie
+die abfrageunabhängige Mehrheitsreferenz. Bei zwei Abfragen im
+selben Kontext mit unterschiedlichen Zielwerten löst Attention
+beide in 100 von 744 Paaren, das Delta-Gedächtnis in 85 und der
+Backbone in 60. Bei umgekehrter Paarreihenfolge bleibt der
+Attention-Wert bei 100. Die Mehrheit der Paare bleibt ungelöst.
+[Versuch, Unit-Test und Rohdaten](https://github.com/SirGator/Nerva-Token/commit/1ea8e64)
