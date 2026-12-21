@@ -773,3 +773,70 @@ fn recorded_sequence_gradients_feed_the_existing_batch_optimizer() {
             .unwrap(),
     );
 }
+
+#[test]
+fn shared_memory_retentions_train_through_checkpointed_sequences() {
+    use nerva::framework::mechanism::{MemoryError, MemoryState};
+
+    let mut factories = PlanFactories::<MemoryError>::default();
+    factories
+        .register_multiscale_memory("memory", NonZeroUsize::MIN, NonZeroUsize::new(2).unwrap())
+        .unwrap();
+    let document = PlanDocument::V1(PlanSpec::Call("memory".into()));
+    let parameters = |retention| {
+        let mut table = PlanParameters::default();
+        table
+            .register("memory", "retention.0", retention, 0.0..=1.0)
+            .unwrap();
+        table
+            .bind("memory", "retention.1", "memory", "retention.0")
+            .unwrap();
+        table
+    };
+    let measure = |table: &PlanParameters| {
+        let generation = factories.materialize(&document, table).unwrap();
+        let plan = generation
+            .compile::<Vec<f32>, MemoryState>(ExecutionMode::Research, 1)
+            .unwrap();
+        let (outputs, recorded) = plan
+            .session()
+            .unwrap()
+            .record_checkpointed_sequence(
+                vec![vec![0.4], vec![-0.1], vec![0.7]],
+                3,
+                NonZeroUsize::new(2).unwrap(),
+            )
+            .unwrap();
+        let output: &[f32] = outputs[2].as_ref().as_ref();
+        let gradients = recorded
+            .backward(
+                vec![None, None, Some(PortCotangent::new(vec![1.0_f32, 0.5]))],
+                BTreeMap::new(),
+            )
+            .unwrap();
+        (output[0] + 0.5 * output[1], gradients.steps)
+    };
+
+    let original = parameters(0.35);
+    let (before, steps) = measure(&original);
+    let analytic: f32 = steps
+        .iter()
+        .flat_map(|step| &step.parameters)
+        .map(|gradient| {
+            let named = gradient.gradient.downcast_ref::<NamedGradients>().unwrap();
+            named["retention.0"].derivative + named["retention.1"].derivative
+        })
+        .sum();
+    let delta = 0.001;
+    let numeric = (measure(&parameters(0.35 + delta)).0 - measure(&parameters(0.35 - delta)).0)
+        / (2.0 * delta);
+    assert!((analytic - numeric).abs() < 0.0002);
+    let updated = Sgd::new(0.1)
+        .unwrap()
+        .update_plan_parameters(&original, &steps)
+        .unwrap();
+    let retention = updated.value("memory", "retention.0").unwrap();
+    assert!((retention - (0.35 - 0.1 * analytic)).abs() < 1e-6);
+    assert_eq!(updated.value("memory", "retention.1"), Some(retention));
+    assert!(measure(&updated).0 < before);
+}

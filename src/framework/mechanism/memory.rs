@@ -4,7 +4,7 @@ use std::{alloc::Layout, borrow::Borrow, error::Error, fmt, num::NonZeroUsize, r
 #[cfg(feature = "training")]
 use super::{
     CallCotangents, MapMechanismError, PortCotangent, PortRegistry, PortRunError,
-    RegisteredBackwardError, RegistrationError,
+    RegisteredBackwardError, RegisteredCall, RegistrationError,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -123,16 +123,7 @@ impl MultiScaleMemory {
             name,
             MapMechanismError::new(self, E::from),
             |mapped, call| {
-                let zeros = vec![0.0; call.output.as_ref().len()];
-                let [output, state] = [call.output_cotangent, call.next_state_cotangent]
-                    .map(|cotangent| cotangent.map(PortCotangent::get::<Vec<f32>>).transpose());
-                let output = output?.unwrap_or(&zeros);
-                let state = state?.unwrap_or(&zeros);
-                let gradients = mapped
-                    .backward(call.input, call.previous_state, output, state)
-                    .map_err(|error| {
-                        RegisteredBackwardError::ForwardValue(PortRunError::Operation(error))
-                    })?;
+                let gradients = mapped.inner().backward_recorded(call)?;
                 Ok(CallCotangents {
                     input: Some(PortCotangent::new(gradients.input)),
                     previous_state: Some(PortCotangent::new(gradients.previous_state)),
@@ -140,6 +131,25 @@ impl MultiScaleMemory {
                 })
             },
         )
+    }
+
+    #[cfg(feature = "training")]
+    pub(crate) fn backward_recorded<E: From<MemoryError>>(
+        &self,
+        call: RegisteredCall<'_, [f32], MemoryState, MemoryState>,
+    ) -> Result<MultiScaleGradients, RegisteredBackwardError<E>> {
+        let zeros = vec![0.0; call.output.as_ref().len()];
+        let [output, state] = [call.output_cotangent, call.next_state_cotangent]
+            .map(|cotangent| cotangent.map(PortCotangent::get::<Vec<f32>>).transpose());
+        self.backward(
+            call.input,
+            call.previous_state,
+            output?.unwrap_or(&zeros),
+            state?.unwrap_or(&zeros),
+        )
+        .map_err(|error| {
+            RegisteredBackwardError::ForwardValue(PortRunError::Operation(E::from(error)))
+        })
     }
 
     fn validate_transition(&self, input: &[f32], state: &MemoryState) -> Result<(), MemoryError> {

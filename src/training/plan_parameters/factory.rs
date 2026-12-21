@@ -129,6 +129,53 @@ impl<'a, E: 'a> PlanFactories<'a, E> {
         )
     }
 
+    /// Register trainable multi-scale memory. Each scale reads the local
+    /// parameter name `retention.<index>`, in scale order.
+    pub fn register_multiscale_memory(
+        &mut self,
+        slot: impl Into<String>,
+        width: std::num::NonZeroUsize,
+        scales: std::num::NonZeroUsize,
+    ) -> Result<(), RegistrationError>
+    where
+        E: From<crate::framework::mechanism::MemoryError>,
+    {
+        use super::{NamedGradient, NamedGradients};
+        use crate::framework::mechanism::{
+            CallCotangents, MapMechanismError, MultiScaleMemory, PortCotangent,
+        };
+
+        self.register_with_pullback::<Vec<f32>, _>(
+            slot,
+            move |values| {
+                let retentions = (0..scales.get())
+                    .map(|index| values.require(&format!("retention.{index}")))
+                    .collect::<Result<Vec<_>, _>>()?;
+                MultiScaleMemory::new(width, retentions)
+                    .map(|memory| MapMechanismError::new(memory, E::from))
+                    .map_err(|error| PlanBuildError::Mechanism(E::from(error)))
+            },
+            |mapped, call| {
+                let memory = mapped.inner();
+                let gradients = memory.backward_recorded(call)?;
+                let parameters: NamedGradients = memory
+                    .retentions()
+                    .iter()
+                    .zip(gradients.retentions)
+                    .enumerate()
+                    .map(|(index, (&value, derivative))| {
+                        (format!("retention.{index}"), NamedGradient { value, derivative })
+                    })
+                    .collect();
+                Ok(CallCotangents {
+                    input: Some(PortCotangent::new(gradients.input)),
+                    previous_state: Some(PortCotangent::new(gradients.previous_state)),
+                    parameters: Some(Box::new(parameters)),
+                })
+            },
+        )
+    }
+
     /// Register immutable predicates, joins or fixed mechanisms on each build.
     pub fn add_setup(
         &mut self,

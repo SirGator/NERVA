@@ -1137,3 +1137,12 @@ Graphanregung mit zentralen Differenzen. Damit ist der Rückfluss
 über Mechanismus- und Aufrufgrenzen für diese Komposition
 numerisch geprüft. Graphparameter und Speicherretentionen
 sind in diesen Registrierungen fest.
+
+`PlanFactories::register_multiscale_memory` kann die Retention jeder
+Skala als benannten Parameter `retention.<index>` materialisieren.
+Der Speicher verwendet denselben lokalen Pullback wie bei fester
+Retention. Der Test bindet zwei Skalen an einen gemeinsamen
+Parameter, summiert die Beiträge über eine segmentweise
+rekonstruierte Sequenz, prüft sie gegen zentrale Differenzen und
+führt ein SGD-Update in der bestehenden Parametertabelle aus. Der
+Zielfunktionswert des Testfalls sinkt nach dem Update.
