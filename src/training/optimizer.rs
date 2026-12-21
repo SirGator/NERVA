@@ -232,16 +232,23 @@ impl Sgd {
         Ok(Self { learning_rate })
     }
 
-    pub(super) fn step_retention(
+    pub(super) fn step_retention(self, value: f32, gradient: f32) -> Result<f32, OptimizerError> {
+        self.step_projected("retention", value, gradient, 0.0, 1.0)
+    }
+
+    pub(super) fn step_projected(
         self,
+        field: &'static str,
         value: f32,
         gradient: f32,
+        minimum: f32,
+        maximum: f32,
     ) -> Result<f32, OptimizerError> {
         validate_hyperparameter("learning_rate", self.learning_rate, true)?;
         if !gradient.is_finite() {
             return Err(GradientError::NonFinite.into());
         }
-        Ok(self.checked_update("retention", value, gradient)?.clamp(0.0, 1.0))
+        Ok(self.checked_update(field, value, gradient)?.clamp(minimum, maximum))
     }
 
     fn checked_update(

@@ -24,6 +24,8 @@ pub mod neurogenesis;
 pub mod optimizer;
 /// Phase scheduling for a developing model.
 pub mod phases;
+/// Parameter identities and optimizer updates for composed plans.
+pub mod plan_parameters;
 /// Bounded pruning from batch gradients.
 pub mod pruning;
 /// Reference backward kernel over recorded tapes.
@@ -41,6 +43,7 @@ pub use phases::{
     PhaseBudgets, PhaseError, PhaseEvidence, PhasePolicy, PhaseScheduler, PhaseSettings, PlasticityLevel,
     RoutingDynamics, TopologyMode, TrainingPhase, Transition, TransitionConfig, TransitionReason,
 };
+pub use plan_parameters::{NamedGradient, NamedGradients, PlanParameterError, PlanParameters};
 pub use pruning::{GradientPruning, GradientPruningError};
 pub use reference::{ContinuousBackward, StraightThroughBackward};
 pub use unrolling::{BackwardKernel, OutputGradient, Tape, UnrolledStep};

@@ -14,7 +14,7 @@ gemeinsamen Stand fest.
 | 4 | Zell-, Synapsen-, Routing- und Topologievarianten | Bestehende Varianten erfasst |
 | 5 | Austauschbare Gedächtnisfamilien | Mehrskaliger State-Space-Speicher, gemeinsames KV-Fenster und lineares assoziatives Gedächtnis implementiert |
 | 6 | Attention, Selektion, Kompression, Rekonstruktion und Fusion | Vorhandene Tensorpfade erfasst |
-| 7 | Kombinierbare Lern-, Entwicklungs- und Phasenregeln | Rückwärtsausführung und SGD für zwei Speicher, registrierte Pullbacks für Pläne |
+| 7 | Kombinierbare Lern-, Entwicklungs- und Phasenregeln | Registrierte Pullbacks und benannte Parameter für SGD über zusammengesetzte Pläne |
 | 8 | Kompositionsalgebra, Kompatibilität, Stabilität, Terminierung, Gradientenfluss, Informationsverlust und Kosten in Lean | Vorhandene Beweisfamilien erfasst |
 | 9 | Wirkungen, Nebenwirkungen, Wechselwirkungen und Trade-offs | Bestehende Versuche als Referenz |
 | 10 | Reproduzierbare Generierung, Ablationen und Pareto-Optimierung | Automatisierte Generierung und Auswertung offen |
@@ -291,5 +291,21 @@ werden beim Rückwärtslauf gemeldet, wenn ein Gradient den betreffenden
 Aufruf erreicht. `PortGradient` definiert die Addition am
 gemeinsam genutzten Port. Die Referenz für `Vec<f32>` prüft Typ,
 Länge und endliche Summen.
-Eine gemeinsame Parametertabelle und allgemeine Optimierer-Anbindung
-für zusammengesetzte Pläne bleiben offen.
+`PlanParameters` verwaltet skalare Werte mit Grenzen, adressiert über
+Mechanismusname und lokalen Parameternamen. Registrierte Ableitungen
+können ihre Parameterbeiträge als `NamedGradients` ausgeben. Der
+vorhandene SGD-Optimierer summiert diese Beiträge über ausgeführte
+Aufrufe und aufgezeichnete Läufe eines Batches, bevor er je Parameter
+ein projiziertes Update berechnet. Parameter ohne Beitrag behalten
+ihren Wert. Jede Aktualisierung prüft den aufgezeichneten Wert des
+betroffenen Parameters gegen die Tabelle. Die neue Tabelle wird nur
+bei vollständigem Erfolg zurückgegeben und kann beim Aufbau des
+nächsten Plans verwendet werden.
+
+Der Integrationstest verwendet einen Plan mit wiederholtem Aufruf
+eines trainierbaren Mechanismus und einem zweiten Mechanismus mit
+eigenem Gewicht. Er prüft das gemeinsame Update über zwei Läufe,
+die untere Projektionsgrenze und veraltete Einzelbeiträge.
+Automatische Neuinstanziierung aus der Parametertabelle,
+Parameterbindung über mehrere registrierte Namen und zustandsbehaftete
+Optimierer für diese Tabelle bleiben offen.
