@@ -2707,3 +2707,16 @@ von 1.075,6 auf 421,1 ms, beim assoziativen Readout von 1.092,4 auf
 429,0 ms und beim mehrskaligen Readout von 1.073,3 auf 404,2 ms.
 Die Messung umfasst Prozessstart, Archivladen und Generierung.
 [Aufruf und Messbedingungen](https://github.com/SirGator/Nerva-Token/blob/b5ef50b/README.md)
+
+Die Prosa-Auswertung variiert den Reset-Abstand
+über 24, 48, 96 und 192 Vorhersagen bei identischen
+Zielpositionen und drei Seeds. Bei 192 Vorhersagen
+liegt der mittlere Testverlust mit kausaler
+Attention bei 1,95319 Nats pro Zeichen, mit
+projiziertem Delta-Gedächtnis bei 1,95879.
+Attention profitiert in allen Seeds stärker vom
+größeren Reset-Abstand. Das Delta-Gedächtnis
+liegt bei Seed 17 auf beiden Testbüchern weiterhin
+vorn. Das gespeicherte Attention-Fenster umfasst
+weiterhin höchstens 24 Readout-Zustände.
+[Auswertung und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/de2574a/docs/benchmarks/text-pilot.md#seltenerer-zustandsreset-bei-der-prosa-auswertung)
