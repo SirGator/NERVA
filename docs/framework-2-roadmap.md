@@ -931,3 +931,16 @@ Affin senkt den mittleren Testverlust in fünf von acht
 Vergleichen. Die vier Delta-Vergleiche gehören dazu. Keine
 affine Variante erreicht die Validierungsfront. Die
 Referenzen reproduzieren ihre vorherigen Qualitätswerte pro Seed.
+
+[Lean-Nachweise zu affinen Blöcken](https://github.com/SirGator/NERVA_Math/commit/958584e)
+beweisen im reellen Modell die Zentrierung der gleichmäßig
+verteilten Blockachse und die geschlossene Formel für ihren
+quadratischen Normteiler. Für Blöcke mit mindestens zwei
+Positionen minimiert die affine Rekonstruktion den
+quadratischen Fehler unter allen Geraden auf dieser Achse.
+Eine Störung mit Summe null und linearem Moment null
+verschwindet in beiden Koeffizienten. Ein Rust-Test prüft die
+Orthogonalität und die Fehlerzerlegung mit Gleitkommatoleranz.
+Die Schranke gilt für die Rekonstruktion einzelner Blöcke.
+Die trainierten Token-Vergleiche bleiben davon eigenständige
+experimentelle Evidenz.

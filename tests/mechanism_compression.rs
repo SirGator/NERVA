@@ -180,3 +180,43 @@ fn affine_codec_pullback_matches_centered_differences_in_a_plan() {
         assert!(((score(plus) - score(minus)) / delta - f64::from(analytic)).abs() < 0.0002);
     }
 }
+
+#[test]
+fn affine_residual_is_orthogonal_to_constant_and_linear_terms() {
+    use nerva::framework::mechanism::{BlockAffine, BlockAffineReconstruct};
+
+    let input = [2.0_f32, 4.0, -3.0, 8.0];
+    let encoder = BlockAffine(NonZeroUsize::new(input.len()).unwrap());
+    let encoded = encoder.transition(&input, &()).unwrap().0;
+    let fitted = BlockAffineReconstruct.transition(&encoded, &()).unwrap().0;
+    let axis = [-1.0, -1.0 / 3.0, 1.0 / 3.0, 1.0];
+    let residual: Vec<_> = input
+        .iter()
+        .zip(&fitted)
+        .map(|(&actual, &fit)| f64::from(actual) - f64::from(fit))
+        .collect();
+    assert!(residual.iter().sum::<f64>().abs() < 1e-6);
+    assert!(
+        residual
+            .iter()
+            .zip(axis)
+            .map(|(&error, x)| error * x)
+            .sum::<f64>()
+            .abs()
+            < 1e-6
+    );
+
+    let candidate = axis.map(|x| 4.0 - 2.0 * x);
+    let loss = input
+        .iter()
+        .zip(candidate)
+        .map(|(&value, estimate)| (f64::from(value) - estimate).powi(2))
+        .sum::<f64>();
+    let fit_loss = residual.iter().map(|error| error.powi(2)).sum::<f64>();
+    let fit_difference = fitted
+        .iter()
+        .zip(candidate)
+        .map(|(&value, estimate)| (f64::from(value) - estimate).powi(2))
+        .sum::<f64>();
+    assert!((loss - fit_loss - fit_difference).abs() < 1e-5);
+}
