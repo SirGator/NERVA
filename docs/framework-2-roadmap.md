@@ -1758,3 +1758,14 @@ steigt die Zahl bei jedem Abstand auf 41 von 45 mit fester Tiefe
 und 45 von 45 mit adaptiver Tiefe. Der Wiederholungslauf reproduzierte
 alle Werte außer den Laufzeiten.
 [Versuch und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/c799270/docs/benchmarks/declarative-halting.md#transfer-auf-ungesehene-verzögerungen)
+
+Gemeinsames Top-1-Training auf Verzögerung 4 und 16 wurde mit
+drei Seeds und nach Nutzfolgen disjunkten Datensplits geprüft.
+Ohne Positionshinweis gelang bei den vier ungesehenen
+Verzögerungen insgesamt eine vollständige Kopie in 180 adaptiven
+Testfällen. Mit einem Bias für beide trainierten Abstände gelangen
+adaptiv 43 von 45 Kopien bei Verzögerung 4 und 3 von 45 bei 16.
+Bei ungesehenen Abständen gelang in dieser Variante keine
+vollständige Kopie. Die vorherige Transfer-Auswertung wurde
+bis auf Laufzeiten unverändert reproduziert.
+[Versuch und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/9246f06/docs/benchmarks/declarative-halting.md#gemeinsames-training-auf-zwei-abrufabständen)
