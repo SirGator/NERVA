@@ -823,3 +823,12 @@ dem Testsplit erzielt die Basisvariante bei beiden
 Verzögerungen den niedrigsten mittleren Verlust. Keine
 Variante erreicht im Mittel die Zufallsreferenz der
 synthetischen Kopieraufgabe.
+
+Das [gepaarte CPU/CUDA-Profil](https://github.com/SirGator/Nerva-Token/blob/8ec2171/docs/benchmarks/associative-delayed-copy-cuda.md)
+misst dieselben vier trainierten Readouts über fünf Seeds. Bei
+Verzögerung 64 erreicht der Delta-Readout auf dem Ryzen 9 7900X
+im Median rund 236.000 Token/s und mit CUDA-Backbone auf der RTX
+3060 rund 25.000 Token/s. Die größte absolute Logit-Abweichung
+über alle Validierungssequenzen liegt bei 2,861 × 10⁻⁶.
+Der Kontextspeicher bleibt auf der CPU. Das Profil misst jeweils
+eine aktive Sequenz mit einem 32-Neuronen-Backbone.
