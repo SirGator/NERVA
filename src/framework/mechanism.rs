@@ -252,5 +252,8 @@ pub use fusion::{ElementwiseFusion, FusionError};
 mod compression;
 pub use compression::{BlockMean, BlockReconstruct, CompressedRow, CompressionError};
 
+mod affine_compression;
+pub use affine_compression::{AffineBlockRow, BlockAffine, BlockAffineReconstruct};
+
 mod selection;
 pub use selection::{ScatterSelected, SparseRow, TopK};

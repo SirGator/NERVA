@@ -79,3 +79,104 @@ fn composed_reconstruction_gradients_match_numerical_differences() {
         assert!((numeric - analytic).abs() < 0.0002);
     }
 }
+
+#[test]
+fn affine_compression_reconstructs_trends_and_keeps_singletons() {
+    use nerva::framework::mechanism::{BlockAffine, BlockAffineReconstruct};
+
+    let encoder = BlockAffine(NonZeroUsize::new(4).unwrap());
+    let signal = [1.0, 3.0, 5.0, 7.0, -2.0];
+    let row = encoder.transition(&signal, &()).unwrap().0;
+    assert_eq!(row.coefficients(), &[4.0, 3.0, -2.0]);
+    assert_eq!(row.original_width(), 5);
+    assert_eq!(encoder.encoded_width(5), 3);
+    assert_eq!(
+        BlockAffineReconstruct.transition(&row, &()).unwrap().0,
+        signal
+    );
+    assert_eq!(encoder.backward(5, &[1.0]), Err(CompressionError::Shape));
+    assert_eq!(
+        BlockAffineReconstruct.backward(&row, &[1.0]),
+        Err(CompressionError::Shape)
+    );
+    assert_eq!(
+        encoder.transition(&[f32::NAN], &()),
+        Err(CompressionError::NonFinite)
+    );
+
+    let a = [1.0, -1.0, 1.0, -1.0];
+    let b = [-1.0, 1.0, -1.0, 1.0];
+    let mean = BlockMean(NonZeroUsize::new(2).unwrap());
+    assert_eq!(
+        mean.transition(&a, &()).unwrap().0,
+        mean.transition(&b, &()).unwrap().0
+    );
+    let affine_a = encoder.transition(&a, &()).unwrap().0;
+    let affine_b = encoder.transition(&b, &()).unwrap().0;
+    assert_eq!(
+        affine_a.coefficients().len(),
+        mean.transition(&a, &()).unwrap().0.means().len()
+    );
+    assert_ne!(affine_a, affine_b);
+
+    // Equal output widths preserve different directions.
+    let a = [1.0, 0.0, -3.0, 2.0];
+    let b = [0.0; 4];
+    assert_eq!(
+        encoder.transition(&a, &()).unwrap().0,
+        encoder.transition(&b, &()).unwrap().0
+    );
+    assert_ne!(
+        mean.transition(&a, &()).unwrap().0,
+        mean.transition(&b, &()).unwrap().0
+    );
+}
+
+#[test]
+fn affine_codec_pullback_matches_centered_differences_in_a_plan() {
+    use nerva::framework::mechanism::{BlockAffine, BlockAffineReconstruct};
+
+    let mut registry = PortRegistry::default();
+    BlockAffine(NonZeroUsize::new(4).unwrap())
+        .register(&mut registry, "fit".into())
+        .unwrap();
+    BlockAffineReconstruct
+        .register(&mut registry, "reconstruct".into())
+        .unwrap();
+    let spec = PlanSpec::Sequence(vec![
+        PlanSpec::Call("fit".into()),
+        PlanSpec::Call("reconstruct".into()),
+    ]);
+    let plan = registry
+        .compile::<Vec<f32>, Vec<f32>>(&spec, ExecutionMode::TokenInference, 2)
+        .unwrap();
+    let row = vec![2.0, 4.0, -3.0, 8.0, 1.5, 0.5];
+    let seed = vec![1.0_f32, 0.5, -0.5, 0.3, 0.2, -0.7];
+    let (_, recording) = plan
+        .session()
+        .unwrap()
+        .run_for_backward(row.clone())
+        .unwrap();
+    let gradients = recording
+        .backward(Some(PortCotangent::new(seed.clone())), BTreeMap::new())
+        .unwrap();
+    let input = gradients.input.unwrap();
+    let analytic = input.get::<Vec<f32>>().unwrap();
+    let score = |input| {
+        plan.session()
+            .unwrap()
+            .run(input)
+            .unwrap()
+            .iter()
+            .zip(&seed)
+            .map(|(&value, &weight)| f64::from(value) * f64::from(weight))
+            .sum::<f64>()
+    };
+    for (index, &analytic) in analytic.iter().enumerate() {
+        let (mut plus, mut minus) = (row.clone(), row.clone());
+        plus[index] += 0.002;
+        minus[index] -= 0.002;
+        let delta = f64::from(plus[index] - minus[index]);
+        assert!(((score(plus) - score(minus)) / delta - f64::from(analytic)).abs() < 0.0002);
+    }
+}

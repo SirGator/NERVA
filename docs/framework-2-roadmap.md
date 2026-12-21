@@ -898,3 +898,19 @@ der unkomprimierte Readout kann die beiden Abfragen unterscheiden.
 Der Nachweis gilt für den eingefrorenen Cache. Er bestimmt weder
 die Kollisionshäufigkeit noch den Einfluss auf Token-Logits, die
 auch direkte Features und kontextabhängige Schreibvorgänge verwenden.
+
+`BlockAffine` speichert pro Block den Mittelwert und die
+Steigung entlang einer zentrierten linearen Achse. Ein
+Einzelwert benötigt nur den Mittelwert. `BlockAffineReconstruct`
+wertet diese Gerade an den ursprünglichen Positionen aus.
+Beide Mechanismen lassen sich mit lokalen Pullbacks in
+typisierten Plänen registrieren. Die Projektion und ihre
+Rückführung verwenden die tatsächliche Länge des Endblocks.
+
+Tests prüfen die Rekonstruktion einer linearen Folge und
+die Gradienten eines Plans mit verkürztem Endblock gegen
+zentrale Differenzen. Bei gleichem Budget von zwei Skalaren
+unterscheiden zwei Mittelwertblöcke und ein affiner Block
+jeweils verschiedene Eingabepaare. Der Vergleich prüft
+konstruierte Kollisionen. Die Token-Anbindung und die
+Auswertung auf trainierten Readouts stehen noch aus.
