@@ -1071,3 +1071,13 @@ materialisierten Trainingsplänen und führt den akzeptierten Plan
 bis zum SGD-Update aus. Die aktuelle Sprachmodellimplementierung von
 NERVA Token nutzt für ihren Backbone weiterhin `IterativeExecution`
 mit dessen eigenen Iterationsgrenzen.
+
+Der Lean-Satz `stays_within_budget` sichert die Obergrenze im
+abstrakten Kostenmodell für alle Zweigentscheidungen ab. Auch
+verschiedene Entscheidungen in aufeinanderfolgenden Wiederholungen
+sind abgedeckt. Das formale Beispiel mit zwei leeren Fork-Armen
+und 100 Wiederholungen ergibt wie der Rust-Regressionstest
+301 Knotenbesuche. Der Lean-Build `lake build Token` wurde geprüft.
+Die Umsetzung der Maschinenarithmetik bleibt durch die
+Rust-Überlauftests abgedeckt.
+[Lean-Nachweis](https://github.com/SirGator/NERVA_Math/blob/058ce33/Token/Execution/NodeBudget.lean)
