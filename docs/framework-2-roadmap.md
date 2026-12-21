@@ -324,8 +324,12 @@ Vor der Ausführung prüft der Plancompiler weiterhin Ports, Effekte
 und Aufrufbudget. Integrationstests verwenden denselben Fabriksatz
 für den normalen Trainingslauf und für einen geladenen Checkpoint.
 
-Die Bindung desselben Parameters über mehrere registrierte Namen
-bleibt offen.
+`PlanParameters::bind` verknüpft einen lokalen Parameternamen mit
+einer vorhandenen kanonischen Identität. Die Fabriken lesen darüber
+denselben Wert. SGD und AdamW summieren die Beiträge aller Bindungen
+unter dieser Identität und aktualisieren sie gemeinsam. Die
+Mechanismen besitzen weiterhin ihre jeweils eigenen Sitzungszustände.
+Grenzen und Optimiererhistorie liegen am kanonischen Parameter.
 
 ## Paket 12 – Checkpoint für deklaratives Plantraining
 
@@ -338,7 +342,11 @@ Identitäten, Hyperparameter und Momentwerte geprüft. Optimiererhistorie
 für einen zwischenzeitlich ersetzten Parameterwert wird beim Speichern
 ausgelassen. Der Wiederaufnahmetest vergleicht Parameter und
 Optimiererzustand nach dem nächsten Batch exakt mit dem durchgehenden
-Lauf.
+Lauf. Checkpoints mit Parameterbindungen verwenden Version 2 und
+speichern jede Bindung mit ihrem kanonischen Ziel. Version 1 bleibt
+für Tabellen ohne Bindungen les- und schreibbar. Ein Test prüft die
+Wiederaufnahme mit einem gemeinsam genutzten Parameter und genau
+einem AdamW-Historieneintrag.
 
 Der Checkpoint beschreibt eine Batchgrenze. Mechanismusimplementierungen,
 Ausführungsbudget, Datencursor, Zufallszustand außerhalb des Plans und

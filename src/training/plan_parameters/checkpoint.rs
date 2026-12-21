@@ -21,6 +21,8 @@ pub struct PlanTrainingCheckpoint(VersionedCheckpoint);
 enum VersionedCheckpoint {
     #[cfg_attr(feature = "checkpoint", serde(rename = "1"))]
     V1(Snapshot),
+    #[cfg_attr(feature = "checkpoint", serde(rename = "2"))]
+    V2(SharedSnapshot),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -34,6 +36,30 @@ struct Snapshot {
     completed_batches: u64,
     parameters: Vec<ParameterRecord>,
     adamw: Option<AdamRecord>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(
+    feature = "checkpoint",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(deny_unknown_fields)
+)]
+struct SharedSnapshot {
+    snapshot: Snapshot,
+    aliases: Vec<AliasRecord>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(
+    feature = "checkpoint",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(deny_unknown_fields)
+)]
+struct AliasRecord {
+    slot: String,
+    name: String,
+    target_slot: String,
+    target_name: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -167,18 +193,40 @@ impl PlanTrainingCheckpoint {
             history,
         });
 
-        Self(VersionedCheckpoint::V1(Snapshot {
+        let snapshot = Snapshot {
             plan,
             completed_batches,
             parameters: parameter_records,
             adamw,
+        };
+        if parameters.aliases.is_empty() {
+            return Self(VersionedCheckpoint::V1(snapshot));
+        }
+        let aliases = parameters
+            .aliases
+            .iter()
+            .flat_map(|(slot, row)| {
+                row.iter().map(|(name, target)| AliasRecord {
+                    slot: slot.clone(),
+                    name: name.clone(),
+                    target_slot: target.slot.clone(),
+                    target_name: target.name.clone(),
+                })
+            })
+            .collect();
+        Self(VersionedCheckpoint::V2(SharedSnapshot {
+            snapshot,
+            aliases,
         }))
     }
 
     /// Validate saved values and optimizer state before returning live
     /// objects. Compile the returned plan against the local registry.
     pub fn restore(self) -> Result<RestoredPlanTraining, PlanCheckpointError> {
-        let VersionedCheckpoint::V1(snapshot) = self.0;
+        let (snapshot, aliases) = match self.0 {
+            VersionedCheckpoint::V1(snapshot) => (snapshot, Vec::new()),
+            VersionedCheckpoint::V2(shared) => (shared.snapshot, shared.aliases),
+        };
         let mut parameters = PlanParameters::default();
         for record in snapshot.parameters {
             parameters
@@ -187,6 +235,27 @@ impl PlanTrainingCheckpoint {
                     record.name,
                     record.value,
                     record.lower..=record.upper,
+                )
+                .map_err(PlanCheckpointError::Parameter)?;
+        }
+        for alias in aliases {
+            if parameters
+                .canonical_parameter(&alias.target_slot, &alias.target_name)
+                .is_none()
+            {
+                return Err(PlanCheckpointError::Parameter(
+                    PlanParameterError::Unknown {
+                        slot: alias.target_slot,
+                        parameter: alias.target_name,
+                    },
+                ));
+            }
+            parameters
+                .bind(
+                    alias.slot,
+                    alias.name,
+                    &alias.target_slot,
+                    &alias.target_name,
                 )
                 .map_err(PlanCheckpointError::Parameter)?;
         }
@@ -221,7 +290,7 @@ impl AdamRecord {
                 second,
                 updates,
             } = record;
-            let Some(value) = parameters.value(&slot, &name) else {
+            let Some((_, _, parameter)) = parameters.canonical_parameter(&slot, &name) else {
                 return Err(PlanCheckpointError::UnknownMoment { slot, name });
             };
             if !first.is_finite() || !second.is_finite() || second < 0.0 || updates == 0 {
@@ -240,7 +309,7 @@ impl AdamRecord {
                             second,
                             count: updates,
                         },
-                        last_value: value,
+                        last_value: parameter.value,
                     });
                 }
                 Entry::Occupied(entry) => {

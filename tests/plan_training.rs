@@ -359,7 +359,7 @@ fn checkpoint_rejects_bad_versions_identities_and_moments() {
     ))
     .unwrap();
     let mut unknown_version = checkpoint.clone();
-    unknown_version["version"] = json!("2");
+    unknown_version["version"] = json!("9");
     assert!(serde_json::from_value::<PlanTrainingCheckpoint>(unknown_version).is_err());
     let mut invalid_moment = checkpoint.clone();
     invalid_moment["training"]["adamw"]["history"][0]["second"] = json!(-1.0);
@@ -462,4 +462,110 @@ fn factories_reuse_slot_configuration_and_keep_existing_sessions_isolated() {
         &[9.0]
     );
     assert_eq!(previous_session.run(vec![2.0]).unwrap().as_ref(), &[8.0]);
+}
+
+#[test]
+fn shared_parameter_collects_gradients_across_mechanism_slots() {
+    use nerva::training::PlanAdamW;
+
+    let mut parameters = PlanParameters::default();
+    parameters
+        .register("first", "weight", 0.5, 0.0..=1.0)
+        .unwrap();
+    parameters
+        .bind("second", "weight", "first", "weight")
+        .unwrap();
+    parameters
+        .bind("third", "scale", "second", "weight")
+        .unwrap();
+    assert_eq!(
+        parameters.canonical_name("third", "scale"),
+        Some(("first", "weight"))
+    );
+    assert!(matches!(
+        parameters.register("second", "weight", 0.75, 0.0..=1.0),
+        Err(PlanParameterError::Duplicate { .. })
+    ));
+    assert!(matches!(
+        parameters.bind("fourth", "weight", "fourth", "weight"),
+        Err(PlanParameterError::Unknown { .. })
+    ));
+
+    let (outputs, gradients) = run_batch(&parameters);
+    assert_eq!(outputs, [0.25, 0.5]);
+    assert!(
+        gradients
+            .iter()
+            .all(|plan| plan.parameters.iter().any(|call| call.name == "second"))
+    );
+
+    let updated = Sgd::new(0.05)
+        .unwrap()
+        .update_plan_parameters(&parameters, &gradients)
+        .unwrap();
+    for (slot, parameter) in [
+        ("first", "weight"),
+        ("second", "weight"),
+        ("third", "scale"),
+    ] {
+        assert!((updated.value(slot, parameter).unwrap() - 0.35).abs() < 1e-6);
+    }
+    let mut adamw = PlanAdamW::new(0.01, 0.9, 0.999, 1e-8, 0.0).unwrap();
+    let updated = adamw
+        .update_plan_parameters(&parameters, &gradients)
+        .unwrap();
+    assert_eq!(
+        updated.value("first", "weight"),
+        updated.value("second", "weight")
+    );
+    assert_eq!(adamw.parameter_updates("first", "weight"), 1);
+    assert_eq!(adamw.parameter_updates("second", "weight"), 0);
+}
+
+#[cfg(feature = "checkpoint")]
+#[test]
+fn checkpoint_v2_preserves_shared_bindings_and_one_optimizer_history() {
+    use nerva::training::{PlanAdamW, PlanCheckpointError, PlanTrainingCheckpoint};
+
+    let mut initial = PlanParameters::default();
+    initial.register("first", "weight", 0.5, 0.0..=1.0).unwrap();
+    initial.bind("second", "weight", "first", "weight").unwrap();
+    let mut optimizer = PlanAdamW::new(0.01, 0.9, 0.999, 1e-8, 0.1).unwrap();
+    let (_, batch) = run_batch(&initial);
+    let next = optimizer.update_plan_parameters(&initial, &batch).unwrap();
+    let spec = PlanDocument::V1(training_spec());
+    let saved = PlanTrainingCheckpoint::capture(spec.clone(), 1, &next, Some(&optimizer));
+    let json = serde_json::to_value(saved).unwrap();
+    assert_eq!(json["version"], "2");
+    assert_eq!(
+        json["training"]["snapshot"]["adamw"]["history"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    let mut invalid = json.clone();
+    invalid["training"]["aliases"][0]["target_slot"] = serde_json::json!("second");
+    assert!(matches!(
+        serde_json::from_value::<PlanTrainingCheckpoint>(invalid)
+            .unwrap()
+            .restore(),
+        Err(PlanCheckpointError::Parameter(
+            PlanParameterError::Unknown { .. }
+        ))
+    ));
+    let restored = serde_json::from_value::<PlanTrainingCheckpoint>(json)
+        .unwrap()
+        .restore()
+        .unwrap();
+    assert_eq!(restored.parameters, next);
+    assert_eq!(restored.plan, spec);
+    let mut resumed = restored.adamw.unwrap();
+    let (_, batch) = run_batch(&next);
+    let expected = optimizer.update_plan_parameters(&next, &batch).unwrap();
+    let actual = resumed
+        .update_plan_parameters(&restored.parameters, &batch)
+        .unwrap();
+    assert_eq!(actual, expected);
+    assert_eq!(resumed.parameter_updates("first", "weight"), 2);
 }
