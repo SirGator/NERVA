@@ -42,6 +42,29 @@ pub trait Mechanism {
     ) -> Result<(Self::Output, Self::State), Self::Error>;
 }
 
+impl<M: Mechanism + ?Sized> Mechanism for Box<M> {
+    type Input = M::Input;
+    type Output = M::Output;
+    type State = M::State;
+    type Error = M::Error;
+
+    fn effects(&self) -> Effects {
+        (**self).effects()
+    }
+
+    fn initial_state(&self) -> Result<Self::State, Self::Error> {
+        (**self).initial_state()
+    }
+
+    fn transition(
+        &self,
+        input: &Self::Input,
+        state: &Self::State,
+    ) -> Result<(Self::Output, Self::State), Self::Error> {
+        (**self).transition(input, state)
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum InstanceError<E> {
     ForbiddenEffects(Effects),
@@ -78,10 +101,7 @@ pub struct Instance<'a, M: Mechanism + ?Sized> {
 
 impl<'a, M: Mechanism + ?Sized> Instance<'a, M> {
     pub fn new(mechanism: &'a M, mode: ExecutionMode) -> Result<Self, InstanceError<M::Error>> {
-        let effects = mechanism.effects();
-        if !mode.allows(effects) {
-            return Err(InstanceError::ForbiddenEffects(effects));
-        }
+        check_effects(mechanism, mode)?;
         let state = mechanism
             .initial_state()
             .map_err(InstanceError::Mechanism)?;
@@ -93,7 +113,7 @@ impl<'a, M: Mechanism + ?Sized> Instance<'a, M> {
     }
 
     pub fn step(&mut self, input: &M::Input) -> Result<M::Output, InstanceError<M::Error>> {
-        self.check_effects()?;
+        check_effects(self.mechanism, self.mode)?;
         let (output, state) = self
             .mechanism
             .transition(input, &self.state)
@@ -103,7 +123,7 @@ impl<'a, M: Mechanism + ?Sized> Instance<'a, M> {
     }
 
     pub fn reset(&mut self) -> Result<(), InstanceError<M::Error>> {
-        self.check_effects()?;
+        check_effects(self.mechanism, self.mode)?;
         self.state = self
             .mechanism
             .initial_state()
@@ -114,14 +134,17 @@ impl<'a, M: Mechanism + ?Sized> Instance<'a, M> {
     pub fn state(&self) -> &M::State {
         &self.state
     }
+}
 
-    fn check_effects(&self) -> Result<(), InstanceError<M::Error>> {
-        let effects = self.mechanism.effects();
-        if self.mode.allows(effects) {
-            Ok(())
-        } else {
-            Err(InstanceError::ForbiddenEffects(effects))
-        }
+fn check_effects<M: Mechanism + ?Sized>(
+    mechanism: &M,
+    mode: ExecutionMode,
+) -> Result<(), InstanceError<M::Error>> {
+    let effects = mechanism.effects();
+    if mode.allows(effects) {
+        Ok(())
+    } else {
+        Err(InstanceError::ForbiddenEffects(effects))
     }
 }
 
@@ -185,3 +208,6 @@ impl<M> Registry<M> {
 mod normalization;
 #[cfg(feature = "tensor")]
 pub use normalization::AffineNormalization;
+
+mod plan;
+pub use plan::{Plan, PlanError, PlanSession, PlanSpec};

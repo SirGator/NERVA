@@ -10,7 +10,7 @@ gemeinsamen Stand fest.
 | --- | --- | --- |
 | 1 | Mechanismenkatalog, Fähigkeits- und Kompatibilitätsmatrix | [Bestandsaufnahme](framework-2-inventory.md) |
 | 2 | Verträge, Registrierung, typisierte Ports und Zustandsverwaltung | Typisierter Rust-Vertrag und erste Adapter geprüft, planübergreifende Verträge offen |
-| 3 | Deklarative Grammatik, Komposition und validierte Ausführungspläne | Offen, nach Paket 2 |
+| 3 | Deklarative Grammatik, Komposition und validierte Ausführungspläne | Sequenzen und begrenzte Rekurrenz geprüft, Verzweigung und heterogene Ports offen |
 | 4 | Zell-, Synapsen-, Routing- und Topologievarianten | Bestehende Varianten erfasst |
 | 5 | Austauschbare Gedächtnisfamilien | Bestehende Zellzustände und KV-Fenster erfasst |
 | 6 | Attention, Selektion, Kompression, Rekonstruktion und Fusion | Vorhandene Tensorpfade erfasst |
@@ -61,3 +61,24 @@ Der erste Adapter verwendet die vorhandenen RMSNorm- und LayerNorm-Kerne.
 Ein Integrationstest verkettet beide Adapter und vergleicht ihre
 Ausgaben mit den direkten Tensoraufrufen. Weitere Tests prüfen
 Instanzisolation, Reset, Fehlerzustand und Registrierungsgrenzen.
+
+## Paket 3 – Sequenz und begrenzte Rekurrenz
+
+`PlanSpec` beschreibt Aufrufe, Sequenzen und verschachtelte
+Wiederholungen. Der Compiler löst registrierte Namen auf, prüft die
+deklarierten Effekte und berechnet die maximale Aufrufzahl mit
+Überlaufprüfung. Die deklarative Schnittstelle verbindet derzeit
+Mechanismen, deren Ausgabe als Eingabetyp derselben Signatur nutzbar ist.
+Die Wiederholung reicht die jeweils letzte Ausgabe weiter und hat eine
+feste positive Grenze. Ein leerer Plan wirkt als Identität.
+
+Eine Sitzung hält pro registriertem Namen einen Zustand. Dieselbe
+Kennung teilt ihren Zustand über mehrere Aufrufe innerhalb der Sitzung.
+Separate Sitzungen bleiben isoliert. Scheitert ein späterer Aufruf,
+verwirft die Sitzung die vorgemerkten Zustände des gesamten Laufs.
+Externe Effekte unterliegen weiterhin dem Vertrag des Mechanismus.
+Der Integrationstest verwendet RMSNorm und LayerNorm aus dem Bestand
+und prüft zusätzlich Wiederholung, Reset und Rollback.
+
+Parallelzweige, bedingte Komposition, heterogene Portverbindungen und
+ein persistierbares Austauschformat bleiben offen.

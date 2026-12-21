@@ -128,5 +128,110 @@ fn registered_normalizations_can_be_chained_and_match_native_operations() {
             .forward(&expected, &scale, None, 0.001)
             .unwrap()
     );
+    use nerva::framework::mechanism::{Plan, PlanSpec};
+    let spec = PlanSpec::Sequence(vec![
+        PlanSpec::Call("rms".into()),
+        PlanSpec::Call("layer".into()),
+    ]);
+    let plan = Plan::compile(&spec, &registry, ExecutionMode::TokenInference, 2).unwrap();
+    assert_eq!(plan.session().unwrap().run(input.to_vec()).unwrap(), output);
     assert!(first.step(&[1.0]).is_err());
+}
+
+#[test]
+fn compiled_plan_reuses_state_across_bounded_calls_and_resets() {
+    use nerva::framework::mechanism::{Plan, PlanSpec};
+    use std::num::NonZeroUsize;
+
+    let mut registry = Registry::default();
+    for name in ["a", "b"] {
+        registry
+            .register(name.into(), Accumulator(Effects::default()))
+            .unwrap();
+    }
+    let spec = PlanSpec::Sequence(vec![
+        PlanSpec::Repeat {
+            count: NonZeroUsize::new(2).unwrap(),
+            body: Box::new(PlanSpec::Call("a".into())),
+        },
+        PlanSpec::Call("b".into()),
+    ]);
+    let plan = Plan::compile(&spec, &registry, ExecutionMode::TokenInference, 3).unwrap();
+    assert_eq!(plan.calls_per_run(), 3);
+    let mut session = plan.session().unwrap();
+    assert_eq!(session.run(2), Ok(4));
+    assert_eq!(session.run(1), Ok(14));
+    assert_eq!(plan.session().unwrap().run(2), Ok(4));
+    session.reset().unwrap();
+    assert_eq!(session.run(2), Ok(4));
+}
+
+#[test]
+fn plan_validation_and_late_error_preserve_session_state() {
+    use nerva::framework::mechanism::{Plan, PlanError, PlanSpec};
+    use std::num::NonZeroUsize;
+
+    let mut registry = Registry::default();
+    for name in ["a", "b"] {
+        registry
+            .register(name.into(), Accumulator(Effects::default()))
+            .unwrap();
+    }
+    registry
+        .register(
+            "unsafe".into(),
+            Accumulator(Effects {
+                autonomous: true,
+                ..Effects::default()
+            }),
+        )
+        .unwrap();
+    let mode = ExecutionMode::TokenInference;
+    for (name, error) in [
+        ("missing", PlanError::UnknownMechanism("missing".into())),
+        (
+            "unsafe",
+            PlanError::ForbiddenEffects {
+                name: "unsafe".into(),
+                effects: Effects {
+                    autonomous: true,
+                    ..Effects::default()
+                },
+            },
+        ),
+    ] {
+        assert_eq!(
+            Plan::compile(&PlanSpec::Call(name.into()), &registry, mode, 2).err(),
+            Some(error)
+        );
+    }
+    let spec = PlanSpec::Sequence(vec![PlanSpec::Call("a".into()), PlanSpec::Call("b".into())]);
+    assert_eq!(
+        Plan::compile(&spec, &registry, mode, 1).err(),
+        Some(PlanError::CallBudgetExceeded)
+    );
+    let huge = |body| PlanSpec::Repeat {
+        count: NonZeroUsize::MAX,
+        body: Box::new(body),
+    };
+    assert_eq!(
+        Plan::compile(
+            &huge(huge(PlanSpec::Call("a".into()))),
+            &registry,
+            mode,
+            usize::MAX
+        )
+        .err(),
+        Some(PlanError::CallBudgetExceeded),
+    );
+    let identity = Plan::compile(&huge(PlanSpec::Sequence(vec![])), &registry, mode, 0).unwrap();
+    assert_eq!(identity.session().unwrap().run(7), Ok(7));
+    let plan = Plan::compile(&spec, &registry, mode, 2).unwrap();
+    let mut session = plan.session().unwrap();
+    assert_eq!(session.run(100), Ok(100));
+    assert_eq!(
+        session.run(100),
+        Err(InstanceError::Mechanism("state overflow"))
+    );
+    assert_eq!(session.run(1), Ok(201));
 }
