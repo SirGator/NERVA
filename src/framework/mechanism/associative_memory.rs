@@ -20,14 +20,25 @@ impl AsRef<[f32]> for AssociativeState {
     }
 }
 
-/// A fixed-size linear associative memory. A write applies
-/// A' = retention * A + value * key^T. A read returns A' * query.
-/// Without a write the query uses A and leaves it unchanged.
-/// Keys and queries are supplied by the caller, including any normalization.
+/// Rule for writing an association after applying retention.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AssociativeWriteRule {
+    /// Add the outer product of the supplied value and key.
+    #[default]
+    Additive,
+    /// Correct the retained prediction using the residual and the smooth
+    /// divisor `1 + ||key||²`. A zero key leaves only the retention step.
+    Delta,
+}
+
+/// A fixed-size linear associative memory. A read returns the product
+/// of the updated matrix and the query. Without a write the query uses
+/// the previous matrix unchanged.
 pub struct LinearAssociativeMemory {
     key_width: NonZeroUsize,
     value_width: NonZeroUsize,
     retention: f32,
+    rule: AssociativeWriteRule,
     state_width: usize,
 }
 
@@ -49,8 +60,38 @@ impl LinearAssociativeMemory {
             key_width,
             value_width,
             retention,
+            rule: AssociativeWriteRule::Additive,
             state_width,
         })
+    }
+
+    pub fn with_write_rule(mut self, rule: AssociativeWriteRule) -> Self {
+        self.rule = rule;
+        self
+    }
+
+    fn write_divisor(&self, key: &[f32]) -> f64 {
+        match self.rule {
+            AssociativeWriteRule::Additive => 1.0,
+            AssociativeWriteRule::Delta => {
+                1.0 + key.iter().map(|&x| f64::from(x).powi(2)).sum::<f64>()
+            }
+        }
+    }
+
+    fn write_coefficient(&self, value: f32, key: &[f32], previous: &[f32], divisor: f64) -> f64 {
+        let residual = match self.rule {
+            AssociativeWriteRule::Additive => f64::from(value),
+            AssociativeWriteRule::Delta => {
+                let prediction = previous
+                    .iter()
+                    .zip(key)
+                    .map(|(&weight, &feature)| f64::from(weight) * f64::from(feature))
+                    .sum::<f64>();
+                f64::from(value) - f64::from(self.retention) * prediction
+            }
+        };
+        residual / divisor
     }
 
     pub fn retention(&self) -> f32 {
@@ -74,14 +115,15 @@ impl LinearAssociativeMemory {
         validate_row(&association.value, self.value_width.get())?;
         let retention = f64::from(self.retention);
         let mut next = Vec::with_capacity(self.state_width);
+        let divisor = self.write_divisor(&association.key);
         for (&value, previous) in association
             .value
             .iter()
             .zip(state.0.chunks_exact(self.key_width.get()))
         {
+            let write = self.write_coefficient(value, &association.key, previous, divisor);
             for (&key, &coefficient) in association.key.iter().zip(previous) {
-                let updated =
-                    retention.mul_add(f64::from(coefficient), f64::from(value) * f64::from(key));
+                let updated = retention.mul_add(f64::from(coefficient), write * f64::from(key));
                 next.push(finite_f32(updated)?);
             }
         }
@@ -190,21 +232,35 @@ impl DifferentiableMechanism for LinearAssociativeMemory {
             let mut key = vec![0.0; self.key_width.get()];
             let mut value = vec![0.0; self.value_width.get()];
             let mut retention = 0.0;
+            let divisor = self.write_divisor(&association.key);
+            let r = f64::from(self.retention);
+            let width = self.key_width.get();
             for (row, (gradient, &written_value)) in
                 value.iter_mut().zip(&association.value).enumerate()
             {
-                let start = row * self.key_width.get();
+                let start = row * width;
+                let previous_row = &previous.0[start..start + width];
+                let state_row = &mut state[start..start + width];
+                let write =
+                    self.write_coefficient(written_value, &association.key, previous_row, divisor);
+                *gradient = state_row
+                    .iter()
+                    .zip(&association.key)
+                    .map(|(&seed, &feature)| seed * f64::from(feature))
+                    .sum::<f64>()
+                    / divisor;
                 for (column, accumulation) in key.iter_mut().enumerate() {
-                    let index = start + column;
-                    let coefficient = state[index];
-                    *accumulation += coefficient * f64::from(written_value);
-                    *gradient += coefficient * f64::from(association.key[column]);
-                    retention += coefficient * f64::from(previous.0[index]);
+                    let old_weight = f64::from(previous_row[column]);
+                    let feature = f64::from(association.key[column]);
+                    let mut coefficient = state_row[column];
+                    *accumulation += coefficient * write;
+                    if self.rule == AssociativeWriteRule::Delta {
+                        *accumulation -= *gradient * (r * old_weight + 2.0 * write * feature);
+                        coefficient -= *gradient * feature;
+                    }
+                    retention += coefficient * old_weight;
+                    state_row[column] = r * coefficient;
                 }
-            }
-            // Convert only after all terms have been accumulated.
-            for coefficient in &mut state {
-                *coefficient *= f64::from(self.retention);
             }
             Some(AssociationWriteGradients {
                 key: key.into_iter().map(finite_f32).collect::<Result<_, _>>()?,

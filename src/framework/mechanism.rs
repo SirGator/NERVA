@@ -239,6 +239,7 @@ pub use window_memory::{WindowMemory, WindowMemoryGradient};
 mod associative_memory;
 pub use associative_memory::{
     AssociationWriteGradients, AssociativeGradients, AssociativeInput, AssociativeState,
+    AssociativeWriteRule,
     LinearAssociativeMemory,
 };
 

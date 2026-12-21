@@ -189,3 +189,83 @@ fn reverse_steps_propagate_later_reads_and_writes() {
     assert!((value_gradient - first_write.value[0]).abs() < 0.0002);
     assert!((retention_gradient - first_write.retention - last_write.retention).abs() < 0.0002);
 }
+
+#[test]
+fn delta_write_corrects_repeated_keys_and_preserves_orthogonal_values() {
+    use nerva::framework::mechanism::AssociativeWriteRule;
+
+    let memory =
+        LinearAssociativeMemory::new(NonZeroUsize::new(2).unwrap(), NonZeroUsize::MIN, 1.0)
+            .unwrap()
+            .with_write_rule(AssociativeWriteRule::Delta);
+    let initial = memory.initial_state().unwrap();
+    let (first, state) = memory
+        .transition(&request(&[2.0, 0.0], Some((&[2.0, 0.0], &[1.0]))), &initial)
+        .unwrap();
+    assert_eq!(first, [0.8]);
+    let (_, state) = memory
+        .transition(&request(&[2.0, 0.0], Some((&[0.0, 2.0], &[4.0]))), &state)
+        .unwrap();
+    let (corrected, state) = memory
+        .transition(&request(&[2.0, 0.0], Some((&[2.0, 0.0], &[-1.0]))), &state)
+        .unwrap();
+    assert!((corrected[0] + 0.64).abs() < 1e-6);
+    let (orthogonal, _) = memory
+        .transition(&request(&[0.0, 2.0], None), &state)
+        .unwrap();
+    assert_eq!(orthogonal, [3.2]);
+    let (zero_write, _) = memory
+        .transition(&request(&[0.0, 2.0], Some((&[0.0, 0.0], &[99.0]))), &state)
+        .unwrap();
+    assert_eq!(zero_write, orthogonal);
+}
+
+#[test]
+fn delta_write_pullback_matches_centered_differences() {
+    use nerva::framework::mechanism::{AssociativeWriteRule, DifferentiableMechanism};
+
+    let width = NonZeroUsize::new(2).unwrap();
+    let value_width = NonZeroUsize::MIN;
+    let base = LinearAssociativeMemory::new(width, value_width, 1.0).unwrap();
+    let initial = base.initial_state().unwrap();
+    let seeds = [0.7, -0.2];
+    let evaluate = |p: [f32; 8]| {
+        let (_, prior) = base
+            .transition(&request(&[0.0, 0.0], Some((&p[..2], &[1.0]))), &initial)
+            .unwrap();
+        let memory = LinearAssociativeMemory::new(width, value_width, p[2])
+            .unwrap()
+            .with_write_rule(AssociativeWriteRule::Delta);
+        let input = request(&p[6..], Some((&p[3..5], &p[5..6])));
+        let (output, state) = memory.transition(&input, &prior).unwrap();
+        let loss = 0.6 * output[0] + seeds[0] * state.as_ref()[0] + seeds[1] * state.as_ref()[1];
+        let gradients = memory.backward(&input, &prior, &[0.6], &seeds).unwrap();
+        let write = gradients.write.unwrap();
+        (
+            loss,
+            [
+                gradients.previous_state[0],
+                gradients.previous_state[1],
+                write.retention,
+                write.key[0],
+                write.key[1],
+                write.value[0],
+                gradients.query[0],
+                gradients.query[1],
+            ],
+        )
+    };
+    let parameters = [0.3, -0.5, 0.72, 0.8, -0.2, 1.1, 0.25, 0.9];
+    let (_, analytic) = evaluate(parameters);
+    let delta = 0.001;
+    for (index, expected) in analytic.into_iter().enumerate() {
+        let (mut plus, mut minus) = (parameters, parameters);
+        plus[index] += delta;
+        minus[index] -= delta;
+        let numeric = (evaluate(plus).0 - evaluate(minus).0) / (plus[index] - minus[index]);
+        assert!(
+            (numeric - expected).abs() < 0.0002,
+            "index {index}: {numeric} vs {expected}"
+        );
+    }
+}

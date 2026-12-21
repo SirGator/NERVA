@@ -2,9 +2,9 @@ use nerva::{
     compute::tensor::attention::{AttentionError, DiscardedMassBudget, KeyValueWindow},
     experiment::architecture_search::{ArchitectureSpace, Objectives, pareto_frontier},
     framework::mechanism::{
-        AssociativeInput, ExecutionMode, KeyValueRow, LinearAssociativeMemory, MemoryError,
-        PlanSpec, PortRegistry, TypedPlan, WindowAttention, WindowAttentionInput,
-        WindowAttentionSelection, WindowMemory,
+        AssociativeInput, AssociativeWriteRule, ExecutionMode, KeyValueRow,
+        LinearAssociativeMemory, MemoryError, PlanSpec, PortRegistry, TypedPlan, WindowAttention,
+        WindowAttentionInput, WindowAttentionSelection, WindowMemory,
     },
 };
 use std::{borrow::Borrow, collections::BTreeMap, error::Error, num::NonZeroUsize, rc::Rc};
@@ -102,7 +102,7 @@ fn evaluate<E: Error + 'static>(
 
 enum RecallPlan<'r, 'a> {
     Window(TypedPlan<'r, 'a, Step, Vec<f32>, AttentionError>),
-    Associative(TypedPlan<'r, 'a, Step, Vec<f32>, MemoryError>),
+    Associative(TypedPlan<'r, 'a, Step, Vec<f32>, MemoryError>, f32),
 }
 
 impl RecallPlan<'_, '_> {
@@ -110,16 +110,14 @@ impl RecallPlan<'_, '_> {
         let dataset = samples(seed);
         match self {
             Self::Window(plan) => evaluate(plan, dataset, 1.0),
-            // The readout from a single matching write has magnitude
-            // WIDTH * 4 because each query/key coordinate is ±2.
-            Self::Associative(plan) => evaluate(plan, dataset, 1.0 / (4 * WIDTH) as f32),
+            Self::Associative(plan, scale) => evaluate(plan, dataset, *scale),
         }
     }
 
     fn calls_per_step(&self) -> usize {
         match self {
             Self::Window(plan) => plan.calls_per_run(),
-            Self::Associative(plan) => plan.calls_per_run(),
+            Self::Associative(plan, _) => plan.calls_per_run(),
         }
     }
 }
@@ -129,10 +127,14 @@ fn call(name: &str) -> PlanSpec {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let compare_associative = match std::env::args().nth(1).as_deref() {
-        None => false,
-        Some("--include-associative") => true,
-        Some(_) => return Err("select --include-associative or omit the option".into()),
+    let mode = std::env::args().nth(1);
+    let (compare_associative, compare_delta) = match mode.as_deref() {
+        None => (false, false),
+        Some("--include-associative") => (true, false),
+        Some("--include-delta") => (true, true),
+        Some(_) => {
+            return Err("select --include-associative, --include-delta, or omit the option".into());
+        }
     };
     let mut registry = PortRegistry::default();
     let window_names: Vec<_> = WINDOWS
@@ -209,26 +211,34 @@ fn main() -> Result<(), Box<dyn Error>> {
         ));
     }
     if compare_associative {
-        let alternatives = [
-            ("associative-0.90", 0.90),
-            ("associative-0.97", 0.97),
-            ("associative-1.00", 1.0),
+        let mut alternatives = vec![
+            ("associative-0.90", 0.90, AssociativeWriteRule::Additive),
+            ("associative-0.97", 0.97, AssociativeWriteRule::Additive),
+            ("associative-1.00", 1.0, AssociativeWriteRule::Additive),
         ];
-        for (name, retention) in alternatives {
+        if compare_delta {
+            alternatives.extend([
+                ("delta-0.90", 0.90, AssociativeWriteRule::Delta),
+                ("delta-0.97", 0.97, AssociativeWriteRule::Delta),
+                ("delta-1.00", 1.0, AssociativeWriteRule::Delta),
+            ]);
+        }
+        for &(name, retention, rule) in &alternatives {
             associative_registry.register_borrowed::<Step, _>(
                 name.into(),
                 LinearAssociativeMemory::new(
                     NonZeroUsize::new(WIDTH).unwrap(),
                     NonZeroUsize::MIN,
                     retention,
-                )?,
+                )?
+                .with_write_rule(rule),
             )?;
         }
         let space = ArchitectureSpace {
             template: call("associative"),
             choices: BTreeMap::from([(
                 "associative".into(),
-                alternatives.iter().map(|(name, _)| call(name)).collect(),
+                alternatives.iter().map(|(name, _, _)| call(name)).collect(),
             )]),
         };
         for candidate in space.candidates(alternatives.len())? {
@@ -237,8 +247,14 @@ fn main() -> Result<(), Box<dyn Error>> {
                 ExecutionMode::TokenInference,
                 1,
             )?;
-            let method = alternatives[candidate.choices["associative"]].0;
-            plans.push((RecallPlan::Associative(plan), 0, method, WIDTH, ROWS));
+            let (method, _, rule) = alternatives[candidate.choices["associative"]];
+            // The additive write scales a perfect match by ||key||².
+            // Delta instead writes a correction in the value's own scale.
+            let scale = match rule {
+                AssociativeWriteRule::Additive => 1.0 / (4 * WIDTH) as f32,
+                AssociativeWriteRule::Delta => 1.0,
+            };
+            plans.push((RecallPlan::Associative(plan, scale), 0, method, WIDTH, ROWS));
         }
     }
     let mut results = Vec::new();

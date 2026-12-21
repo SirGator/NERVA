@@ -756,3 +756,17 @@ Kapazität 8. Das volle KV-Fenster erzielt den niedrigsten Fehler.
 Bei höherer assoziativer Retention steigt die Testgenauigkeit
 des Vorzeichens, während sich der MSE bei fester Ausgabeskala
 verschlechtert.
+
+`LinearAssociativeMemory` bietet mit `AssociativeWriteRule::Delta`
+eine fehlerkorrigierende Schreibregel auf derselben Matrix wie der
+additive Speicher. Die Regel zieht die Vorhersage mit dem
+Schreibschlüssel vom Zielwert ab und skaliert das korrigierende
+äußere Produkt durch `1 + ||key||²`. Tests prüfen wiederholte
+Schlüssel, orthogonale Schlüssel, den Nullschlüssel und die
+Ableitungen einschließlich des Folgezustandssignals.
+
+Der [gepaarte Abrufvergleich](experiments/delta-architecture-search.md)
+ergänzt den bestehenden Suchraum um drei Delta-Varianten. Alle
+drei senken gegenüber der jeweiligen additiven Referenz den MSE
+und verringern zugleich die Vorzeichengenauigkeit. Der
+zusätzliche Schreibaufwand ist separat dokumentiert.
