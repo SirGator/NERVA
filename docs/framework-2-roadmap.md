@@ -1245,3 +1245,16 @@ Im erneuten CPU-Kopierprofil blieben alle 60 Qualitätszeilen
 Batch-Auswertung lag gegenüber der vorherigen Messung je
 Testgruppe median rund 2 bis 5 Prozent niedriger. Die
 Framework-Stände wurden in getrennten Release-Läufen gemessen.
+
+`DeclarativeReadout` wählt zwischen Backbone, mehrskaligem
+State-Space-Speicher und assoziativem Gedächtnis. Der
+assoziative Zweig setzt die vorhandene Schlüsselprojektion
+und das lineare Gedächtnis als Sequenz in einen Fork/Join.
+Er unterstützt vollständige, blockweise gemittelte und
+affine Schlüssel sowie additive und Delta-Schreibregeln.
+Die Token-Funktionen für Generierung, Suffix-Scoring und
+Batch-Auswertung nutzen denselben Kompilierungspfad mit
+beiden Ausführungsbudgets. Der native Pfad und der deklarative
+Plan lieferten im Integrationstest dieselben Sequenzberichte
+und generierten Token für alle sechs getesteten Kombinationen.
+[Token-Implementierung](https://github.com/SirGator/Nerva-Token/commit/76b7d4b)
