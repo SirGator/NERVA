@@ -1429,3 +1429,14 @@ gesamte rekurrente Sequenz wären zusätzlich Schranken
 für die Zustandsübergänge nötig.
 `lake build Token` war erfolgreich.
 [Lean-Nachweis](https://github.com/SirGator/NERVA_Math/commit/370601a)
+
+Der Gate-Vergleich ergänzt die harte RMS-Schwelle um ein
+weiches Gate und eine feste 50:50-Mischung. Beide
+Mischvarianten aktualisieren denselben Speicher bei jedem Token.
+Zentrum und Breite des weichen Gates stammen ausschließlich aus
+Trainingsmerkmalen. In 150 Ergebniszeilen reproduziert der Lauf
+die bisherigen Referenzen. Das weiche Gate erzielt durchgehend
+einen geringeren Testverlust als die harte Route, aber einen
+höheren Verlust und mehr CPU-Aufwand als die feste Mischung.
+Der ständig aktive Speicher bleibt beim Testverlust vorn.
+[Messprotokoll und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/30c93f5/docs/benchmarks/declarative-context-routed.md#weiches-gate-und-feste-mischung)
