@@ -2302,3 +2302,16 @@ bekannter Wörter beim Prosatraining von 220/874 auf
 171 auf 313 von 5.490 zu. Der Pilot trennt Bücher nach
 Split und enthält Prüfsummen der Aufbereitung.
 [Prosaversuch, Korpusmanifest und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/13d9152/docs/benchmarks/text-pilot.md#englischer-prosapilot-mit-getrennten-büchern)
+
+Der Token-Textpilot setzt das Training aus einem
+Optimizer-Checkpoint fort. Ein geteilter 32-Update-Lauf
+reproduziert den durchgehenden Lauf bis auf die Bytes
+beider Modellarchive. Auf dem Prosakorpus ergibt die
+Fortsetzung von 2.048 auf 4.096 Updates über drei Seeds
+2,1988 statt 2,2451 Nats pro Zeichen. Bei 4.096 Updates
+liegen Transformer und Bigramm bei 2,3661 und 2,3283.
+Die Sampling-Proben enthalten mehr verschiedene bekannte
+Wörter (427/1.119 statt 361/1.123) und weniger wiederholte
+Vierergruppen (187 statt 313 von 5.490). Wortfragmente
+bleiben sichtbar.
+[Wiederaufnahme und Prosamessung](https://github.com/SirGator/Nerva-Token/blob/e127919/docs/benchmarks/text-pilot.md#prosatraining-aus-dem-checkpoint-fortsetzen)
