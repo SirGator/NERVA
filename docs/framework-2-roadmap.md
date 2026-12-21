@@ -2229,3 +2229,15 @@ auf 62 von 1.647 und verschiedene bekannte Wörter
 von 46/183 auf 28/181. Der Export lädt die gelernten
 Offsets und reproduziert den Präfixverlust exakt.
 [Versuch und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/03b22a7/docs/benchmarks/text-pilot.md#lernbare-zustandsfaktoren-auf-dem-zwölf-dokumente-korpus)
+
+Der Token-Textpilot prüft mit `--probe-memory` den
+deklarativen Mehrskalen-Readout auf eingefrorenen Modellen.
+Der Gedächtnisanteil wird auf dem vollständigen
+Validierungsdokument gewählt. Auf 15.015 Testvorhersagen
+je Seed sinkt der mittlere Verlust für drei Seeds von
+2,483342 auf 2,479126 Nats pro Zeichen. Bei einem Anteil
+von 0,35 steigt der Validierungsverlust für alle Seeds.
+Die Messung betrifft vorgegebenen Kontext und begrenzte
+Fenster. Freie Generierung mit Mehrskalen-Readout bleibt
+offen.
+[Mehrskalen-Probe und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/e0916b2/docs/benchmarks/text-pilot.md#mehrskalen-gedächtnis-auf-eingefrorenen-textmodellen)
