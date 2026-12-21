@@ -17,7 +17,7 @@ gemeinsamen Stand fest.
 | 7 | Kombinierbare Lern-, Entwicklungs- und Phasenregeln | Registrierte Pullbacks und benannte Parameter für SGD und AdamW über zusammengesetzte Pläne |
 | 8 | Kompositionsalgebra, Kompatibilität, Stabilität, Terminierung, Gradientenfluss, Informationsverlust und Kosten in Lean | Vorhandene Beweisfamilien erfasst |
 | 9 | Wirkungen, Nebenwirkungen, Wechselwirkungen und Trade-offs | Bestehende Versuche als Referenz |
-| 10 | Reproduzierbare Generierung, Ablationen und Pareto-Optimierung | Automatisierte Generierung und Auswertung offen |
+| 10 | Reproduzierbare Generierung, Ablationen und Pareto-Optimierung | Deterministische Plansuche und Pareto-Auswahl implementiert |
 | 11 | CPU-, CUDA-, Sparse-, Dense- und Tensor-Ausführung | Erst ausgewählte validierte Architekturen optimieren |
 | 12 | Archive, Quantisierung, Export, Diagnostik und Skalierung | Versionierter Checkpoint für deklaratives Plantraining umgesetzt |
 
@@ -214,8 +214,7 @@ Der [reproduzierbare Abrufversuch](experiments/memory-recall.md)
 vergleicht KV-Fenster und State-Space-Speicher mit identischem
 Nutzdatenbudget, fünf Seeds, getrennten Datensplits und gleichen
 Decoderbudgets. Rohdaten dokumentieren die Unterschiede innerhalb
-und außerhalb des Fensters. Sprachmodellvergleiche und
-Architektursuche bleiben offen.
+und außerhalb des Fensters. Sprachmodellvergleiche sind in den folgenden Abschnitten dokumentiert.
 
 ## Paket 7 – Reverse-Mode für Speicherübergänge
 
@@ -382,3 +381,19 @@ Das Ergebnis auf kurzen Sätzen überträgt sich damit in diesem
 Versuch nicht auf zuverlässigen verzögerten Abruf.
 Größere Trainingsbudgets, weitere Speicherfamilien und
 Skalierungsmessungen bleiben offen.
+
+### Deklarative Architektursuche
+
+`ArchitectureSpace` erzeugt bis zur angegebenen Kandidatengrenze
+deterministisch alle Kombinationen benannter Alternativen. Dieselbe
+Wahl gilt für alle Aufrufe einer Kennung im Ausgangsplan.
+Leere Sequenzen ermöglichen eine Ablation. Kandidaten werden über
+den vorhandenen Plancompiler validiert. `pareto_frontier` minimiert
+Validierungsverlust und ganzzahlige Ressourcenwerte komponentenweise.
+Gleichwertige Kandidaten bleiben erhalten.
+
+Das [Beispiel mit sechs Speicherplänen](experiments/memory-architecture-search.md)
+wählt auf Validierungsdaten zwischen Fehler, Aufrufzahl und
+Zustandsgröße. Die Testdaten werden erst danach ausgewertet.
+Automatische Suche über trainierte Token-Architekturen und
+real gemessene Ressourcen bleiben offen.

@@ -1,5 +1,6 @@
 //! Reproducible construction and execution of NERVA experiments.
 
+pub mod architecture_search;
 mod bit_world;
 mod comparison;
 pub mod m0;

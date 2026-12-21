@@ -1,0 +1,7 @@
+first,second,calls,state_values,validation_mse,test_mse,pareto
+0,0,0,0,0.318492,0.320926,true
+0,1,2,1,0.461109,0.459316,false
+1,0,2,1,0.145385,0.144229,true
+1,1,4,2,0.553346,0.551809,false
+2,0,2,1,0.168916,0.166969,false
+2,1,4,2,0.718872,0.717410,false

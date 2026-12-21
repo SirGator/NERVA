@@ -59,7 +59,6 @@ pub enum PlanSpec {
 
 const MAX_PLAN_DEPTH: usize = 64;
 
-#[cfg(feature = "training")]
 impl PlanSpec {
     pub(crate) fn referenced_calls(&self) -> Result<BTreeSet<&str>, PlanError> {
         let mut names = BTreeSet::new();
