@@ -235,3 +235,62 @@ fn plan_validation_and_late_error_preserve_session_state() {
     );
     assert_eq!(session.run(1), Ok(201));
 }
+
+#[test]
+fn branch_resolves_both_paths_and_advances_only_the_selected_state() {
+    use nerva::framework::mechanism::{Plan, PlanError, PlanSpec, Predicate};
+
+    let mut registry = Registry::default();
+    for name in ["odd", "even"] {
+        registry
+            .register(name.into(), Accumulator(Effects::default()))
+            .unwrap();
+    }
+    let mut predicates: Registry<Box<Predicate<'_, Accumulator>>> = Registry::default();
+    predicates
+        .register(
+            "odd".into(),
+            Box::new(|value| {
+                if *value == 255 {
+                    return Err("decision failed");
+                }
+                Ok(value % 2 == 1)
+            }),
+        )
+        .unwrap();
+    let spec = PlanSpec::Branch {
+        predicate: "odd".into(),
+        when_true: Box::new(PlanSpec::Call("odd".into())),
+        when_false: Box::new(PlanSpec::Call("even".into())),
+    };
+    let mode = ExecutionMode::TokenInference;
+    assert_eq!(
+        Plan::compile(&spec, &registry, mode, 2).err(),
+        Some(PlanError::UnknownPredicate("odd".into()))
+    );
+    assert_eq!(
+        Plan::compile_with_predicates(&spec, &registry, &predicates, mode, 1).err(),
+        Some(PlanError::CallBudgetExceeded)
+    );
+    let plan = Plan::compile_with_predicates(&spec, &registry, &predicates, mode, 2).unwrap();
+    assert_eq!(plan.calls_per_run(), 2);
+    let mut session = plan.session().unwrap();
+    assert_eq!(session.run(3), Ok(3));
+    assert_eq!(session.run(2), Ok(2));
+    assert_eq!(
+        session.run(255),
+        Err(InstanceError::Mechanism("decision failed"))
+    );
+    assert_eq!(session.run(5), Ok(8));
+    assert_eq!(session.run(4), Ok(6));
+
+    let invalid = PlanSpec::Branch {
+        predicate: "odd".into(),
+        when_true: Box::new(PlanSpec::Call("odd".into())),
+        when_false: Box::new(PlanSpec::Call("absent".into())),
+    };
+    assert_eq!(
+        Plan::compile_with_predicates(&invalid, &registry, &predicates, mode, 2).err(),
+        Some(PlanError::UnknownMechanism("absent".into())),
+    );
+}

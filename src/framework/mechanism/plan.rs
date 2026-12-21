@@ -1,4 +1,4 @@
-//! Declarative sequential composition and bounded recurrence.
+//! Declarative sequential composition, bounded recurrence and branching.
 
 use super::{Effects, ExecutionMode, InstanceError, Mechanism, Registry, check_effects};
 use std::{borrow::Borrow, collections::BTreeMap, error::Error, fmt, num::NonZeroUsize};
@@ -8,15 +8,26 @@ use std::{borrow::Borrow, collections::BTreeMap, error::Error, fmt, num::NonZero
 pub enum PlanSpec {
     Call(String),
     Sequence(Vec<Self>),
+    Branch {
+        predicate: String,
+        when_true: Box<Self>,
+        when_false: Box<Self>,
+    },
     Repeat {
         count: NonZeroUsize,
         body: Box<Self>,
     },
 }
 
+/// A read-only decision over the current typed value. Implementations must
+/// not mutate external state. One invocation consumes one call-budget unit.
+pub type Predicate<'a, M> =
+    dyn Fn(&<M as Mechanism>::Input) -> Result<bool, <M as Mechanism>::Error> + 'a;
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum PlanError {
     UnknownMechanism(String),
+    UnknownPredicate(String),
     ForbiddenEffects { name: String, effects: Effects },
     CallBudgetExceeded,
     NestingTooDeep,
@@ -26,6 +37,7 @@ impl fmt::Display for PlanError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::UnknownMechanism(name) => write!(formatter, "unknown mechanism {name}"),
+            Self::UnknownPredicate(name) => write!(formatter, "unknown predicate {name}"),
             Self::ForbiddenEffects { name, effects } => {
                 write!(formatter, "forbidden effects for {name}: {effects:?}")
             }
@@ -41,13 +53,15 @@ enum Node {
     Call(usize),
     Sequence(Vec<Self>),
     Repeat(NonZeroUsize, Box<Self>),
+    Branch(usize, Box<Self>, Box<Self>),
 }
 
 /// A validated plan over one compatible port signature. Compilation
 /// resolves all names and proves a finite upper bound on mechanism calls.
-pub struct Plan<'a, M> {
+pub struct Plan<'a, M: Mechanism> {
     root: Node,
     slots: Vec<&'a M>,
+    predicates: Vec<&'a Predicate<'a, M>>,
     mode: ExecutionMode,
     calls: usize,
 }
@@ -62,8 +76,30 @@ where
         mode: ExecutionMode,
         call_budget: usize,
     ) -> Result<Self, PlanError> {
+        Self::compile_inner(spec, registry, None, mode, call_budget)
+    }
+
+    pub fn compile_with_predicates(
+        spec: &PlanSpec,
+        registry: &'a Registry<M>,
+        predicates: &'a Registry<Box<Predicate<'a, M>>>,
+        mode: ExecutionMode,
+        call_budget: usize,
+    ) -> Result<Self, PlanError> {
+        Self::compile_inner(spec, registry, Some(predicates), mode, call_budget)
+    }
+
+    fn compile_inner(
+        spec: &PlanSpec,
+        registry: &'a Registry<M>,
+        predicates: Option<&'a Registry<Box<Predicate<'a, M>>>>,
+        mode: ExecutionMode,
+        call_budget: usize,
+    ) -> Result<Self, PlanError> {
         let mut compiler = Compiler {
             registry,
+            predicates,
+            resolved_predicates: Vec::new(),
             mode,
             call_budget,
             names: BTreeMap::new(),
@@ -73,11 +109,13 @@ where
         Ok(Self {
             root,
             slots: compiler.slots,
+            predicates: compiler.resolved_predicates,
             mode,
             calls,
         })
     }
 
+    /// Upper bound including decision calls on the longest branch.
     pub fn calls_per_run(&self) -> usize {
         self.calls
     }
@@ -100,8 +138,10 @@ where
     }
 }
 
-struct Compiler<'a, 's, M> {
+struct Compiler<'a, 's, M: Mechanism> {
     registry: &'a Registry<M>,
+    predicates: Option<&'a Registry<Box<Predicate<'a, M>>>>,
+    resolved_predicates: Vec<&'a Predicate<'a, M>>,
     mode: ExecutionMode,
     call_budget: usize,
     names: BTreeMap<&'s str, usize>,
@@ -147,6 +187,25 @@ impl<'s, M: Mechanism> Compiler<'_, 's, M> {
                     }
                 }
                 (Node::Sequence(nodes), calls)
+            }
+            PlanSpec::Branch {
+                predicate,
+                when_true,
+                when_false,
+            } => {
+                let decision = self
+                    .predicates
+                    .and_then(|registry| registry.get(predicate))
+                    .ok_or_else(|| PlanError::UnknownPredicate(predicate.clone()))?;
+                let index = self.resolved_predicates.len();
+                self.resolved_predicates.push(decision.as_ref());
+                let (yes, yes_calls) = self.node(when_true, depth + 1)?;
+                let (no, no_calls) = self.node(when_false, depth + 1)?;
+                let calls = yes_calls
+                    .max(no_calls)
+                    .checked_add(1)
+                    .ok_or(PlanError::CallBudgetExceeded)?;
+                (Node::Branch(index, Box::new(yes), Box::new(no)), calls)
             }
             PlanSpec::Repeat { count, body } => {
                 let (node, calls) = self.node(body, depth + 1)?;
@@ -218,6 +277,11 @@ where
                     input = self.evaluate(node, input, pending)?;
                 }
                 Ok(input)
+            }
+            Node::Branch(predicate, yes, no) => {
+                let select = self.plan.predicates[*predicate](input.borrow())
+                    .map_err(InstanceError::Mechanism)?;
+                self.evaluate(if select { yes } else { no }, input, pending)
             }
             Node::Repeat(count, body) => {
                 for _ in 0..count.get() {

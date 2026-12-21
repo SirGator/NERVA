@@ -62,7 +62,7 @@ Ein Integrationstest verkettet beide Adapter und vergleicht ihre
 Ausgaben mit den direkten Tensoraufrufen. Weitere Tests prüfen
 Instanzisolation, Reset, Fehlerzustand und Registrierungsgrenzen.
 
-## Paket 3 – Sequenz und begrenzte Rekurrenz
+## Paket 3 – Sequenz, begrenzte Rekurrenz und Verzweigung
 
 `PlanSpec` beschreibt Aufrufe, Sequenzen und verschachtelte
 Wiederholungen. Der Compiler löst registrierte Namen auf, prüft die
@@ -80,5 +80,13 @@ Externe Effekte unterliegen weiterhin dem Vertrag des Mechanismus.
 Der Integrationstest verwendet RMSNorm und LayerNorm aus dem Bestand
 und prüft zusätzlich Wiederholung, Reset und Rollback.
 
-Parallelzweige, bedingte Komposition, heterogene Portverbindungen und
-ein persistierbares Austauschformat bleiben offen.
+Ein bedingter Knoten entscheidet über ein registriertes Prädikat auf dem
+aktuellen Eingang. Der Compiler validiert beide Zweige. Die Obergrenze
+umfasst die Entscheidung und das Maximum der beiden Zweigbudgets. Nur
+der gewählte Zweig wird ausgeführt und kann seinen Zustand fortschreiben.
+Prädikate sind laut Vertrag zustandsfrei und schreibgeschützt. Tests
+prüfen die Validierung, das Budget, die getrennten Zweigzustände und
+die Weitergabe von Prädikatfehlern.
+
+Parallelzweige, heterogene Portverbindungen und ein persistierbares
+Austauschformat bleiben offen.
