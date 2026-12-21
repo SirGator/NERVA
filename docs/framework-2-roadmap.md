@@ -3048,8 +3048,8 @@ auf 24 Testprompts ist veröffentlicht. Beide trafen ein
 vorgegebenes Erstwort. NERVA wiederholte 121 von 1.464
 Zeichen-Vierergruppen, die Referenz 335. Bei Seed 17
 erzielte NERVA zudem auf beiden Testbüchern den
-niedrigeren Verlust. Die verblindete Textbewertung
-steht aus.
+niedrigeren Verlust. Die erste modellgestützte
+Textbewertung ist dokumentiert.
 [Small-Fortsetzungen und Messwerte](https://github.com/SirGator/Nerva-Token/blob/4599d37/docs/benchmarks/scale-training.md)
 
 Die dichten CPU-Projektionen der Transformer-Referenz
@@ -3075,3 +3075,11 @@ Rezeptoradressen. Der VM-Neustart nach zwölf Schritten
 wurde geprüft. Der gepaarte Explorationslauf über zehn
 Minuten Modellzeit ist gestartet.
 [Baby-1-Sensorvergleich und VM-Probe](https://github.com/SirGator/NERVA_Modell/blob/f40fa97/research/baby1_workbench/LONG_RUN.md)
+
+Die modellgestützte Bewertung der 24 gepaarten
+Small-Fortsetzungen ergab für NERVA und Transformer
+0,375 und 0,333 Punkte bei Verständlichkeit, sowie
+0,292 und 0,125 bei Zusammenhang auf einer Skala bis
+2. Kein Text erreichte den Höchstwert. Ein
+unabhängiger menschlicher Vergleich steht aus.
+[Small-Textbewertung und Bogen](https://github.com/SirGator/Nerva-Token/blob/2fcb368/docs/benchmarks/scale-training.md)
