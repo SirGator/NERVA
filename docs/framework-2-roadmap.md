@@ -1839,3 +1839,15 @@ löst 296 Einzelabfragen und zwei Paare. Der Wiederholungslauf
 reproduzierte alle Werte exakt. Rollen und Eingabekodierung
 bleiben vorgegeben.
 [Versuch und Rohdaten](https://github.com/SirGator/Nerva-Token/commit/074151a)
+
+Lean beweist eine Kapazitätsgrenze für den exakten linearen
+Abruf. Werden k beliebige unabhängige Skalarwerte linear in
+einen Zustand der Breite d kodiert und daraus linear gelesen,
+muss d mindestens k sein. Für additive Schreibvorgänge ohne
+Vergessen entspricht der Abruf bei gemeinsam genutzten
+Schlüssel- und Abfragevektoren der Anwendung ihrer Gram-Matrix.
+Orthonormale Schlüssel ermöglichen unter diesen Annahmen exakten
+Abruf. Die Schranke betrifft beliebige reelle Zuweisungen. Sie sagt
+keine Trefferquote für endliche Klassifikationsaufgaben oder
+nichtlineare Speicher voraus. `lake build Token` war erfolgreich.
+[Lean-Beweise](https://github.com/SirGator/NERVA_Math/commit/d719ff8)
