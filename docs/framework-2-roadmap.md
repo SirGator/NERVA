@@ -3027,3 +3027,11 @@ Die Auswertung prüft die Vollständigkeit und ordnet die
 Bewertungen den Modellen erst am Ende zu. Die Bewertung
 des laufenden Small-Vergleichs steht aus.
 [Bewertungsprotokoll](https://github.com/SirGator/Nerva-Token/blob/84e1698/docs/benchmarks/scale-training.md)
+
+Baby-1 kann im Offline-Gast einen vorgegebenen Zieltext
+als sichtbare Aufgabe erhalten. Der Bericht unterscheidet
+eine direkte Sendung des Zieltexts von einer Sendung nach
+der Wiederherstellung aus einer gespeicherten Notiz. Ein
+gepaarter Vergleich von plastischem, eingefrorenem und
+zufälligem Arm unter dieser Aufgabe steht aus.
+[Zieltext-Aufgabe und Erfolgskriterien](https://github.com/SirGator/NERVA_Modell/blob/dc2b0cb/research/baby1_workbench/LONG_RUN.md)
