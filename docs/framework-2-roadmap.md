@@ -359,5 +359,11 @@ Inferenzsitzung für Auswertung und Greedy-Generierung. Das
 [gepaarte Experiment mit fünf Seeds](https://github.com/SirGator/Nerva-Token/blob/main/docs/benchmarks/multiscale-readout.md)
 verwendet denselben eingefrorenen Backbone und Vokabular-Kopf je Seed.
 Auf dem kleinen Testsplit stieg der Verlust mit den fest
-konfigurierten Skalen von 2,0321 auf 2,0766. Das gemeinsame Training
-des Readouts und Vergleiche auf längeren Texten bleiben offen.
+konfigurierten Skalen von 2,0321 auf 2,0766.
+
+Ein zweiter Lauf trainierte Vokabular-Kopf und Retentionen gemeinsam
+mit dem rekurrenten Framework-Tape bei eingefrorenem Backbone.
+Nach derselben Zahl zusätzlicher Head-Updates lag der Testverlust
+bei 1,7818 für den Standard-Readout und 1,8339 für den mehrskaligen
+Readout. Gemeinsames Training mit dem Backbone und Aufgaben mit
+längeren Abhängigkeiten bleiben offen.
