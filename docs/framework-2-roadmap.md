@@ -2241,3 +2241,14 @@ Die Messung betrifft vorgegebenen Kontext und begrenzte
 Fenster. Freie Generierung mit Mehrskalen-Readout bleibt
 offen.
 [Mehrskalen-Probe und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/e0916b2/docs/benchmarks/text-pilot.md#mehrskalen-gedächtnis-auf-eingefrorenen-textmodellen)
+
+Der deklarative Token-Plan unterstützt Sampling mit
+frischem Kontext je Anfrage und getrenntem Sampling-Zufallsstrom.
+Bei neun Testprompts, drei Modellseeds und drei Sampling-Seeds
+verringert das validierungsgewählte Mehrskalen-Gedächtnis
+wiederholte Zeichen-Vierergruppen von 134 auf 88 von 4.941.
+Der Anteil verschiedener bekannter Wörter fällt von
+133/807 auf 111/783. Ein Wiederholungslauf reproduzierte
+alle Fortsetzungen und Kennzahlen bytegenau. Lesbare,
+zusammenhängende Generierung bleibt offen.
+[Implementierung und Fortsetzungen](https://github.com/SirGator/Nerva-Token/blob/171285c/docs/benchmarks/text-pilot.md#freies-sampling-mit-mehrskalen-gedächtnis)
