@@ -11,6 +11,17 @@ use std::{
 
 /// A call name also names its state slot. Repeated calls to the same name
 /// share that slot. Register different names for independent slots.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(
+    feature = "checkpoint",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(
+        tag = "op",
+        content = "args",
+        rename_all = "snake_case",
+        deny_unknown_fields
+    )
+)]
 pub enum PlanSpec {
     Call(String),
     Sequence(Vec<Self>),
@@ -27,6 +38,27 @@ pub enum PlanSpec {
         count: NonZeroUsize,
         body: Box<Self>,
     },
+}
+
+/// Versioned, declarative exchange format. Compile the extracted specification
+/// against local registries, execution mode and budget before executing it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(
+    feature = "checkpoint",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(tag = "version", content = "plan", deny_unknown_fields)
+)]
+pub enum PlanDocument {
+    #[cfg_attr(feature = "checkpoint", serde(rename = "1"))]
+    V1(PlanSpec),
+}
+
+impl PlanDocument {
+    pub fn specification(&self) -> &PlanSpec {
+        match self {
+            Self::V1(spec) => spec,
+        }
+    }
 }
 
 /// A read-only decision over the current typed value. Implementations must

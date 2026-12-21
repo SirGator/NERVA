@@ -10,7 +10,7 @@ gemeinsamen Stand fest.
 | --- | --- | --- |
 | 1 | Mechanismenkatalog, Fähigkeits- und Kompatibilitätsmatrix | [Bestandsaufnahme](framework-2-inventory.md) |
 | 2 | Verträge, Registrierung, typisierte Ports und Zustandsverwaltung | Typisierter Rust-Vertrag und erste Adapter geprüft, planübergreifende Verträge offen |
-| 3 | Deklarative Grammatik, Komposition und validierte Ausführungspläne | Sequenz, begrenzte Rekurrenz, Verzweigung und Fork/Join geprüft, heterogene Ports offen |
+| 3 | Deklarative Grammatik, Komposition und validierte Ausführungspläne | Sequenz, begrenzte Rekurrenz, Verzweigung, Fork/Join und Austauschformat geprüft, heterogene Ports offen |
 | 4 | Zell-, Synapsen-, Routing- und Topologievarianten | Bestehende Varianten erfasst |
 | 5 | Austauschbare Gedächtnisfamilien | Bestehende Zellzustände und KV-Fenster erfasst |
 | 6 | Attention, Selektion, Kompression, Rekonstruktion und Fusion | Vorhandene Tensorpfade erfasst |
@@ -99,5 +99,21 @@ vorgemerkten Zustände.
 
 Die erste Ausführung verarbeitet Zweige deterministisch auf einem Thread.
 Eingaben für weitere Zweige werden über `Clone` bereitgestellt. Gleichzeitig
-ausgeführte Zweige, heterogene Portverbindungen und ein persistierbares
-Austauschformat bleiben offen.
+ausgeführte Zweige und heterogene Portverbindungen bleiben offen.
+
+Mit dem Feature `checkpoint` kann `PlanDocument` als versionierte
+Serde-Spezifikation gespeichert und geladen werden. Die JSON-Form
+verwendet `version: "1"` und `plan` auf Dokumentebene sowie
+`op` und `args` je Knoten. Beispielsweise beschreibt
+
+```json
+{"version":"1","plan":{"op":"call","args":"normalize"}}
+```
+
+einen Aufruf des lokal registrierten Mechanismus `normalize`. Version 1
+kennt `call`, `sequence`, `repeat`, `branch` und `parallel`.
+Die Datei enthält Struktur und registrierte Namen. Der Aufrufer
+liefert Implementierungen, Ausführungsmodus und Budget beim Kompilieren.
+Sitzungszustände und trainierte Parameter gehören zum Modell-Checkpoint.
+Deserialisierung prüft die Dateistruktur, der Plancompiler prüft
+Namensauflösung, Effekte, Verschachtelung und Aufrufbudget.

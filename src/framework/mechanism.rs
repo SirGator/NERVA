@@ -210,4 +210,4 @@ mod normalization;
 pub use normalization::AffineNormalization;
 
 mod plan;
-pub use plan::{Join, Plan, PlanError, PlanSession, PlanSpec, Predicate};
+pub use plan::{Join, Plan, PlanDocument, PlanError, PlanSession, PlanSpec, Predicate};

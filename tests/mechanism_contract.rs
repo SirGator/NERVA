@@ -354,3 +354,72 @@ fn parallel_branches_share_input_and_publish_state_after_join() {
     session.reset().unwrap();
     assert_eq!(session.run(2), Ok(8));
 }
+
+#[cfg(feature = "checkpoint")]
+#[test]
+fn versioned_plan_round_trip_requires_local_validation() {
+    use nerva::framework::mechanism::{Plan, PlanDocument, PlanError, PlanSpec};
+    use std::num::NonZeroUsize;
+
+    let source = r#"{
+        "version": "1",
+        "plan": {"op": "repeat", "args": {
+            "count": 2,
+            "body": {"op": "call", "args": "accumulate"}
+        }}
+    }"#;
+    let document: PlanDocument = serde_json::from_str(source).unwrap();
+    assert_eq!(
+        document,
+        PlanDocument::V1(PlanSpec::Repeat {
+            count: NonZeroUsize::new(2).unwrap(),
+            body: Box::new(PlanSpec::Call("accumulate".into())),
+        })
+    );
+    let encoded = serde_json::to_value(&document).unwrap();
+    assert_eq!(
+        encoded,
+        serde_json::from_str::<serde_json::Value>(source).unwrap()
+    );
+    for invalid in [
+        source.replace(r#""version": "1""#, r#""version": "2""#),
+        source.replace(r#""count": 2"#, r#""count": 0"#),
+        source.replace(r#""count": 2"#, r#""count": 2, "extra": true"#),
+        source.replace(r#""version": "1""#, r#""version": "1", "extra": true"#),
+    ] {
+        assert!(serde_json::from_str::<PlanDocument>(&invalid).is_err());
+    }
+
+    let nested = serde_json::json!({
+        "version": "1",
+        "plan": {"op": "sequence", "args": [{
+            "op": "branch", "args": {
+                "predicate": "select",
+                "when_true": encoded["plan"],
+                "when_false": {"op": "parallel", "args": {
+                    "branches": [{"op": "sequence", "args": []}],
+                    "join": "combine"
+                }}
+            }
+        }]}
+    });
+    let nested_document: PlanDocument = serde_json::from_value(nested.clone()).unwrap();
+    assert_eq!(serde_json::to_value(nested_document).unwrap(), nested);
+
+    let mut registry = Registry::default();
+    let mode = ExecutionMode::TokenInference;
+    let spec = document.specification();
+    assert_eq!(
+        Plan::compile(spec, &registry, mode, 2).err(),
+        Some(PlanError::UnknownMechanism("accumulate".into()))
+    );
+    registry
+        .register("accumulate".into(), Accumulator(Effects::default()))
+        .unwrap();
+    assert_eq!(
+        Plan::compile(spec, &registry, mode, 1).err(),
+        Some(PlanError::CallBudgetExceeded)
+    );
+    let plan = Plan::compile(spec, &registry, mode, 2).unwrap();
+    assert_eq!(plan.session().unwrap().run(4), Ok(8));
+}
