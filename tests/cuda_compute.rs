@@ -961,12 +961,23 @@ fn continuous_row_offsets_match_cpu_on_cuda() {
     for count in [1, 8, 3] {
         let offsets: Vec<_> = (0..count).map(|row| row as f32 * -0.11).collect();
         let memory: Vec<_> = (0..count).map(|row| row as f32 * 0.13).collect();
-        let host = cpu.continuous_step_with_offsets(params, &rows[..count], &offsets, &memory).unwrap();
-        let device = cuda.continuous_step_with_offsets(params, &rows[..count], &offsets, &memory).unwrap();
-        assert_eq!(host.len(), device.len());
-        for (reference, observed) in host.iter().zip(device) {
-            assert!((reference.pre_activation - observed.pre_activation).abs() <= ABS_TOLERANCE);
-            assert!((reference.output - observed.output).abs() <= ABS_TOLERANCE);
+        for (bias_offsets, memory_offsets) in [
+            (offsets.as_slice(), memory.as_slice()),
+            (&[], memory.as_slice()),
+            (offsets.as_slice(), &[]),
+            (&[], &[]),
+        ] {
+            let host = cpu
+                .continuous_step_with_offsets(params, &rows[..count], bias_offsets, memory_offsets)
+                .unwrap();
+            let device = cuda
+                .continuous_step_with_offsets(params, &rows[..count], bias_offsets, memory_offsets)
+                .unwrap();
+            assert_eq!(host.len(), device.len());
+            for (reference, observed) in host.iter().zip(device) {
+                assert!((reference.pre_activation - observed.pre_activation).abs() <= ABS_TOLERANCE);
+                assert!((reference.output - observed.output).abs() <= ABS_TOLERANCE);
+            }
         }
     }
 }

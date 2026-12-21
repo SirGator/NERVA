@@ -71,7 +71,6 @@ pub struct CudaCompute {
 
 struct ContinuousScratch {
     input: CudaSlice<f32>,
-    coefficients: CudaSlice<f32>,
     output: CudaSlice<f32>,
     host_input: Vec<f32>,
     host_output: Vec<f32>,
@@ -441,12 +440,11 @@ impl ComputeBackend for CudaCompute {
         let mut scratch = self.continuous_scratch.lock()
             .map_err(|error| failure("continuous scratch lock", error))?;
         let len = rows.len() * 4;
-        let input_len = len + bias_offsets.len() + memory_offsets.len();
+        let input_len = len + bias_offsets.len() + memory_offsets.len() + coefficients.len();
         if scratch.as_ref().is_none_or(|buffers| buffers.input.len() < input_len || buffers.output.len() < len) {
             let allocation = |error| failure("continuous scratch allocation", error);
             *scratch = Some(ContinuousScratch {
                 input: self.stream.alloc_zeros(input_len).map_err(allocation)?,
-                coefficients: self.stream.alloc_zeros(coefficients.len()).map_err(allocation)?,
                 output: self.stream.alloc_zeros(len).map_err(allocation)?,
                 host_input: Vec::with_capacity(input_len),
                 host_output: vec![0.0; len],
@@ -459,21 +457,19 @@ impl ComputeBackend for CudaCompute {
         }));
         buffers.host_input.extend_from_slice(bias_offsets);
         buffers.host_input.extend_from_slice(memory_offsets);
+        buffers.host_input.extend_from_slice(&coefficients);
         self.stream.memcpy_htod(&buffers.host_input, &mut buffers.input)
             .map_err(|e| failure("continuous input upload", e))?;
-        self.stream.memcpy_htod(&coefficients, &mut buffers.coefficients)
-            .map_err(|e| failure("continuous parameter upload", e))?;
         let mut launch = self.stream.launch_builder(&self.continuous);
         launch
             .arg(&buffers.input)
-            .arg(&buffers.coefficients)
             .arg(&mut buffers.output)
             .arg(&count)
             .arg(&activation)
             .arg(&options);
-        // SAFETY: the kernel receives nine coefficients and buffers with four
-        // floats per row. When requested, offsets follow the input rows.
-        // The kernel checks row bounds before reading or writing.
+        // SAFETY: the input holds four floats per row, any requested offset
+        // vectors, and nine coefficients, in that order. The kernel checks
+        // the row bounds before reading input or writing four result floats.
         // cudarc tracks the allocation lifetimes and stream dependencies.
         unsafe { launch.launch(LaunchConfig::for_num_elems(count)) }
             .map_err(|e| failure("continuous kernel launch", e))?;
