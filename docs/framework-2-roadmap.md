@@ -12,7 +12,7 @@ gemeinsamen Stand fest.
 | 2 | Verträge, Registrierung, typisierte Ports und Zustandsverwaltung | Typisierter Rust-Vertrag und erste Adapter geprüft, planübergreifende Verträge offen |
 | 3 | Deklarative Grammatik, Komposition und validierte Ausführungspläne | Grammatik, Austauschformat und heterogene Portprüfung umgesetzt, gleichzeitige Ausführung offen |
 | 4 | Zell-, Synapsen-, Routing- und Topologievarianten | Bestehende Varianten erfasst |
-| 5 | Austauschbare Gedächtnisfamilien | Diagonaler mehrskaliger State-Space-Speicher implementiert, weitere Familien offen |
+| 5 | Austauschbare Gedächtnisfamilien | Mehrskaliger State-Space-Speicher und gemeinsames KV-Fenster implementiert, weitere Familien offen |
 | 6 | Attention, Selektion, Kompression, Rekonstruktion und Fusion | Vorhandene Tensorpfade erfasst |
 | 7 | Kombinierbare Lern-, Entwicklungs- und Phasenregeln | Bestehende Übergaben erfasst |
 | 8 | Kompositionsalgebra, Kompatibilität, Stabilität, Terminierung, Gradientenfluss, Informationsverlust und Kosten in Lean | Vorhandene Beweisfamilien erfasst |
@@ -156,3 +156,30 @@ Numerische Differenzen prüfen die lokalen Ableitungen nach Eingang,
 Vorzustand und Retention. Die Retention ist derzeit Konfiguration.
 Eine Anbindung an globales Gradiententraining sowie der Vergleich
 mit fensterbasiertem und assoziativem Gedächtnis bleiben offen.
+
+### Begrenztes Key-Value-Fenster
+
+`KeyValueWindow` hält die jüngsten Key- und Value-Zeilen in zwei
+Ringpuffern. Der Positionsabruf liefert die exakten gespeicherten
+Werte; nach dem Verdrängen der ältesten Zeile ist deren Abruf nicht
+mehr möglich. Chronologisch geordnete Pufferausschnitte erlauben
+Attention ohne Umkopieren der Zeilen. Der CPU-Pfad von NERVA Token
+verwendet dieses gemeinsame Fenster. CUDA verwendet sein
+gerätebezogenes Fenster.
+
+Der direkte CPU-Pfad schreibt pro Schritt nur eine Zeile. Der
+`WindowMemory`-Adapter für Architekturpläne erzeugt für Rollback
+pro Schritt einen Schnappschuss. Seine Kopierkosten sind proportional
+zum aktuellen Fensterinhalt. Das Ablaufen alter Zeilen und die
+Positionswahl sind diskret; der Adapter implementiert keine
+Ableitungen. Tests vergleichen das Ringfenster mit einer
+chronologischen Referenz und prüfen Zusammensetzung, Reset sowie
+Rollback. Vergleichende Sprachmodellmessungen mit dem
+State-Space-Speicher stehen aus.
+
+Der bestehende `attention_profile` lief in Release auf CPU und RTX 3060
+mit Breite 24, Fenster 72 und sieben Stichproben je Sequenzlänge.
+Für 2.048 Zeilen meldete er für die gebündelte Sliding-Attention
+3,149 ms auf CPU und 1,069 ms auf CUDA. Diese Messung erfasst
+Forward und Backward der Attention-Kerne. Die Kopierkosten der
+transaktionalen Fensterzustände erfordern eine eigene Messung.

@@ -217,3 +217,8 @@ pub use ports::{PortRegistry, PortRunError, TypedPlan, TypedSession};
 
 mod memory;
 pub use memory::{MemoryError, MemoryState, MultiScaleMemory};
+
+#[cfg(feature = "tensor")]
+mod window_memory;
+#[cfg(feature = "tensor")]
+pub use window_memory::{KeyValueRow, WindowMemory};

@@ -2,6 +2,9 @@
 
 use std::{error::Error, fmt, num::NonZeroUsize, ops::Range};
 
+mod window;
+pub use window::{KeyValueSegments, KeyValueWindow};
+
 /// Which keys a query can attend to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AttentionMask {

@@ -139,3 +139,63 @@ fn memory_banks_compose_across_scales() {
         &[2.0, 2.0]
     );
 }
+
+#[cfg(feature = "tensor")]
+#[test]
+fn kv_window_composes_with_exact_position_lookup() {
+    use nerva::compute::tensor::attention::{AttentionError, KeyValueWindow};
+    use nerva::framework::mechanism::{Effects, KeyValueRow, WindowMemory};
+    use std::rc::Rc;
+
+    struct PreviousValue;
+    impl Mechanism for PreviousValue {
+        type Input = KeyValueWindow;
+        type Output = Option<f32>;
+        type State = ();
+        type Error = AttentionError;
+
+        fn effects(&self) -> Effects {
+            Effects::default()
+        }
+
+        fn initial_state(&self) -> Result<(), AttentionError> {
+            Ok(())
+        }
+
+        fn transition(
+            &self,
+            input: &KeyValueWindow,
+            _: &(),
+        ) -> Result<(Option<f32>, ()), AttentionError> {
+            if input.get(0).is_some_and(|(key, _)| !key[0].is_finite()) {
+                return Err(AttentionError::NonFinite);
+            }
+            Ok((input.get(1).map(|(_, value)| value[0]), ()))
+        }
+    }
+
+    let mut registry = PortRegistry::default();
+    let memory = WindowMemory::new(NonZeroUsize::new(2).unwrap(), 1, 1).unwrap();
+    registry.register("memory".into(), memory).unwrap();
+    registry
+        .register_borrowed::<Rc<KeyValueWindow>, _>("previous".into(), PreviousValue)
+        .unwrap();
+    let spec = PlanSpec::Sequence(vec![
+        PlanSpec::Call("memory".into()),
+        PlanSpec::Call("previous".into()),
+    ]);
+    let plan = registry
+        .compile::<KeyValueRow, Option<f32>>(&spec, ExecutionMode::TokenInference, 2)
+        .unwrap();
+    let mut session = plan.session().unwrap();
+    let row = |key| KeyValueRow {
+        key: vec![key],
+        value: vec![key * 2.0],
+    };
+    assert_eq!(*session.run(row(1.0)).unwrap(), None);
+    assert!(session.run(row(f32::NAN)).is_err());
+    assert_eq!(*session.run(row(2.0)).unwrap(), Some(2.0));
+    assert_eq!(*session.run(row(3.0)).unwrap(), Some(4.0));
+    session.reset().unwrap();
+    assert_eq!(*session.run(row(4.0)).unwrap(), None);
+}
