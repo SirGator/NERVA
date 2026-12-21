@@ -206,3 +206,16 @@ Der Versuch zeigt keinen messbaren Vorteil bei der
 Zielauslösung nach der Cursorverschiebung.
 [Proben und Prüfsummen](baby0-transfer-probe.json) ·
 [Ausführung](https://github.com/SirGator/NERVA_Modell/blob/95499a5/research/baby0/README.md#gepaarte-probe-nach-einer-cursorverschiebung)
+
+### Reproduzierbare Auswertung
+
+Das Auswertungsmodul in NERVA Modell (Commit `b9d1299`)
+berechnet den Bericht direkt aus den 16 Gastproben. Bei
+erneuter Auswertung aller Rohdateien war die JSON-Ausgabe
+bytegleich mit dem veröffentlichten Bericht.
+
+```sh
+# Aus NERVA_Modell/research mit RUNS als Pfad zu transfer-1200
+python3 -m baby0.compare_transfer --steps 60 \
+  "$RUNS/86000-left" "$RUNS/86000-up" "$RUNS/86001-right" "$RUNS/86001-down"
+```

@@ -2287,6 +2287,9 @@ Cursorposition waren innerhalb jeder Vierergruppe identisch.
 Das Ziel diente der Auswertung und wurde dem Modell nicht
 als Input übergeben. Die Proben zeigen keinen Vorteil für
 die lernenden Checkpoints bei dieser Positionsänderung.
+Die Auswertung prüft die vier Arme je Start und
+rekonstruiert den veröffentlichten Bericht bytegleich
+aus den 16 Gastproben.
 [Versuch, Kontrollen und Prüfsummen](benchmarks/baby0-integration.md#zielauslösung-nach-kontrollierter-cursorverschiebung)
 
 Der Token-Prosapilot trainiert auf 861.851 Zeichen aus
