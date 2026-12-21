@@ -1685,3 +1685,13 @@ dabei im Median in 10 bis 11 von 16 Fällen. Die gepackte und
 sequenzielle Ausführung stimmten innerhalb jeder Halteregel überein.
 Der Versuch verwendet untrainierte Modelle und synthetische Prompts.
 [Benchmark und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/d9a9fa1/docs/benchmarks/declarative-halting.md)
+
+Der trainierte Halteregeln-Versuch auf einer Kopieraufgabe verwendet
+drei Seeds und getrennte Trainings-, Validierungs- und Testsequenzen.
+Die auf der Validierung gewählte Regel reduzierte die mediane
+CPU-Testzeit bei Verzögerung vier von 716 auf 511 µs und bei
+Verzögerung 16 von 1.591 auf 649 µs. Die Trefferzahl blieb jeweils
+45 von 180. Damit lag der Testwert unter der Erwartung für
+gleichverteiltes Raten unter den drei Nutzsymbolen. Die Versuche
+belegen daher keine Erhaltung erlernter Kopierfähigkeit.
+[Benchmark und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/977cbc1/docs/benchmarks/declarative-halting.md#auswertung-nach-training-auf-einer-kopieraufgabe)
