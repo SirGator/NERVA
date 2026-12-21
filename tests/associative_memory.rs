@@ -269,3 +269,38 @@ fn delta_write_pullback_matches_centered_differences() {
         );
     }
 }
+
+#[test]
+fn delta_write_contracts_state_differences_under_shared_writes() {
+    use nerva::framework::mechanism::AssociativeWriteRule;
+
+    let width = NonZeroUsize::new(2).unwrap();
+    let additive = LinearAssociativeMemory::new(width, NonZeroUsize::MIN, 1.0).unwrap();
+    let initial = additive.initial_state().unwrap();
+    let initial_row = |key| {
+        additive
+            .transition(&request(&[0.0, 0.0], Some((key, &[1.0]))), &initial)
+            .unwrap()
+            .1
+    };
+    let mut left = initial_row(&[1.0, 2.0]);
+    let mut right = initial_row(&[-2.0, 0.5]);
+    let r = 0.75_f32;
+    let delta = LinearAssociativeMemory::new(width, NonZeroUsize::MIN, r)
+        .unwrap()
+        .with_write_rule(AssociativeWriteRule::Delta);
+    let distance = |left: &[f32], right: &[f32]| {
+        left.iter()
+            .zip(right)
+            .map(|(&l, &r)| (f64::from(l) - f64::from(r)).powi(2))
+            .sum::<f64>()
+    };
+    let mut bound = distance(left.as_ref(), right.as_ref());
+    for (key, value) in [([1.0, 0.0], 0.5), ([0.0, 0.0], 1.0), ([0.5, -2.0], -1.0)] {
+        let input = request(&[0.0, 0.0], Some((&key, &[value])));
+        left = delta.transition(&input, &left).unwrap().1;
+        right = delta.transition(&input, &right).unwrap().1;
+        bound *= f64::from(r).powi(2);
+        assert!(distance(left.as_ref(), right.as_ref()) <= bound + 1e-6);
+    }
+}

@@ -770,3 +770,13 @@ ergänzt den bestehenden Suchraum um drei Delta-Varianten. Alle
 drei senken gegenüber der jeweiligen additiven Referenz den MSE
 und verringern zugleich die Vorzeichengenauigkeit. Der
 zusätzliche Schreibaufwand ist separat dokumentiert.
+
+[Lean-Nachweis zur Delta-Schreibregel](https://github.com/SirGator/NERVA_Math/blob/4762514/Token/Memory/Delta.lean)
+beweist im reellen Modell die genaue Abnahme des Residuums am
+Schreibschlüssel und die unveränderte Wirkung der Korrektur auf
+orthogonale Abfragen. Zwei Zustände mit identischen Schreibfolgen
+haben nach t Schritten höchstens den Faktor `(r²)^t` ihrer
+ursprünglichen quadrierten euklidischen Distanz. Die Aussage
+gilt auch bei wechselnden Schlüsseln und Values, solange beide
+Speicher dieselben Eingaben erhalten. Ein Rust-Regressionstest
+prüft die Schranke mit drei aufeinanderfolgenden Schreibvorgängen.
