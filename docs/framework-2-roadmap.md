@@ -1635,3 +1635,13 @@ je nach Präfixlänge und Graphgröße 1,77× bis 6,15× schneller
 als der sequenzielle CUDA-Pfad mit gemeinsamem Präfix. Die gepackte
 CPU lag in diesen vier Konfigurationen weiterhin vorn.
 [Messprotokoll und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/156e288/docs/benchmarks/declarative-branches-cpu.md#gepackte-fortsetzungen)
+
+Der Skalierungslauf mit 1.024 und 4.096 Neuronen sowie bis zu
+32 verschiedenen Fortsetzungen erweitert den CPU-/CUDA-Vergleich.
+Bei 4.096 Neuronen und 32 Fortsetzungen lag gepacktes CUDA bei
+206,65 ms gegenüber 220,19 ms auf der CPU. Der GPU-Median war
+für jeden der drei Seeds niedriger. Bei 16 Fortsetzungen war der
+Unterschied kleiner und wechselte je nach Seed. Auf jedem Backend
+lieferten die drei Generierungspfade in sämtlichen 72
+Messwiederholungen dieselben Tokens.
+[Messprotokoll und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/6022e9e/docs/benchmarks/declarative-branches-cpu.md#größere-graphen)
