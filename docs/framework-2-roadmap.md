@@ -1502,3 +1502,15 @@ Dies gilt im Test für FP32 sowie INT8-Einbettungen und
 seinem bestehenden Archivformat. Fehlerhafte oder abgeschnittene
 Kontextdaten werden zurückgewiesen.
 [Token-Implementierung](https://github.com/SirGator/Nerva-Token/commit/32b8d57)
+
+Version 11 des deklarativen Inferenzarchivs kombiniert
+den Readout-Plan mit den bestehenden INT8-Synapsencodes.
+Der Ladepfad stellt den gemeinsamen Graphen her und bewahrt
+seinen kompakten Amplitudenpuffer auch bei Ausführung des
+deklarativen Plans. Der Test vergleicht Berichte und generierte
+Token mit dem Modell nach expliziter Synapsenrundung. Im
+Testgraphen sinken Archivgröße und Amplitudenspeicher mit
+FP32- ebenso wie mit INT8-Einbettungen und -Vokabularkopf.
+Die CPU-Prüfung umfasst weiterhin die älteren Archivvarianten.
+Der GPU-spezifische Test bleibt als hardwareabhängig markiert.
+[Token-Implementierung](https://github.com/SirGator/Nerva-Token/commit/632235d)
