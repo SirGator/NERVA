@@ -245,3 +245,6 @@ pub use fusion::{ElementwiseFusion, FusionError};
 
 mod compression;
 pub use compression::{BlockMean, BlockReconstruct, CompressedRow, CompressionError};
+
+mod selection;
+pub use selection::{ScatterSelected, SparseRow, TopK};

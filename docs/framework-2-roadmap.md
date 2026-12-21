@@ -13,7 +13,7 @@ gemeinsamen Stand fest.
 | 3 | Deklarative Grammatik, Komposition und validierte Ausführungspläne | Grammatik, Austauschformat und heterogene Portprüfung umgesetzt, gleichzeitige Ausführung offen |
 | 4 | Zell-, Synapsen-, Routing- und Topologievarianten | Bestehende Varianten erfasst |
 | 5 | Austauschbare Gedächtnisfamilien | Mehrskaliger State-Space-Speicher, gemeinsames KV-Fenster und lineares assoziatives Gedächtnis implementiert |
-| 6 | Attention, Selektion, Kompression, Rekonstruktion und Fusion | Differenzierbare Fusion, Blockkompression und Rekonstruktion |
+| 6 | Attention, Selektion, Kompression, Rekonstruktion und Fusion | Differenzierbare Fusion, Blockkompression und Top-k-Selektion |
 | 7 | Kombinierbare Lern-, Entwicklungs- und Phasenregeln | Registrierte Pullbacks und benannte Parameter für SGD und AdamW über zusammengesetzte Pläne |
 | 8 | Kompositionsalgebra, Kompatibilität, Stabilität, Terminierung, Gradientenfluss, Informationsverlust und Kosten in Lean | Vorhandene Beweisfamilien erfasst |
 | 9 | Wirkungen, Nebenwirkungen, Wechselwirkungen und Trade-offs | Bestehende Versuche als Referenz |
@@ -447,3 +447,19 @@ verschiedener reeller Eingaben mit gleichem Mittelwert. Rust-Tests
 prüfen auch Endblöcke und den Gradienten der zusammengesetzten
 Rekonstruktion. Auswertungen auf Sprachdaten und adaptive
 Kompressionsmechanismen bleiben offen.
+
+### Top-k-Selektion und sparse Rekonstruktion
+
+`TopK` speichert bis zu `k` Werte mit den größten Beträgen und
+ihren ursprünglichen Koordinaten. Bei gleichen Beträgen hat der
+kleinere Index Vorrang. `ScatterSelected` rekonstruiert eine dichte
+Zeile mit Nullen an verworfenen Stellen. Der Auswahlpfad benötigt
+temporär einen Index pro Eingabewert.
+
+Der lokale Rückwärtslauf hält die gewählte Indexmenge fest.
+Wechselt die Auswahl an einer Betragsgleichheit, kann der Übergang
+nicht differenzierbar sein. Tests prüfen die Regel für Gleichstände
+und die Ableitung abseits dieser Grenze. Lean beweist den
+paarweisen Austauschschritt für den quadratischen
+Rekonstruktionsfehler. Ein Laufzeitvergleich mit dichter
+Ausführung und die Integration in Attention bleiben offen.

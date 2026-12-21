@@ -188,11 +188,13 @@ impl Mechanism for BlockReconstruct {
     }
 }
 
-fn operation_error(error: CompressionError) -> RegisteredBackwardError<CompressionError> {
+pub(super) fn operation_error(
+    error: CompressionError,
+) -> RegisteredBackwardError<CompressionError> {
     RegisteredBackwardError::ForwardValue(PortRunError::Operation(error))
 }
 
-fn finite(value: f32) -> Result<f32, CompressionError> {
+pub(super) fn finite(value: f32) -> Result<f32, CompressionError> {
     if value.is_finite() {
         Ok(value)
     } else {
