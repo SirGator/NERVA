@@ -76,6 +76,45 @@ pub struct TopKAttention<'a> {
     pub keys: NonZeroUsize,
 }
 
+/// Maximum fraction of dense softmax mass that may be discarded.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DiscardedMassBudget(f64);
+
+impl DiscardedMassBudget {
+    /// Accepts only finite fractions in the closed interval [0, 1].
+    pub fn new(max_discarded: f64) -> Option<Self> {
+        (0.0..=1.0)
+            .contains(&max_discarded)
+            .then_some(Self(max_discarded))
+    }
+}
+
+/// Select the smallest nonempty score-ranked prefix meeting a mass budget.
+#[derive(Clone, Copy, Debug)]
+pub struct MassAttention<'a> {
+    pub mask: AttentionMask,
+    pub relative_bias: &'a [f32],
+    pub budget: DiscardedMassBudget,
+}
+
+#[derive(Clone, Copy)]
+enum Selection {
+    Count(NonZeroUsize),
+    Mass(DiscardedMassBudget),
+}
+
+impl Selection {
+    fn apply(self, weights: &mut Vec<f64>, selected: &mut Vec<usize>) {
+        match self {
+            Self::Count(keys) if keys.get() < weights.len() => {
+                select_top_indices(weights, keys.get(), selected);
+            }
+            Self::Mass(budget) => select_mass_indices(weights, budget, selected),
+            Self::Count(_) => {}
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 struct ProbabilityRow {
     visible: Range<usize>,
@@ -92,17 +131,15 @@ impl ProbabilityRow {
         )
     }
 
-    fn select(&mut self, keys: NonZeroUsize) {
-        let k = keys.get();
-        if self.weights.len() <= k {
-            return;
-        }
+    fn select(&mut self, selection: Selection) {
         let mut selected = Vec::new();
-        select_top_indices(&mut self.weights, k, &mut selected);
-        for position in &mut selected {
-            *position += self.visible.start;
+        selection.apply(&mut self.weights, &mut selected);
+        if !selected.is_empty() {
+            for position in &mut selected {
+                *position += self.visible.start;
+            }
+            self.selected = Some(selected);
         }
-        self.selected = Some(selected);
     }
 }
 
@@ -126,11 +163,56 @@ fn select_top_indices(weights: &mut Vec<f64>, k: usize, selected: &mut Vec<usize
         weights[right].total_cmp(&weights[left]).then_with(|| left.cmp(&right))
     });
     selected.truncate(k);
+    compact_selected(weights, selected);
+}
+
+fn select_mass_indices(
+    logits: &mut Vec<f64>,
+    budget: DiscardedMassBudget,
+    selected: &mut Vec<usize>,
+) {
+    // At zero tolerance retain every key, even if its exponential
+    // underflows. At least one key is required for normalization.
+    if budget.0 == 0.0 || logits.len() <= 1 {
+        return;
+    }
+    if budget.0 == 1.0 {
+        select_top_indices(logits, 1, selected);
+        return;
+    }
+    selected.extend(0..logits.len());
+    // Lowest rank first, with later keys removed first on equal scores.
+    selected.sort_unstable_by(|&left, &right| {
+        logits[left].total_cmp(&logits[right]).then_with(|| right.cmp(&left))
+    });
+    let maximum = logits[*selected.last().expect("nonempty logits")];
+    let mass = |index: usize| (logits[index] - maximum).exp();
+    let total = logits.iter().map(|logit| (logit - maximum).exp()).sum::<f64>();
+    let limit = budget.0 * total;
+    let mut omitted = 0.0;
+    let mut discard = 0;
+    for &index in &selected[..selected.len() - 1] {
+        let next = omitted + mass(index);
+        if next > limit {
+            break;
+        }
+        omitted = next;
+        discard += 1;
+    }
+    if discard == 0 {
+        selected.clear();
+    } else {
+        selected.drain(..discard);
+        compact_selected(logits, selected);
+    }
+}
+
+fn compact_selected(weights: &mut Vec<f64>, selected: &mut [usize]) {
     selected.sort_unstable();
     for (destination, &source) in selected.iter().enumerate() {
         weights[destination] = weights[source];
     }
-    weights.truncate(k);
+    weights.truncate(selected.len());
 }
 
 /// Forward attention record. Masked keys are excluded from each probability row.
@@ -226,7 +308,29 @@ impl<'a> Attention<'a> {
             (query_width, value_width),
             options.mask,
             options.relative_bias,
-            Some(options.keys),
+            Some(Selection::Count(options.keys)),
+        )
+    }
+
+    /// Selects the smallest nonempty score-ranked prefix for each query
+    /// that meets the discarded-mass budget in floating-point arithmetic.
+    /// The backward pass treats each selected set as fixed.
+    pub fn forward_with_mass_budget(
+        query: &'a [f32],
+        key: &'a [f32],
+        value: &'a [f32],
+        query_width: usize,
+        value_width: usize,
+        options: MassAttention<'_>,
+    ) -> Result<Self, AttentionError> {
+        Self::forward_selected(
+            query,
+            key,
+            value,
+            (query_width, value_width),
+            options.mask,
+            options.relative_bias,
+            Some(Selection::Mass(options.budget)),
         )
     }
 
@@ -237,7 +341,7 @@ impl<'a> Attention<'a> {
         (query_width, value_width): (usize, usize),
         mask: AttentionMask,
         relative_bias: &[f32],
-        top_k: Option<NonZeroUsize>,
+        selection: Option<Selection>,
     ) -> Result<Self, AttentionError> {
         mask.validate_bias(relative_bias)?;
         let (query_rows, key_rows, output_len) =
@@ -260,8 +364,8 @@ impl<'a> Attention<'a> {
                 weights,
             };
             add_relative_bias(&mut probability.weights, relative_bias);
-            if let Some(keys) = top_k {
-                probability.select(keys);
+            if let Some(selection) = selection {
+                probability.select(selection);
             }
             softmax(&mut probability.weights);
             result.fill(0.0);
@@ -289,6 +393,11 @@ impl<'a> Attention<'a> {
 
     pub fn output(&self) -> &[f32] {
         &self.output
+    }
+
+    /// Number of contributing key rows per query, before any underflow.
+    pub fn selected_key_counts(&self) -> impl ExactSizeIterator<Item = usize> + '_ {
+        self.probabilities.iter().map(|row| row.weights.len())
     }
 
     /// Measures how much dense softmax probability each query would lose
@@ -477,7 +586,34 @@ impl AttentionRow {
         relative_bias: &[f32],
         top_k: NonZeroUsize,
     ) -> Result<&[f32], AttentionError> {
-        self.forward_selected(query, keys, values, value_width, relative_bias, Some(top_k))
+        self.forward_selected(
+            query,
+            keys,
+            values,
+            value_width,
+            relative_bias,
+            Some(Selection::Count(top_k)),
+        )
+    }
+
+    /// Mass-budget selection on a causal window split into two spans.
+    pub fn forward_with_mass_budget(
+        &mut self,
+        query: &[f32],
+        keys: [&[f32]; 2],
+        values: [&[f32]; 2],
+        value_width: usize,
+        relative_bias: &[f32],
+        budget: DiscardedMassBudget,
+    ) -> Result<&[f32], AttentionError> {
+        self.forward_selected(
+            query,
+            keys,
+            values,
+            value_width,
+            relative_bias,
+            Some(Selection::Mass(budget)),
+        )
     }
 
     fn forward_selected(
@@ -487,7 +623,7 @@ impl AttentionRow {
         values: [&[f32]; 2],
         value_width: usize,
         relative_bias: &[f32],
-        top_k: Option<NonZeroUsize>,
+        selection: Option<Selection>,
     ) -> Result<&[f32], AttentionError> {
         let width = query.len();
         if width == 0 || value_width == 0 || keys.iter().all(|span| span.is_empty())
@@ -510,8 +646,8 @@ impl AttentionRow {
         }
         add_relative_bias(&mut self.weights, relative_bias);
         self.selected.clear();
-        if let Some(k) = top_k.filter(|k| k.get() < self.weights.len()) {
-            select_top_indices(&mut self.weights, k.get(), &mut self.selected);
+        if let Some(selection) = selection {
+            selection.apply(&mut self.weights, &mut self.selected);
         }
         softmax(&mut self.weights);
         self.result.resize(value_width, 0.0);

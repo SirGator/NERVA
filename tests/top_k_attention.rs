@@ -298,3 +298,119 @@ fn discarded_dense_mass_bounds_top_k_readout_error() {
         [0.0; 3]
     );
 }
+
+#[test]
+fn mass_budget_selects_minimum_count_and_keeps_causal_ties() {
+    use nerva::compute::tensor::attention::{AttentionRow, DiscardedMassBudget, MassAttention};
+
+    for invalid in [f64::NAN, f64::INFINITY, -0.01, 1.01] {
+        assert!(DiscardedMassBudget::new(invalid).is_none());
+    }
+    let query = [0.0; 5];
+    let key = [0.0; 5];
+    let values = [1.0, 3.0, 5.0, 7.0, 9.0];
+    let mask = AttentionMask::Causal { query_offset: 0 };
+    let run = |budget| {
+        Attention::forward_with_mass_budget(
+            &query,
+            &key,
+            &values,
+            1,
+            1,
+            MassAttention {
+                mask,
+                relative_bias: &[],
+                budget,
+            },
+        )
+        .unwrap()
+    };
+    let budget = DiscardedMassBudget::new(0.25).unwrap();
+    let tape = run(budget);
+    assert_eq!(
+        tape.selected_key_counts().collect::<Vec<_>>(),
+        [1, 2, 3, 3, 4]
+    );
+    assert_eq!(tape.output(), &[1.0, 2.0, 3.0, 3.0, 4.0]);
+    assert_eq!(
+        run(DiscardedMassBudget::new(0.0).unwrap()).output(),
+        &[1.0, 2.0, 3.0, 4.0, 5.0]
+    );
+    assert_eq!(
+        run(DiscardedMassBudget::new(1.0).unwrap()).output(),
+        &[1.0; 5]
+    );
+    let seed = [0.0, 0.0, 0.0, 1.0, 0.0];
+    assert_eq!(
+        tape.backward(&seed).unwrap().value,
+        [1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0, 0.0, 0.0]
+    );
+    let mut row = AttentionRow::default();
+    for end in 1..=key.len() {
+        for split in 0..=end {
+            let actual = row
+                .forward_with_mass_budget(
+                    &[0.0],
+                    [&key[..split], &key[split..end]],
+                    [&values[..split], &values[split..end]],
+                    1,
+                    &[],
+                    budget,
+                )
+                .unwrap();
+            assert_eq!(actual, &tape.output()[end - 1..end]);
+        }
+    }
+}
+
+#[test]
+fn mass_budget_matches_ranked_top_k_for_concentrated_scores() {
+    use nerva::compute::tensor::attention::{DiscardedMassBudget, MassAttention};
+
+    let query = [1.0];
+    let key = [-4.0, 2.0, 0.0, -6.0];
+    let values = [100.0, 10.0, -10.0, -100.0];
+    let mask = AttentionMask::Causal { query_offset: 3 };
+    let bias = [0.0, 0.4, -0.1, 0.5];
+    let dense =
+        Attention::forward_with_score_bias(&query, &key, &values, 1, 1, mask, &bias).unwrap();
+    for limit in [0.002, 0.01, 0.05, 0.2, 0.9] {
+        let tape = Attention::forward_with_mass_budget(
+            &query,
+            &key,
+            &values,
+            1,
+            1,
+            MassAttention {
+                mask,
+                relative_bias: &bias,
+                budget: DiscardedMassBudget::new(limit).unwrap(),
+            },
+        )
+        .unwrap();
+        let count = tape.selected_key_counts().next().unwrap();
+        let keys = NonZeroUsize::new(count).unwrap();
+        assert!(dense.top_k_discarded_mass(keys).unwrap()[0] <= limit);
+        if let Some(smaller) = NonZeroUsize::new(count - 1) {
+            assert!(dense.top_k_discarded_mass(smaller).unwrap()[0] > limit);
+        }
+        let fixed = Attention::forward_top_k(
+            &query,
+            &key,
+            &values,
+            1,
+            1,
+            TopKAttention {
+                mask,
+                relative_bias: &bias,
+                keys,
+            },
+        )
+        .unwrap();
+        assert_eq!(tape.output(), fixed.output());
+        assert_eq!(
+            tape.backward_with_relative_bias(&[1.0]),
+            fixed.backward_with_relative_bias(&[1.0])
+        );
+    }
+}

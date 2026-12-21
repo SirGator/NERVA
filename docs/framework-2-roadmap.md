@@ -607,3 +607,20 @@ vier Auswahlbudgets. Bei Fenster 512 verwirft Top-16 im Mittel
 93,78 Prozent der dichten Masse ohne Distanzbias und 13,03 Prozent
 mit Distanzbias. Die Studie enthält Rohdaten und einen separaten
 Vergleich der größten beobachteten Fehler.
+
+Die CPU-Attention unterstützt mit `MassAttention` eine variable
+Auswahlgröße pro Query. `DiscardedMassBudget` begrenzt die
+verworfene dichte Softmax-Masse auf einen Anteil zwischen 0 und 1.
+Nach dem Ranking werden die schwächsten Keys entfernt, solange
+ihre gemeinsame Masse im Budget liegt und mindestens ein Key
+übrig bleibt. Bei gleichen Scores bleiben frühere Keys zuerst
+erhalten. Budget 0 verwendet dichte Attention. Budget 1
+entspricht Top-1.
+
+Die Variante nutzt die vorhandene Rückwärtsrechnung mit
+festgehaltener Auswahl und unterstützt kausales Streaming über
+beide Segmente des CPU-Ringpuffers. Tests prüfen das kleinste
+zulässige Auswahlbudget, feste Top-k-Referenzen, Gleichstände und
+die Gradientenparität. Die Auswahl wertet alle sichtbaren Scores
+aus und sortiert sie. CUDA und die Token-Modellschnittstelle
+bieten weiterhin die vorhandenen festen Auswahlbudgets an.
