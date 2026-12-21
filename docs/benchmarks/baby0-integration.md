@@ -132,3 +132,34 @@ unterschiedlichen Schwerpunkten. Ein Vergleich gezielter
 Fähigkeiten nach einem Wechsel der Ausgangssituation
 steht aus.
 [Audits und Funktionszähler](baby0-two-seeds.json)
+
+## Effektive Funktionsvielfalt
+
+Für ein Zeitfenster mit Auslösungszahlen `cᵢ` berechnen wir
+`D = (Σ cᵢ)² / Σ cᵢ²`. Ein Fenster ohne Auslösung erhält
+den Wert null. Bei gleich häufigen Auslösungen entspricht
+`D` der Zahl genutzter Funktionen. Eine dominante Funktion
+zieht den Wert Richtung eins. Lean beweist für nichtleere
+Fenster die Grenzen eins und Anzahl beobachteter Funktionen
+sowie die Invarianz bei gemeinsamer Skalierung aller Zähler.
+[Lean-Beweise](https://github.com/SirGator/NERVA_Math/blob/b945e5f/research/lean/Research/ActionChoice/EffectiveVariety.lean)
+
+| Modellseed | Arm | D bei Schritt 1–600 | D bei Schritt 601–1.200 |
+| ---: | --- | ---: | ---: |
+| 86000 | Lernen und Entwicklung | 1,794 | 1,000 |
+| 86000 | Eingefroren | 3,902 | 1,549 |
+| 86000 | Zufall | 4,283 | 2,747 |
+| 86001 | Lernen und Entwicklung | 1,613 | 1,564 |
+| 86001 | Eingefroren | 2,587 | 3,196 |
+| 86001 | Zufall | 1,965 | 2,688 |
+
+Die Werte stammen aus den ganzzahligen Funktionszählern der
+beiden Zeitfenster. Die lernenden Arme weisen in beiden
+Fenstern und bei beiden Seeds die geringste effektive Vielfalt
+auf. Der Wert beschreibt, wie stark sich das Verhalten auf
+bestimmte Funktionen konzentriert. Für einen Transfervergleich
+wird zusätzlich eine vorab festgelegte Zielfunktion benötigt.
+Auf gepaarten neuen Ausgangssituationen lässt sich dann für
+jeden Arm die Erfolgsquote innerhalb einer festen Schrittgrenze
+messen, ergänzt um die Schritte bis zum ersten Erfolg und die
+effektive Vielfalt als Verhaltensdiagnostik.

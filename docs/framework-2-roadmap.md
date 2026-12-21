@@ -2184,3 +2184,13 @@ waren Blättern beziehungsweise Farbe und Zählen. Die
 Versuchsumgebung enthält keine vorgegebene Aufgabe, daher
 bleibt gezielter Fähigkeitstransfer offen.
 [Versuch und Auditdaten](benchmarks/baby0-integration.md#zwei-modellseeds-bis-schritt-1200)
+
+Für Baby-0 ergänzt die effektive Funktionsvielfalt die Zahl
+der Gastaktionen. Lean beweist die Grenzen eins und Anzahl
+beobachteter Funktionen für Fenster mit Auslösungen sowie
+die Invarianz bei proportionaler Skalierung der Zähler.
+Bei beiden Modellseeds und in beiden 600-Schritt-Fenstern
+liegt der lernende Arm unter den Kontrollen. Für den
+Transfervergleich bleiben eine vorab festgelegte Zielfunktion
+und gepaarte neue Ausgangssituationen erforderlich.
+[Formalisierung und Auswertung](benchmarks/baby0-integration.md#effektive-funktionsvielfalt)
