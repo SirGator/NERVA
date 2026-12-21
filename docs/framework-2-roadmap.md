@@ -2105,3 +2105,15 @@ Anteil bekannter vollständiger Wörter von 39 von 220 auf
 Kontext überträgt sich in diesen Proben somit nicht auf
 zusammenhängende freie Ausgaben.
 [Fortsetzungen und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/d8a475e/docs/benchmarks/text-pilot.md#freie-fortsetzungen-mit-der-bigramm-mischung)
+
+Eine Änderung der Backbone-Lernrate von 0,0001 auf 0,001
+senkt bei identischer Initialisierung und gleichem
+Textbudget den NERVA-Verlust von 2,7001 auf 2,5915 über
+15.015 vollständige Testvorhersagen. Der Transformer liegt
+bei 2,6607 und das Bigramm bei 2,5561. Der Konstruktor
+erlaubt getrennte AdamW-Raten für Backbone und Readout.
+Der Test bestätigt gleiche Initialvorhersagen und
+unterschiedliche Gewichtsänderungen nach dem Training.
+Die freie Greedy-Ausgabe bleibt repetitiv. Der Befund
+stammt aus einem Seed.
+[Versuch und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/HEAD/docs/benchmarks/text-pilot.md#lernrate-des-backbones)
