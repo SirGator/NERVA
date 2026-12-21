@@ -304,3 +304,58 @@ fn delta_write_contracts_state_differences_under_shared_writes() {
         assert!(distance(left.as_ref(), right.as_ref()) <= bound + 1e-6);
     }
 }
+
+#[test]
+fn block_mean_collisions_survive_normalization_on_a_fixed_memory() {
+    use nerva::framework::mechanism::BlockMean;
+
+    let first = [1.0, 3.0, 2.0];
+    let second = [3.0, 1.0, 2.0];
+    let block = BlockMean(NonZeroUsize::new(2).unwrap());
+    let normalize = |values: &[f32]| {
+        let norm = values
+            .iter()
+            .map(|&value| f64::from(value).powi(2))
+            .sum::<f64>()
+            .sqrt();
+        values
+            .iter()
+            .map(|&value| (f64::from(value) / norm) as f32)
+            .collect::<Vec<_>>()
+    };
+    let compressed = |input: &[f32]| {
+        let (row, ()) = block.transition(input, &()).unwrap();
+        normalize(row.means())
+    };
+    let first_key = compressed(&first);
+    let second_key = compressed(&second);
+    assert_eq!(first_key, second_key);
+
+    let width = NonZeroUsize::new(2).unwrap();
+    let memory = LinearAssociativeMemory::new(width, NonZeroUsize::MIN, 1.0).unwrap();
+    let (_, state) = memory
+        .transition(
+            &request(&[0.0, 0.0], Some((&[1.0, 0.0], &[1.0]))),
+            &memory.initial_state().unwrap(),
+        )
+        .unwrap();
+    let read = |key| memory.transition(&request(key, None), &state).unwrap().0[0];
+    assert_eq!(read(&first_key), read(&second_key));
+    let loss = (read(&first_key) - 1.0).powi(2) + (read(&second_key) + 1.0).powi(2);
+    assert!(loss >= 2.0);
+
+    let full = LinearAssociativeMemory::new(NonZeroUsize::new(3).unwrap(), NonZeroUsize::MIN, 1.0)
+        .unwrap();
+    let (_, state) = full
+        .transition(
+            &request(&[0.0; 3], Some((&[-1.0, 1.0, 0.0], &[1.0]))),
+            &full.initial_state().unwrap(),
+        )
+        .unwrap();
+    let read = |features: &[f32]| {
+        full.transition(&request(&normalize(features), None), &state)
+            .unwrap()
+            .0[0]
+    };
+    assert!(read(&first) > 0.0 && read(&second) < 0.0);
+}

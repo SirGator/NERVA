@@ -880,3 +880,21 @@ Kompressionsvergleichen gegenüber Blockbreite 1. Keine
 komprimierte Variante liegt auf der Validierungsfront. Die
 unveränderten Referenzen reproduzieren ihre vorherigen
 Qualitätswerte pro Seed.
+
+[Lean-Nachweise zu Blockmittelwerten](https://github.com/SirGator/NERVA_Math/commit/1313d77)
+zeigen im reellen Modell, dass die Mittelwert-Rekonstruktion den
+quadratischen Fehler unter konstanten Rekonstruktionen minimiert.
+Bei beliebigen Blocklängen verschwinden zugleich alle Störungen,
+die sich innerhalb jedes Blocks zu null summieren. Jeder
+deterministische Readout, der nur die Blockmittelwerte derselben
+Abfrage erhält, liefert bei festem Cache für ein solches Paar
+denselben Wert. L2-Normalisierung hebt diese Kollision nicht auf.
+Für verschiedene Zielwerte a und b beträgt die Summe der beiden
+quadratischen Fehler mindestens `(a − b)² / 2`.
+
+Der Rust-Test konstruiert ein kollidierendes Paar mit verkürztem
+Endblock. Der komprimierte Readout liefert identische Vorhersagen,
+der unkomprimierte Readout kann die beiden Abfragen unterscheiden.
+Der Nachweis gilt für den eingefrorenen Cache. Er bestimmt weder
+die Kollisionshäufigkeit noch den Einfluss auf Token-Logits, die
+auch direkte Features und kontextabhängige Schreibvorgänge verwenden.
