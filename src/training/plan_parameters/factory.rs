@@ -187,21 +187,46 @@ impl<'a, E: 'a> PlanFactories<'a, E> {
     where
         E: From<crate::runtime::iterative::IterativeError>,
     {
-        use crate::framework::mechanism::{MapMechanismError, bias_parameter_name};
-        let pullback_neurons = neurons.clone();
+        self.register_continuous_graph_parameters(slot, graph, neurons, Default::default())
+    }
+
+    /// Materialize a graph with selected neuron bias offsets and synapse magnitudes.
+    /// Weights use `synapse_weight.<synapse id>` and the non-negative weight domain.
+    /// Supplying any weight parameter rebuilds the generation's FP32 edge table.
+    pub fn register_continuous_graph_parameters(
+        &mut self,
+        slot: impl Into<String>,
+        graph: crate::framework::mechanism::ContinuousGraph,
+        biases: std::collections::BTreeSet<crate::core::NeuronId>,
+        weights: std::collections::BTreeSet<crate::core::SynapseId>,
+    ) -> Result<(), RegistrationError>
+    where
+        E: From<crate::runtime::iterative::IterativeError>,
+    {
+        use crate::framework::mechanism::{
+            ContinuousGraphParameters, MapMechanismError, bias_parameter_name, weight_parameter_name,
+        };
+        let selection = Rc::new(ContinuousGraphParameters { biases, weights });
+        let pullback_selection = Rc::clone(&selection);
         self.register_with_pullback::<Vec<(crate::core::NeuronId, f32)>, _>(
             slot,
             move |values| {
-                let offsets = neurons
+                let offsets = selection
+                    .biases
                     .iter()
                     .map(|&id| values.require(&bias_parameter_name(id)).map(|value| (id, value)))
                     .collect::<Result<_, _>>()?;
+                let weights = selection
+                    .weights
+                    .iter()
+                    .map(|&id| values.require(&weight_parameter_name(id)).map(|value| (id, value)))
+                    .collect::<Result<_, _>>()?;
                 graph
-                    .with_bias_overrides(offsets)
+                    .with_parameter_overrides(offsets, weights)
                     .map(|graph| MapMechanismError::new(graph, E::from))
                     .map_err(|error| PlanBuildError::Mechanism(E::from(error)))
             },
-            move |mapped, call| mapped.inner().pullback(call, Some(&pullback_neurons)),
+            move |mapped, call| mapped.inner().pullback(call, Some(&pullback_selection)),
         )
     }
 

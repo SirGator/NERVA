@@ -1161,3 +1161,17 @@ den Bias-Gradienten über Segmentgrenzen gegen zentrale
 Differenzen und bestätigt eine Verbesserung der Zielfunktion
 nach einem SGD-Update. Synapsengewichte bleiben in dieser
 Registrierung fest.
+
+`PlanFactories::register_continuous_graph_parameters` kann
+Bias-Offsets und Synapsengewichte gemeinsam trainieren.
+Synapsen werden über `synapse_weight.<id>` adressiert. Die
+Materialisierung validiert die nichtnegativen Magnituden und
+rekonstruiert bei Gewichtsparametern die FP32-Kantentabelle.
+Der BPTT-Kernel bleibt für die Ableitung zuständig. Der Adapter
+ordnet seine Kantenbeiträge über die Synapsen-IDs den benannten
+Planparametern zu.
+
+Der Regressionstest prüft die Ablehnung negativer Magnituden,
+die Übereinstimmung mit der nativen Runtime, zentrale
+Differenzen für beide Parametertypen über Segmentgrenzen und
+das gemeinsame SGD-Update auf dem zyklischen Testgraphen.

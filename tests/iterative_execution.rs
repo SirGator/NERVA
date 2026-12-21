@@ -868,13 +868,13 @@ fn graph_and_memory_pullbacks_compose_across_calls() {
 
 #[cfg(feature = "training")]
 #[test]
-fn continuous_graph_biases_train_in_a_materialized_plan() {
+fn continuous_graph_biases_and_weights_train_in_a_materialized_plan() {
     use nerva::{
         core::continuous::ContinuousParams,
         framework::mechanism::{
             ContinuousGraph, ExecutionMode, PlanDocument, PlanSpec, PortCotangent,
         },
-        training::{NamedGradients, PlanFactories, PlanParameters, Sgd},
+        training::{NamedGradients, PlanBuildError, PlanFactories, PlanParameters, Sgd},
     };
 
     type Drive = Vec<(NeuronId, f32)>;
@@ -895,17 +895,21 @@ fn continuous_graph_biases_train_in_a_materialized_plan() {
         .unwrap();
     let mut factories = PlanFactories::<IterativeError>::default();
     factories
-        .register_continuous_graph_biases(
+        .register_continuous_graph_parameters(
             "graph",
             ContinuousGraph::new(&native, 9).unwrap(),
             [NeuronId(1)].into(),
+            [SynapseId(2)].into(),
         )
         .unwrap();
     let document = PlanDocument::V1(PlanSpec::Call("graph".into()));
-    let initial = |bias| {
+    let initial = |bias, weight| {
         let mut table = PlanParameters::default();
         table
             .register("graph", "bias_offset.1", bias, -1.0..=1.0)
+            .unwrap();
+        table
+            .register("graph", "synapse_weight.2", weight, -1.0..=1.0)
             .unwrap();
         table
     };
@@ -929,28 +933,47 @@ fn continuous_graph_biases_train_in_a_materialized_plan() {
         (0.5 * outputs[1][0] + outputs[1][1], gradients.steps)
     };
 
-    let table = initial(0.13);
+    assert!(matches!(
+        factories.materialize(&document, &initial(0.13, -0.1)),
+        Err(PlanBuildError::Mechanism(IterativeError::Config(_)))
+    ));
+    let table = initial(0.13, 0.41);
     let (before, steps) = evaluate(&table);
     native
         .set_continuous_bias_offsets(BTreeMap::from([(NeuronId(1), 0.13), (NeuronId(2), -0.07)]))
         .unwrap();
+    native
+        .network_mut()
+        .synapse_mut(SynapseId(2))
+        .unwrap()
+        .set_weight(Weight::new(0.41).unwrap())
+        .unwrap();
+    native.refresh_edges().unwrap();
     for input in inputs() {
         native.run_inference(&input).unwrap();
     }
     assert_eq!(before, 0.5 * native.outputs()[0] + native.outputs()[1]);
-    let analytic: f32 = steps
-        .iter()
-        .flat_map(|step| &step.parameters)
-        .map(|call| {
-            let named = call.gradient.downcast_ref::<NamedGradients>().unwrap();
-            assert_eq!(named.len(), 1);
-            named["bias_offset.1"].derivative
-        })
-        .sum();
+    let analytic = |parameter: &str| -> f32 {
+        steps
+            .iter()
+            .flat_map(|step| &step.parameters)
+            .map(|call| {
+                let named = call.gradient.downcast_ref::<NamedGradients>().unwrap();
+                assert_eq!(named.len(), 2);
+                named[parameter].derivative
+            })
+            .sum()
+    };
     let delta = 0.001;
-    let numeric =
-        (evaluate(&initial(0.13 + delta)).0 - evaluate(&initial(0.13 - delta)).0) / (2.0 * delta);
-    assert!((analytic - numeric).abs() < 0.0002);
+    let bias_numeric = (evaluate(&initial(0.13 + delta, 0.41)).0
+        - evaluate(&initial(0.13 - delta, 0.41)).0)
+        / (2.0 * delta);
+    let weight_numeric = (evaluate(&initial(0.13, 0.41 + delta)).0
+        - evaluate(&initial(0.13, 0.41 - delta)).0)
+        / (2.0 * delta);
+    assert!(weight_numeric.abs() > 0.01);
+    assert!((analytic("bias_offset.1") - bias_numeric).abs() < 0.0002);
+    assert!((analytic("synapse_weight.2") - weight_numeric).abs() < 0.0002);
     let updated = Sgd::new(0.05)
         .unwrap()
         .update_plan_parameters(&table, &steps)

@@ -20,6 +20,18 @@ use crate::training::{
 #[cfg(feature = "training")]
 use std::collections::{BTreeMap, BTreeSet};
 
+#[cfg(feature = "training")]
+use crate::{
+    core::{NetworkError, SynapseId},
+    primitives::Weight,
+};
+
+#[cfg(feature = "training")]
+pub(crate) struct ContinuousGraphParameters {
+    pub biases: BTreeSet<NeuronId>,
+    pub weights: BTreeSet<SynapseId>,
+}
+
 /// A bounded CPU inference transition over the shared continuous graph.
 /// Output rows follow the originating execution's neuron order. Each plan
 /// session owns its activity, slow state, simulation time and RNG boundary.
@@ -77,14 +89,29 @@ impl ContinuousGraph {
     }
 
     #[cfg(feature = "training")]
-    pub(crate) fn with_bias_overrides(
+    pub(crate) fn with_parameter_overrides(
         &self,
-        overrides: BTreeMap<NeuronId, f32>,
+        bias_overrides: BTreeMap<NeuronId, f32>,
+        weight_overrides: BTreeMap<SynapseId, f32>,
     ) -> Result<Self, IterativeError> {
         let mut execution = self.template.spawn(self.noise_seed)?;
         let mut offsets = execution.continuous_bias_offsets().clone();
-        offsets.extend(overrides);
+        offsets.extend(bias_overrides);
         execution.set_continuous_bias_offsets(offsets)?;
+        if !weight_overrides.is_empty() {
+            let network = execution.network_mut();
+            for (id, value) in weight_overrides {
+                let weight = Weight::new(value).map_err(|_| {
+                    IterativeError::Config("synaptic magnitude must be finite and non-negative")
+                })?;
+                network
+                    .synapse_mut(id)
+                    .ok_or(NetworkError::MissingSynapse(id))?
+                    .set_weight(weight)
+                    .map_err(NetworkError::InvalidSynapse)?;
+            }
+            execution.refresh_edges()?;
+        }
         Self::new(&execution, self.noise_seed)
     }
 
@@ -92,7 +119,7 @@ impl ContinuousGraph {
     pub(crate) fn pullback<E: From<IterativeError>>(
         &self,
         call: RegisteredCall<'_, [(NeuronId, f32)], ContinuousReplayPoint, Vec<f32>>,
-        trainable_biases: Option<&BTreeSet<NeuronId>>,
+        trainable: Option<&ContinuousGraphParameters>,
     ) -> Result<RegisteredCallGradients, RegisteredBackwardError<E>> {
         let runtime_error =
             |error| RegisteredBackwardError::ForwardValue(PortRunError::Operation(E::from(error)));
@@ -146,13 +173,13 @@ impl ContinuousGraph {
                 slow: gradients.initial_slow_seed,
             })
         });
-        let parameters = trainable_biases.map(|ids| {
+        let parameters = trainable.map(|selection| {
             let offsets = execution.continuous_bias_offsets();
-            let named: NamedGradients = execution
+            let biases = execution
                 .neuron_ids()
                 .iter()
                 .zip(gradients.bias_rows)
-                .filter(|(id, _)| ids.contains(id))
+                .filter(|(id, _)| selection.biases.contains(id))
                 .map(|(id, derivative)| {
                     (
                         bias_parameter_name(*id),
@@ -161,8 +188,26 @@ impl ContinuousGraph {
                             derivative,
                         },
                     )
-                })
-                .collect();
+                });
+            let weights = execution
+                .edges()
+                .synapse_ids()
+                .iter()
+                .zip(gradients.graph.edge_weights())
+                .filter(|(id, _)| selection.weights.contains(id))
+                .map(|(&id, &derivative)| {
+                    let value = execution
+                        .network()
+                        .synapse(id)
+                        .expect("execution edge table matches its network")
+                        .weight()
+                        .get();
+                    (
+                        weight_parameter_name(id),
+                        NamedGradient { value, derivative },
+                    )
+                });
+            let named: NamedGradients = biases.chain(weights).collect();
             Box::new(named) as Box<dyn std::any::Any>
         });
         Ok(CallCotangents {
@@ -176,6 +221,11 @@ impl ContinuousGraph {
 #[cfg(feature = "training")]
 pub(crate) fn bias_parameter_name(id: NeuronId) -> String {
     format!("bias_offset.{}", id.0)
+}
+
+#[cfg(feature = "training")]
+pub(crate) fn weight_parameter_name(id: SynapseId) -> String {
+    format!("synapse_weight.{}", id.0)
 }
 
 impl Mechanism for ContinuousGraph {
