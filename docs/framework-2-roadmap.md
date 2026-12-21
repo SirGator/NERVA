@@ -1586,3 +1586,12 @@ Intervall `[0, 1]` und berücksichtigt die aktuelle Eingabe sowohl
 beim Zustandsupdate als auch im Readout. `lake build Token` war
 erfolgreich.
 [Lean-Beweise](https://github.com/SirGator/NERVA_Math/commit/0c43752)
+
+Typisierte Plan-Sessions lassen sich mit `TypedSession::fork` vom
+aktuellen Zustand aus verzweigen. Beide Sessions verwenden denselben
+validierten Plan und dieselben registrierten Parameter. Ihre
+Zustandsübergänge und Resets sind unabhängig. Dadurch können
+Architekturversuche verschiedene Eingabefortsetzungen vom selben
+Kontext aus vergleichen. Der Port-Integrationstest prüft dies mit
+heterogenen parallelen Zweigen, einer Bedingung, fehlerhaftem Join und
+Reset. Die drei Port-Tests und gezieltes Clippy liefen mit allen Features.

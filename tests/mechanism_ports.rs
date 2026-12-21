@@ -83,7 +83,12 @@ fn different_branch_outputs_feed_a_typed_join_and_keep_transactional_state() {
     assert_eq!(previous_state.downcast_ref::<u32>(), Some(&0));
     assert_eq!(&*session.run(6).unwrap(), "6:1/6");
     assert_eq!(&*plan.session().unwrap().run(7).unwrap(), "7:0/7");
+    let mut fork = session.fork();
+    assert_eq!(&*fork.run(9).unwrap(), "9:2/9");
+    assert!(fork.run(0).is_err());
+    assert_eq!(&*session.run(8).unwrap(), "8:2/8");
     session.reset().unwrap();
+    assert_eq!(&*fork.run(9).unwrap(), "9:3/9");
     assert_eq!(&*session.run(8).unwrap(), "8:0/8");
 }
 

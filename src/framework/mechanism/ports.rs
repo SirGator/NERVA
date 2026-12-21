@@ -432,6 +432,19 @@ pub struct TypedSession<'p, 'r, 'a, I, O, E> {
 }
 
 impl<'p, 'r, 'a, I: 'static, O: 'static, E> TypedSession<'p, 'r, 'a, I, O, E> {
+    /// Start a new session at the current mechanism state of this session.
+    ///
+    /// Both sessions share the validated plan and its registered parameters.
+    /// Their state slots advance and reset independently. As with ordinary
+    /// sessions, mechanisms must follow the contract for shared resources.
+    pub fn fork(&self) -> Self {
+        Self {
+            session: self.session.fork(),
+            pullbacks: self.pullbacks,
+            ports: PhantomData,
+        }
+    }
+
     pub fn run(&mut self, input: I) -> Result<Rc<O>, InstanceError<PortRunError<E>>> {
         self.session
             .run(Rc::new(input))?
@@ -486,11 +499,7 @@ impl<'p, 'r, 'a, I: 'static, O: 'static, E> TypedSession<'p, 'r, 'a, I, O, E> {
                 limit: step_limit,
             });
         }
-        let mut pending = Self {
-            session: self.session.fork(),
-            pullbacks: self.pullbacks,
-            ports: PhantomData,
-        };
+        let mut pending = self.fork();
         let mut outputs = Vec::with_capacity(inputs.len());
         let mut recordings = Vec::with_capacity(inputs.len());
         for (index, input) in inputs.into_iter().enumerate() {
