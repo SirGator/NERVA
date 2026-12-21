@@ -97,25 +97,27 @@ impl ProbabilityRow {
         if self.weights.len() <= k {
             return;
         }
-        let mut selected: Vec<_> = (0..self.weights.len()).collect();
-        selected.select_nth_unstable_by(k, |&left, &right| {
-            self.weights[right]
-                .total_cmp(&self.weights[left])
-                .then_with(|| left.cmp(&right))
-        });
-        selected.truncate(k);
-        selected.sort_unstable();
-        self.weights = selected
-            .iter()
-            .map(|&position| self.weights[position])
-            .collect();
-        self.selected = Some(
-            selected
-                .into_iter()
-                .map(|position| self.visible.start + position)
-                .collect(),
-        );
+        let mut selected = Vec::new();
+        select_top_indices(&mut self.weights, k, &mut selected);
+        for position in &mut selected {
+            *position += self.visible.start;
+        }
+        self.selected = Some(selected);
     }
+}
+
+fn select_top_indices(weights: &mut Vec<f64>, k: usize, selected: &mut Vec<usize>) {
+    selected.clear();
+    selected.extend(0..weights.len());
+    selected.select_nth_unstable_by(k, |&left, &right| {
+        weights[right].total_cmp(&weights[left]).then_with(|| left.cmp(&right))
+    });
+    selected.truncate(k);
+    selected.sort_unstable();
+    for (destination, &source) in selected.iter().enumerate() {
+        weights[destination] = weights[source];
+    }
+    weights.truncate(k);
 }
 
 /// Forward attention record. Masked keys are excluded from each probability row.
@@ -405,6 +407,7 @@ pub(in crate::compute) fn validate(
 #[derive(Default)]
 pub struct AttentionRow {
     weights: Vec<f64>,
+    selected: Vec<usize>,
     result: Vec<f64>,
     output: Vec<f32>,
 }
@@ -419,6 +422,31 @@ impl AttentionRow {
         values: [&[f32]; 2],
         value_width: usize,
         relative_bias: &[f32],
+    ) -> Result<&[f32], AttentionError> {
+        self.forward_selected(query, keys, values, value_width, relative_bias, None)
+    }
+
+    /// Top-k on a causal window split into two chronological spans.
+    pub fn forward_top_k(
+        &mut self,
+        query: &[f32],
+        keys: [&[f32]; 2],
+        values: [&[f32]; 2],
+        value_width: usize,
+        relative_bias: &[f32],
+        top_k: NonZeroUsize,
+    ) -> Result<&[f32], AttentionError> {
+        self.forward_selected(query, keys, values, value_width, relative_bias, Some(top_k))
+    }
+
+    fn forward_selected(
+        &mut self,
+        query: &[f32],
+        keys: [&[f32]; 2],
+        values: [&[f32]; 2],
+        value_width: usize,
+        relative_bias: &[f32],
+        top_k: Option<NonZeroUsize>,
     ) -> Result<&[f32], AttentionError> {
         let width = query.len();
         if width == 0 || value_width == 0 || keys.iter().all(|span| span.is_empty())
@@ -439,25 +467,34 @@ impl AttentionRow {
         for span in keys {
             self.weights.extend(span.chunks_exact(width).map(|key| dot(query, key) * scale));
         }
-        normalize_weights(&mut self.weights, relative_bias);
+        add_relative_bias(&mut self.weights, relative_bias);
+        self.selected.clear();
+        if let Some(k) = top_k.filter(|k| k.get() < self.weights.len()) {
+            select_top_indices(&mut self.weights, k.get(), &mut self.selected);
+        }
+        softmax(&mut self.weights);
         self.result.resize(value_width, 0.0);
         self.result.fill(0.0);
         let first = values[0].len() / value_width;
-        for (span, weights) in values.into_iter().zip([
-            &self.weights[..first], &self.weights[first..],
-        ]) {
-            accumulate_values(weights, span.chunks_exact(value_width), &mut self.result);
+        if self.selected.is_empty() {
+            for (span, weights) in values.into_iter().zip([
+                &self.weights[..first], &self.weights[first..],
+            ]) {
+                accumulate_values(weights, span.chunks_exact(value_width), &mut self.result);
+            }
+        } else {
+            let rows = self.selected.iter().map(|&index| {
+                let (span, row) = if index < first { (values[0], index) } else { (values[1], index - first) };
+                let start = row * value_width;
+                &span[start..start + value_width]
+            });
+            accumulate_values(&self.weights, rows, &mut self.result);
         }
         self.output.clear();
         self.output.extend(self.result.iter().map(|&value| value as f32));
         finite(&self.output)?;
         Ok(&self.output)
     }
-}
-
-fn normalize_weights(weights: &mut [f64], relative_bias: &[f32]) {
-    add_relative_bias(weights, relative_bias);
-    softmax(weights);
 }
 
 fn add_relative_bias(weights: &mut [f64], relative_bias: &[f32]) {

@@ -85,3 +85,45 @@ fn full_selection_matches_dense_and_ties_choose_earliest_visible_key() {
         [0.0, 1.0, 0.0, -1.0]
     );
 }
+
+#[test]
+fn streaming_top_k_matches_tape_for_every_window_split() {
+    use nerva::compute::tensor::attention::AttentionRow;
+
+    let query = [0.2, -0.5];
+    let keys = [0.1, 0.6, -0.2, 0.4, 0.9, 0.8];
+    let values = [5.0, -2.0, 3.0, 4.0, -5.0, 10.0];
+    let bias = [0.4, -0.1, 0.2];
+    let mut row = AttentionRow::default();
+    for count in 1..=4 {
+        let k = NonZeroUsize::new(count).unwrap();
+        let tape = Attention::forward_top_k(
+            &query,
+            &keys,
+            &values,
+            2,
+            2,
+            TopKAttention {
+                keys: k,
+                mask: AttentionMask::Causal { query_offset: 2 },
+                relative_bias: &bias,
+            },
+        )
+        .unwrap();
+        for split in 0..=3 {
+            let (left_keys, right_keys) = keys.split_at(split * 2);
+            let (left_values, right_values) = values.split_at(split * 2);
+            let output = row
+                .forward_top_k(
+                    &query,
+                    [left_keys, right_keys],
+                    [left_values, right_values],
+                    2,
+                    &bias,
+                    k,
+                )
+                .unwrap();
+            assert_eq!(output, tape.output());
+        }
+    }
+}

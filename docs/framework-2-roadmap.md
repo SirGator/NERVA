@@ -478,4 +478,13 @@ Tests prüfen dichte Gleichheit bei vollständiger Auswahl, kausale
 Gleichstände und Bias-Gradienten bei nicht zusammenhängenden Keys.
 Der CPU-Pfad berechnet weiterhin die Scores aller sichtbaren Keys,
 speichert aber nur ausgewählte Gewichte für Rückwärtslauf und
-Wertsumme. GPU-Kerne und der Einsatz im Token-Readout bleiben offen.
+Wertsumme.
+
+NERVA Token bindet dieselbe Auswahl in den kausalen KV-Ringpuffer
+ein. Der streamingfähige CPU-Kern arbeitet über beide chronologischen
+Segmente des Puffers. Die Tests vergleichen alle Teilungsstellen
+mit der aufgezeichneten Attention sowie einen Token-Lauf über
+mehrere Pufferumläufe. Bei vollständiger Auswahl bleibt der
+dichte Pfad aktiv. Bei aktiver Auswahl bleibt die Attention auf
+dem Host, auch wenn der Backbone auf CUDA läuft. Ein spezieller
+CUDA-Kern und Training mit Top-k-Readout bleiben offen.
