@@ -2094,3 +2094,14 @@ Auf 15.015 Testvorhersagen je Seed erreicht sie im Mittel
 Testdokumenten sichtbar. Die Messung betrifft vorgegebenen
 Kontext. Lesbare freie Generierung bleibt separat zu prüfen.
 [Versuch und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/HEAD/docs/benchmarks/text-pilot.md#mischung-mit-der-bigramm-referenz)
+
+Die validierte Bigramm-Mischung ist auch frei generativ
+ausgeführt. Auf vier Testprompts und drei Seeds bleiben
+die Greedy-Schleifen bestehen. Sampling reduziert
+wiederholte Vierergruppen gegenüber reinem NERVA von
+45 auf 15 bei 1.500 Gruppen. Gleichzeitig sinkt der
+Anteil bekannter vollständiger Wörter von 39 von 220 auf
+30 von 207. Der niedrigere Testverlust unter vorgegebenem
+Kontext überträgt sich in diesen Proben somit nicht auf
+zusammenhängende freie Ausgaben.
+[Fortsetzungen und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/d8a475e/docs/benchmarks/text-pilot.md#freie-fortsetzungen-mit-der-bigramm-mischung)
