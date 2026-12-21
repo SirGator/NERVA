@@ -2520,3 +2520,17 @@ Rückstellung. Diese Tests zählen nicht als native
 Treffer. Alle 192 physischen Entscheidungen wurden
 mit den RGB-Paaren und im nativen Replay geprüft.
 [Live-Versuch, Auswertung und Protokolle](https://github.com/SirGator/NERVA_Modell/blob/2b9b3f6/research/action_effect/debian_goal_choice/adaptive_layout_recovery_live/README.md)
+
+Für die Gegentasten-Erkundung ist das Eingriffsbudget
+in Lean bewiesen. Nach vier aufeinanderfolgenden
+wirkungslosen Vorschlägen einer zuvor wirksamen Taste
+löst der nächste gleiche Vorschlag einen Test der
+Gegentaste aus. Ein erzwungener Test verbraucht die
+Freigabe. Vom neutralen Start an kann die Zahl der Tests
+die Zahl positiver Wirkungsrückmeldungen nicht
+übersteigen. Der Lean-Replay stimmt bei allen 96
+Entscheidungen der beiden Live-Reglerarme
+mit den quittierten Gastaktionen überein. Der Beweis
+betrifft die Motorsteuerung. Die Wiederanpassung der
+nativen Auswahl bleibt ein experimenteller Befund.
+[Lean-Beweise und Protokollabgleich](https://github.com/SirGator/NERVA_Math/blob/21906bd/research/investigations/Baby1BoundedRecovery.md)
