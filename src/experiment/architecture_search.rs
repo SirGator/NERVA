@@ -167,3 +167,24 @@ impl<const N: usize> Objectives<N> {
             && (self.validation_loss < other.validation_loss || self.resources != other.resources)
     }
 }
+
+/// Exact parameter-grid filter for the scalar recurrence
+/// `x_next = (1 + excitation - inhibition) * x`.
+///
+/// Both coefficients use the same positive number of ticks per unit.
+/// The returned inclusive interval contains exactly the inhibition ticks
+/// in the supplied domain for which the absolute multiplier is below one.
+pub fn scalar_stable_inhibition(
+    excitation_ticks: i64,
+    ticks_per_unit: std::num::NonZeroU32,
+    domain: std::ops::RangeInclusive<i64>,
+) -> Option<std::ops::RangeInclusive<i64>> {
+    let excitation = i128::from(excitation_ticks);
+    let scale = i128::from(ticks_per_unit.get());
+    let lower = (excitation + 1).max(i128::from(*domain.start()));
+    let upper = (excitation + 2 * scale - 1).min(i128::from(*domain.end()));
+    if lower > upper {
+        return None;
+    }
+    Some(i64::try_from(lower).ok()?..=i64::try_from(upper).ok()?)
+}

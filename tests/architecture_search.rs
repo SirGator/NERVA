@@ -67,3 +67,26 @@ fn pareto_frontier_keeps_ties_and_tradeoffs_and_checks_losses() {
         Err(SearchError::InvalidLoss { candidate: 0 })
     ));
 }
+
+#[test]
+fn scalar_stability_interval_matches_exact_multiplier_and_excludes_boundaries() {
+    use nerva::experiment::architecture_search::scalar_stable_inhibition;
+    use std::num::NonZeroU32;
+
+    for raw_scale in [1, 2, 8, 16] {
+        let scale = NonZeroU32::new(raw_scale).unwrap();
+        for excitation in -20..=20 {
+            let domain = -40..=40;
+            let filtered = scalar_stable_inhibition(excitation, scale, domain.clone());
+            let exact = domain.filter(|&inhibition| {
+                (i64::from(raw_scale) + excitation - inhibition).abs() < i64::from(raw_scale)
+            });
+            assert!(filtered.into_iter().flatten().eq(exact));
+        }
+    }
+    assert!(scalar_stable_inhibition(i64::MAX, NonZeroU32::MIN, i64::MIN..=i64::MAX).is_none());
+    assert_eq!(
+        scalar_stable_inhibition(i64::MIN, NonZeroU32::MIN, i64::MIN..=i64::MAX),
+        Some(i64::MIN + 1..=i64::MIN + 1)
+    );
+}

@@ -1894,3 +1894,32 @@ Wert. Der quadratische Fehler steigt schon beim zweiten Write,
 bevor Treffer verloren gehen. Die Retentionen wurden je Regel
 gelernt. Der Versuch vergleicht somit die trainierten Systeme.
 [Versuch und Rohdaten](https://github.com/SirGator/Nerva-Token/commit/0a30145)
+
+### Mathematisch geführte Architektursuche
+
+Für Sensory und Token ist eine gemeinsame Suche über parametrisierte
+Zustandsübergänge `X(t+1) = Fθ(X(t), I(t))` vorgesehen.
+Kontextzustände, Netzwerkparameter und strukturverändernde
+Lernübergänge müssen jeweils in den Voraussetzungen des betrachteten
+Modells auftauchen. Die gewünschte Fähigkeit wird als prüfbare
+Eigenschaft formuliert. Die Suche verwendet notwendige Bedingungen,
+um Kandidaten auszuschließen, und hinreichende Bedingungen, um
+Konfigurationen zu zertifizieren. Das Scheitern eines hinreichenden
+Tests allein lässt die Eigenschaft offen. Planvalidierung,
+Experimente und Pareto-Auswahl bleiben in der vorhandenen
+Framework-Suche. Solver und Intervallarithmetik sind als weitere
+Auswertungsverfahren vorgesehen.
+
+Der erste durchgängige Fall ist der skalare Übergang
+`x(t+1) = (1 + e − h) x(t)`. Lean beweist, dass die strikte
+Kontraktion genau bei `e < h < e + 2` vorliegt. Für ganzzahlige
+Ticks mit positiver Skala `s` ergibt sich das inklusive Intervall
+`[e + 1, e + 2s − 1]`. Rust schneidet dieses Intervall vor der
+Simulation mit dem Suchbereich. Der Regressionstest gleicht die
+Intervalle mit direkter Ganzzahlarithmetik ab und umfasst
+Randfälle von `i64`. Das Beispiel auf einem Raster mit 1.089
+Kombinationen lässt 375 zu und schließt 714 vorab aus. Die Simulation
+prüft die verbleibenden Paare für drei Startwerte über 32 Schritte.
+`lake build Token` und die drei Tests der Architektursuche bestanden.
+Die Aussage gilt für das skalare Modell ohne Eingabe.
+[Lean-Beweis](https://github.com/SirGator/NERVA_Math/commit/63ad1fe)
