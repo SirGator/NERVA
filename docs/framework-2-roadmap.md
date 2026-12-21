@@ -2687,3 +2687,12 @@ von Phase 3 auf Phase 5. Der frühere Eingriff
 des globalen Reglers ergibt sich aus der im
 anderen Kontext zuletzt wirksamen Taste.
 [Vergleich, Einzelentscheidungen und Replay](https://github.com/SirGator/NERVA_Modell/blob/04563d8/research/action_effect/debian_goal_choice/adaptive_layout_indexed_replay/README.md)
+
+Die reguläre Token-CLI lädt mit `--archived-readout`
+das gespeicherte Readout eines Prosa-Exports. Sie
+unterstützt Greedy-Ausgabe und reproduzierbares
+Sampling mit Temperatur und Wiederholungsstrafe.
+An je einem Attention-, Delta- und Mehrskalenarchiv
+stimmen die ersten 64 generierten Zeichen mit
+der jeweiligen Benchmark-Ausgabe exakt überein.
+[Aufruf und Archivoptionen](https://github.com/SirGator/Nerva-Token/blob/9efa26a/README.md)
