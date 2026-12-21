@@ -2463,3 +2463,17 @@ Buchwörter. Die Stichprobe zeigt nur eine schwache
 Kontextwirkung bei der Wortwahl und keinen beobachteten
 Erstwortgewinn durch das längere Training.
 [Kontrollierte Wortpaare und Sampling](https://github.com/SirGator/Nerva-Token/blob/449219b/docs/benchmarks/text-pilot.md#kontextkontrolle-bei-der-erstwortwahl)
+
+Der Token-Pilot unterstützt einen gepaarten
+Trainingsvergleich mit und ohne Zustandsaufbau vor
+denselben 96 Zielvorhersagen je Update. Sechs Läufe
+setzen drei Prosacheckpoints um je 512 Updates fort.
+Bei 48 Vorhersagen je Testfenster liegen die
+Testverluste bei 1,95213 Nats pro Zeichen mit
+24 zusätzlichen Präfix-Tokens und bei 1,95219 ohne.
+Beide Arme treffen 2/216 exakte erste Buchwörter.
+Das Präfix erhöht die gemessene Trainingszeit des
+Segments von 68,0 auf 134,5 Sekunden. Dieser Versuch
+stützt keine allgemeine Qualitätsverbesserung durch
+Vorlauf im Suffixtraining.
+[Trainingspfad, Test und freie Fortsetzungen](https://github.com/SirGator/Nerva-Token/blob/166111d/docs/benchmarks/text-pilot.md#präfix-im-suffixtraining)
