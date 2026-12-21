@@ -832,3 +832,13 @@ im Median rund 236.000 Token/s und mit CUDA-Backbone auf der RTX
 über alle Validierungssequenzen liegt bei 2,861 × 10⁻⁶.
 Der Kontextspeicher bleibt auf der CPU. Das Profil misst jeweils
 eine aktive Sequenz mit einem 32-Neuronen-Backbone.
+
+Die [Skalierungsmessung](https://github.com/SirGator/Nerva-Token/blob/96f06be/docs/benchmarks/associative-inference-scaling-cuda.md)
+variiert die Backbone-Größe von 32 bis 1.024 Neuronen bei
+vier internen Schritten und einer aktiven Sequenz.
+Alle 16 Durchsatzmediane liegen auf der CPU höher.
+Der Delta-Readout erreicht bei 1.024 Neuronen 3.309 Token/s
+auf der CPU und 2.806 Token/s mit CUDA-Backbone. Seine
+Kontextmatrix wächst von 64 auf 65.536 Skalare. Die maximale
+Logit-Abweichung liegt bei 4,768 × 10⁻⁶. Das Profil misst
+initialisierte Modelle einschließlich des CPU-Kontextpfads.
