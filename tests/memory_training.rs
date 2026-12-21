@@ -93,6 +93,23 @@ fn associative_retention_updates_from_writes_and_projects_to_bounds() {
         .update_associative_memory(&memory, &lower_gradients)
         .unwrap();
     assert_eq!(lower.retention(), 0.0);
+
+    let delta = memory.with_write_rule(nerva::framework::mechanism::AssociativeWriteRule::Delta);
+    let tape = RecurrentTape::record(
+        &delta,
+        &inputs,
+        delta.initial_state().unwrap(),
+        ExecutionMode::Research,
+        3,
+    )
+    .unwrap();
+    let gradients = tape.backward(&[[0.0], [0.0], [-0.5]], &[0.0]).unwrap();
+    let updated = Sgd::new(0.5)
+        .unwrap()
+        .update_associative_memory(&delta, &gradients)
+        .unwrap();
+    assert_eq!(updated.retention(), 0.625);
+    assert_eq!(updated.write_rule(), delta.write_rule());
 }
 
 #[test]

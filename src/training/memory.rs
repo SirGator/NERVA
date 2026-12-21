@@ -81,6 +81,7 @@ impl Sgd {
             .sum();
         let updated = self.step_retention(memory.retention(), retention_gradient(total)?)?;
         LinearAssociativeMemory::new(memory.key_width(), memory.value_width(), updated)
+            .map(|next| next.with_write_rule(memory.write_rule()))
             .map_err(MemoryTrainingError::Configuration)
     }
 }

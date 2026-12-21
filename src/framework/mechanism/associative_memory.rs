@@ -70,6 +70,10 @@ impl LinearAssociativeMemory {
         self
     }
 
+    pub fn write_rule(&self) -> AssociativeWriteRule {
+        self.rule
+    }
+
     fn write_divisor(&self, key: &[f32]) -> f64 {
         match self.rule {
             AssociativeWriteRule::Additive => 1.0,
