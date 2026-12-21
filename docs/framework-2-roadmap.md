@@ -407,5 +407,10 @@ Das [CPU-Profil der sechs trainierten Readouts](https://github.com/SirGator/Nerv
 erfasst Trainingszeit, Inferenzdurchsatz und Token-Latenzen.
 Im ersten Release-Lauf erreichte der Standard-Readout rund
 262.000 Tokens/s. Die Varianten mit Speicher lagen bei
-255.000 bis 258.000 Tokens/s. CUDA und Gesamtspeicherbedarf
-stehen für diesen Vergleich aus.
+255.000 bis 258.000 Tokens/s.
+
+Im [gepaarten CPU- und CUDA-Profil](https://github.com/SirGator/Nerva-Token/blob/main/docs/benchmarks/multiscale-copy-cuda.md)
+erreichte der kompakte CUDA-Backbone im seriellen Token-Pfad etwa
+25.000 Tokens/s für dieses 32-Neuronen-Modell. Die größte gemessene
+Logit-Abweichung betrug 0,000000715. Gepackte CUDA-Ausführung und
+Gesamtspeicherbedarf bleiben für diesen Vergleich offen.
