@@ -586,3 +586,17 @@ Der Rust-Rückwärtslauf hält die ausgewählte Menge fest. Zentrale
 Differenzen prüfen Query-, Key-, Value- und Bias-Gradienten in einem
 Fall mit striktem Randabstand. An Rangwechseln wird keine Ableitung
 der diskreten Auswahl verwendet.
+
+[Lean-Nachweis zum Kürzungsfehler](https://github.com/SirGator/NERVA_Math/blob/99d6fc7/Token/Stability/SparseAttention.lean)
+zerlegt dichte Attention in die gewichteten Readouts der behaltenen
+und der verworfenen Keys. Der absolute Fehler pro Value-Koordinate
+ist höchstens die verworfene dichte Softmax-Masse multipliziert mit
+der Spannweite dieser Koordinate über den sichtbaren Keys.
+
+`Attention::top_k_discarded_mass` misst diese Masse pro Query auf
+einer dicht aufgezeichneten CPU-Referenz und berücksichtigt das
+jeweils sichtbare Fenster. Ein Regressionstest erreicht die
+Schranke mit konstanten, entgegengesetzten Values auf den beiden
+Teilmengen und prüft den Spezialfall vollständiger Auswahl.
+Die Schranke gilt für den Attention-Readout bei gleichen Scores
+und Values. Ihre Aussage endet vor nachgelagerten Modellschichten.

@@ -253,3 +253,48 @@ fn top_k_gradients_match_finite_differences_away_from_selection_boundary() {
         );
     }
 }
+
+#[test]
+fn discarded_dense_mass_bounds_top_k_readout_error() {
+    let query = [0.0, 0.0, 0.0];
+    let key = [0.0, 0.0, 0.0];
+    let values = [2.0, -2.0, -2.0];
+    let mask = AttentionMask::Causal { query_offset: 0 };
+    let dense = Attention::forward(&query, &key, &values, 1, 1, mask).unwrap();
+    let sparse = |keys| {
+        Attention::forward_top_k(
+            &query,
+            &key,
+            &values,
+            1,
+            1,
+            TopKAttention {
+                mask,
+                keys,
+                relative_bias: &[],
+            },
+        )
+        .unwrap()
+    };
+    let top_one = sparse(NonZeroUsize::MIN);
+    assert!(top_one.top_k_discarded_mass(NonZeroUsize::MIN).is_none());
+    let mass = dense.top_k_discarded_mass(NonZeroUsize::MIN).unwrap();
+    assert_eq!(mass, [0.0, 0.5, 2.0 / 3.0]);
+    for ((full, truncated), omitted) in dense.output().iter().zip(top_one.output()).zip(mass) {
+        let error = f64::from(*full) - f64::from(*truncated);
+        // Here the bound is attained: every omitted value is at the
+        // opposite end of the interval from the selected value.
+        assert!((error.abs() - 4.0 * omitted).abs() < 1e-6);
+    }
+    let top_two = NonZeroUsize::new(2).unwrap();
+    assert_eq!(
+        dense.top_k_discarded_mass(top_two).unwrap(),
+        [0.0, 0.0, 1.0 / 3.0]
+    );
+    assert_eq!(
+        dense
+            .top_k_discarded_mass(NonZeroUsize::new(3).unwrap())
+            .unwrap(),
+        [0.0; 3]
+    );
+}

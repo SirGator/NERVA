@@ -291,6 +291,34 @@ impl<'a> Attention<'a> {
         &self.output
     }
 
+    /// Measures how much dense softmax probability each query would lose
+    /// before renormalizing its largest `keys` probabilities.
+    ///
+    /// Returns `None` if any row was already truncated. Fully selected or
+    /// shorter windows have zero discarded mass for that row.
+    pub fn top_k_discarded_mass(&self, keys: NonZeroUsize) -> Option<Vec<f64>> {
+        if self.probabilities.iter().any(|row| row.selected.is_some()) {
+            return None;
+        }
+        let mut scratch = Vec::new();
+        Some(
+            self.probabilities
+                .iter()
+                .map(|row| {
+                    let discarded = row.weights.len().saturating_sub(keys.get());
+                    if discarded == 0 {
+                        return 0.0;
+                    }
+                    scratch.clear();
+                    scratch.extend_from_slice(&row.weights);
+                    let (omitted, _, _) =
+                        scratch.select_nth_unstable_by(discarded, f64::total_cmp);
+                    omitted.iter().sum()
+                })
+                .collect(),
+        )
+    }
+
     /// Differentiates the weighted sum and the masked softmax.
     pub fn backward(&self, seed: &[f32]) -> Result<AttentionGradients, AttentionError> {
         self.backward_impl(seed, &mut [])
