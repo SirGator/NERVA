@@ -3261,3 +3261,11 @@ Der Small-Export vor dem gemeinsamen Nachtraining
 erreichte dennoch auf beiden Testbüchern den
 geringsten Verlust.
 [Small-Readout-Ergebnisse](https://github.com/SirGator/Nerva-Token/blob/0a72b1f/docs/benchmarks/scale-training.md)
+
+Mehrskalen- und assoziative Readouts unterstützen jetzt
+Nachtraining auf einem Prädiktionssuffix mit eingefrorenem
+Backbone. Vokabularprojektion und Retention bleiben
+trainierbar. Der gepaarte Small-Lauf mit Nullmix-Kontrolle
+verwendet denselben Ausgangscheckpoint und dieselben
+Trainingsfenster wie die vorherige Readout-Probe.
+[Readout-Nachtraining mit festem Backbone](https://github.com/SirGator/Nerva-Token/blob/8b6ddf0/docs/benchmarks/scale-training.md)
