@@ -3067,3 +3067,11 @@ die Zieltext-Aufgabe. Die Anzeigen `ab` und `ba`
 änderten an der getesteten Position keine aktive
 Rezeptoradresse und verschoben nur einen Impulszeitpunkt.
 [Baby-1-Messungen zu Funktionsvielfalt und Bildsensor](https://github.com/SirGator/NERVA_Modell/blob/8e7966d/research/baby1_workbench/LONG_RUN.md)
+
+Die optionale Zieltextdarstellung mit zwei farbigen Feldern
+macht die Reihenfolge im Bildsensor deutlicher. Bei `ab`
+und `ba` stieg die Differenz von null auf sechs aktive
+Rezeptoradressen. Der VM-Neustart nach zwölf Schritten
+wurde geprüft. Der gepaarte Explorationslauf über zehn
+Minuten Modellzeit ist gestartet.
+[Baby-1-Sensorvergleich und VM-Probe](https://github.com/SirGator/NERVA_Modell/blob/f40fa97/research/baby1_workbench/LONG_RUN.md)
