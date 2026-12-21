@@ -1539,3 +1539,16 @@ um die Faktoren 5,9 und 2,2. Bei 256 Neuronen lag gepacktes
 CUDA vor serieller CPU-Ausführung. Die gepackte CPU blieb
 bei beiden getesteten Größen am schnellsten.
 [Token-Messprotokoll](https://github.com/SirGator/Nerva-Token/blob/9d6e133/docs/benchmarks/declarative-cuda.md#gepackte-deklarative-batch-auswertung)
+
+Der deklarative Skalierungslauf vergleicht 32 bis 4.096
+Neuronen und Batchbreiten von 1, 4 und 15 auf CPU und CUDA.
+In den 60 Rohdatenzeilen stimmen Trefferzahlen überein.
+Die größte beobachtete Verlustabweichung liegt bei
+`4,77e-7`. Gepacktes CUDA ist bei 1.024 Neuronen und
+15 Sequenzen sowie bei 4.096 Neuronen und mindestens
+vier der getesteten Sequenzen schneller als gepackte CPU.
+Bei einer einzelnen Sequenz bleibt die CPU in allen vier
+gemessenen Graphgrößen schneller. Der Befund gilt für
+das Profil mit festem Verbindungsgrad und vier
+internen Iterationen auf der getesteten Hardware.
+[Token-Messprotokoll](https://github.com/SirGator/Nerva-Token/blob/5ddba9b/docs/benchmarks/declarative-cuda.md#skalierung-nach-graphgröße-und-batchbreite)
