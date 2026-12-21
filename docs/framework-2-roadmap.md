@@ -870,3 +870,13 @@ Ein Suffixvergleich prüft beide Schreibregeln mit komprimierten
 Schlüsseln gegen die Streaming-Auswertung, stabile Synapsen-IDs
 und die Gewichtsupdates bei gemeinsamem Training. Die bestehende
 CPU-Studie mit Blockbreite eins reproduziert ihre CSV exakt.
+
+Der [gepaarte Qualitätsvergleich](https://github.com/SirGator/Nerva-Token/blob/9e9aaea/docs/benchmarks/projected-associative-delayed-copy.md)
+trainiert additive und Delta-Readouts mit Blockbreiten 1, 2, 4
+und 8 auf denselben fünf Seeds und zwei Verzögerungen. Die
+Kompression verkleinert die Kontextmatrix von 64 auf bis zu
+8 Skalare. Der mittlere Testverlust steigt in allen zwölf
+Kompressionsvergleichen gegenüber Blockbreite 1. Keine
+komprimierte Variante liegt auf der Validierungsfront. Die
+unveränderten Referenzen reproduzieren ihre vorherigen
+Qualitätswerte pro Seed.
