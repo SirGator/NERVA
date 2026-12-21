@@ -1605,3 +1605,12 @@ Rauschen und mehrskalig gefiltertem Readout, einschließlich leerer und
 doppelter Fortsetzungen. Alle zwölf Tests der deklarativen Generierung
 liefen mit allen Features.
 [Implementierung und Tests](https://github.com/SirGator/Nerva-Token/commit/6ab2c38)
+
+Der CPU-Vergleich für gemeinsame Präfixe umfasst 144 Messpaare mit
+drei Seeds. In jedem Messpaar stimmen alle erzeugten Tokens überein.
+Bei 64 Präfix-Tokens und 16 Fortsetzungen sinkt der Aufwand von 1.216
+auf 256 Token-Übergänge. Auf dem Ryzen 9 7900X lagen die medianen
+Beschleunigungen bei 4,77× für 32 Neuronen und 4,80× für 256
+Neuronen. Bei nur einer Fortsetzung lagen die Faktoren über alle
+getesteten Größen zwischen 1,00× und 1,02×.
+[Benchmark und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/3e9a23d/docs/benchmarks/declarative-branches-cpu.md)
