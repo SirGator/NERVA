@@ -593,3 +593,97 @@ fn continuous_graph_composes_in_a_bounded_transactional_plan() {
     session.reset().unwrap();
     assert_eq!(session.run(input).unwrap(), first);
 }
+
+#[test]
+fn continuous_graph_and_multiscale_memory_share_a_typed_plan() {
+    use nerva::{
+        core::continuous::ContinuousParams,
+        framework::mechanism::{
+            ContinuousGraph, DifferentiableMechanism, ExecutionMode, InstanceError,
+            MapMechanismError, Mechanism, MemoryError, MemoryState, MultiScaleMemory, PlanBudget,
+            PlanSpec, PortRegistry, PortRunError,
+        },
+    };
+    use std::num::NonZeroUsize;
+
+    #[derive(Debug, PartialEq)]
+    enum OperationError {
+        Graph(IterativeError),
+        Memory(MemoryError),
+    }
+
+    let mut native = IterativeExecution::new_continuous(
+        cyclic_network(),
+        IterativeConfig {
+            persistent_state: true,
+            ..config(2)
+        },
+        ContinuousParams::default(),
+    )
+    .unwrap();
+    let width = NonZeroUsize::new(native.neuron_ids().len()).unwrap();
+    let retentions = vec![0.0, 0.75];
+    let reference = MultiScaleMemory::new(width, retentions.clone()).unwrap();
+    let mut reference_state = reference.initial_state().unwrap();
+    let memory = MultiScaleMemory::new(width, retentions).unwrap();
+    let mapped_memory = MapMechanismError::new(memory, OperationError::Memory);
+    let valid_seed = vec![1.0; width.get() * 2];
+    let drive = vec![0.25; width.get()];
+    let native_gradient = mapped_memory
+        .inner()
+        .backward(&drive, &reference_state, &valid_seed, &valid_seed)
+        .unwrap();
+    assert_eq!(
+        mapped_memory.backward(&drive, &reference_state, &valid_seed, &valid_seed),
+        Ok(native_gradient)
+    );
+    assert!(matches!(
+        mapped_memory.backward(&drive, &reference_state, &[], &valid_seed),
+        Err(OperationError::Memory(MemoryError::InputWidth { .. }))
+    ));
+
+    type Drive = Vec<(NeuronId, f32)>;
+    let mut registry = PortRegistry::default();
+    let graph = ContinuousGraph::new(&native, 9).unwrap();
+    registry
+        .register_borrowed::<Drive, _>(
+            "graph".into(),
+            MapMechanismError::new(graph, OperationError::Graph),
+        )
+        .unwrap();
+    registry
+        .register_borrowed::<Vec<f32>, _>("memory".into(), mapped_memory)
+        .unwrap();
+    let plan = registry
+        .compile_bounded::<Drive, MemoryState>(
+            &PlanSpec::Sequence(vec![
+                PlanSpec::Call("graph".into()),
+                PlanSpec::Call("memory".into()),
+            ]),
+            ExecutionMode::TokenInference,
+            PlanBudget {
+                calls: 2,
+                node_visits: 3,
+            },
+        )
+        .unwrap();
+    let mut session = plan.session().unwrap();
+    for amplitude in [0.2, 0.4, -0.3] {
+        assert!(matches!(
+            session.run(vec![(NeuronId(999), amplitude)]),
+            Err(InstanceError::Mechanism(PortRunError::Operation(
+                OperationError::Graph(IterativeError::UnknownNeuron(NeuronId(999)))
+            )))
+        ));
+        let input = vec![(NeuronId(1), amplitude)];
+        native.run_inference(&input).unwrap();
+        let (_, next) = reference
+            .transition(native.outputs(), &reference_state)
+            .unwrap();
+        reference_state = next;
+        assert_eq!(
+            session.run(input).unwrap().as_ref().as_ref(),
+            reference_state.as_ref()
+        );
+    }
+}

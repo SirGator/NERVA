@@ -260,3 +260,6 @@ pub use selection::{ScatterSelected, SparseRow, TopK};
 
 mod iterative_graph;
 pub use iterative_graph::ContinuousGraph;
+
+mod map_error;
+pub use map_error::MapMechanismError;

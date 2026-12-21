@@ -1100,3 +1100,14 @@ Fehler im nachgeschalteten Join. Der Adapter unterstützt derzeit
 kontinuierliche CPU-Inferenz ohne gelernten Haltescorer. Ein
 registrierter Pullback und die Nutzung als Backbone im
 Sprachmodell stehen aus.
+
+`MapMechanismError` verbindet Mechanismen mit unterschiedlichen
+Fehlertypen über den gemeinsamen Fehlertyp eines Plans. Der Adapter
+erhält Ports, Zustand, Effekte und vorhandene lokale Ableitungen.
+Ein Integrationstest koppelt `ContinuousGraph` und
+`MultiScaleMemory` in einem deklarativen Inferenzplan und
+vergleicht die Ausgaben einer Sequenz schrittweise mit den nativen
+Übergängen. Ungültige Neuronen-IDs bleiben als Graphfehler
+erkennbar. Ein separater Vergleich prüft, dass der adaptierte
+Speicher dieselben lokalen Gradienten liefert und Formfehler als
+Speicherfehler weitergibt.
