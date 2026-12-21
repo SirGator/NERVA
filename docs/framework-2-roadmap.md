@@ -2411,3 +2411,15 @@ Subword-Modell erreicht CUDA bei Packbreite 16
 2.447 Tokens/s gegenüber 2.397 auf der CPU. Bei
 Packbreite eins ist die CPU bei beiden Archiven schneller.
 [Greedy-Benchmark und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/2e971b9/docs/benchmarks/text-pilot.md#freie-greedy-generierung-auf-cpu-und-cuda)
+
+Die INT8-Exporte wurden auf den drei kompakten trainierten
+Subword-Modellen verglichen. Der kombinierte Export ist
+16,97 % kleiner und erhöht den mittleren Testverlust von
+1,979851 auf 1,980650 Nats pro Zeichen. Bei Greedy
+reproduziert der kombinierte Export 18/30 Fortsetzungen
+über 64 Zeichen gegenüber 28/30 bei alleiniger
+Quantisierung von Embedding und Readout. Der kombinierte
+Export erreicht im gepackten Lauf bei 16 Prompts auf CPU
+und CUDA rund 20 % weniger Tokens pro Sekunde als FP32.
+CPU und CUDA erzeugen je Format dieselben Tokenfolgen.
+[Archivgrößen, Testverluste und Inferenzzeiten](https://github.com/SirGator/Nerva-Token/blob/11f3d86/docs/benchmarks/text-pilot.md#int8-exporte-des-kompakten-prosamodells)
