@@ -567,10 +567,73 @@ pub struct AttentionRow {
     output: Vec<f32>,
 }
 
+/// Score margins for a visible key compared with all other visible keys.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AttentionScoreMargin {
+    /// Largest absolute scaled dot product in the window.
+    pub max_abs_content: f64,
+    /// Smallest positional bias advantage of the queried key.
+    pub min_bias_gap: f64,
+    /// Smallest advantage after adding content and position scores.
+    pub min_score_gap: f64,
+}
+
+impl AttentionScoreMargin {
+    /// Positive when the positional bias suffices under the uniform content bound.
+    pub fn bias_only_margin(self) -> f64 {
+        self.min_bias_gap - 2.0 * self.max_abs_content
+    }
+}
+
 impl AttentionRow {
     /// Number of contributing key rows in the most recent evaluated window.
     pub fn selected_key_count(&self) -> usize {
         self.weights.len()
+    }
+
+    /// Diagnose a key by its distance from the newest row. A missing key
+    /// or a window with no rival yields no comparison.
+    pub fn score_margin(
+        query: &[f32],
+        keys: [&[f32]; 2],
+        relative_bias: &[f32],
+        distance: usize,
+    ) -> Result<Option<AttentionScoreMargin>, AttentionError> {
+        let width = query.len();
+        if width == 0 || keys.iter().any(|span| !span.len().is_multiple_of(width)) {
+            return Err(AttentionError::Shape);
+        }
+        let count = keys.iter().map(|span| span.len() / width).sum::<usize>();
+        if count < 2 || distance >= count {
+            return Ok(None);
+        }
+        finite(query)?;
+        finite(relative_bias)?;
+        for span in keys {
+            finite(span)?;
+        }
+        let scale = (width as f64).sqrt().recip();
+        let rows = || keys.into_iter().flat_map(|span| span.chunks_exact(width));
+        let position = count - 1 - distance;
+        let preferred = rows().nth(position).ok_or(AttentionError::Shape)?;
+        let preferred_content = dot(query, preferred) * scale;
+        let preferred_bias = relative_bias_at(relative_bias, distance);
+        let mut margin = AttentionScoreMargin {
+            max_abs_content: preferred_content.abs(),
+            min_bias_gap: f64::INFINITY,
+            min_score_gap: f64::INFINITY,
+        };
+        for (index, key) in rows().enumerate() {
+            if index != position {
+                let content = dot(query, key) * scale;
+                let bias = relative_bias_at(relative_bias, count - 1 - index);
+                margin.max_abs_content = margin.max_abs_content.max(content.abs());
+                margin.min_bias_gap = margin.min_bias_gap.min(preferred_bias - bias);
+                margin.min_score_gap =
+                    margin.min_score_gap.min((preferred_content + preferred_bias) - (content + bias));
+            }
+        }
+        Ok(Some(margin))
     }
 
     /// Evaluates a window stored in up to two chronological, row-aligned
@@ -687,10 +750,13 @@ impl AttentionRow {
 fn add_relative_bias(weights: &mut [f64], relative_bias: &[f32]) {
     if !relative_bias.is_empty() {
         for (distance, weight) in weights.iter_mut().rev().enumerate() {
-            let bin = distance.min(relative_bias.len() - 1);
-            *weight += f64::from(relative_bias[bin]);
+            *weight += relative_bias_at(relative_bias, distance);
         }
     }
+}
+
+fn relative_bias_at(relative_bias: &[f32], distance: usize) -> f64 {
+    relative_bias.get(distance).or_else(|| relative_bias.last()).copied().map_or(0.0, f64::from)
 }
 
 fn softmax(weights: &mut [f64]) {
@@ -745,6 +811,18 @@ fn into_f32(values: Vec<f64>) -> Result<Vec<f32>, AttentionError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn score_margin_uses_chronological_spans_and_clamps_bias() {
+        let keys = [&[2.0][..], &[1.0, -1.0][..]];
+        let margin = AttentionRow::score_margin(&[1.0], keys, &[0.0, 6.0], 1)
+            .unwrap().unwrap();
+        assert_eq!(margin.max_abs_content, 2.0);
+        assert_eq!(margin.min_bias_gap, 0.0);
+        assert_eq!(margin.min_score_gap, -1.0);
+        assert_eq!(margin.bias_only_margin(), -4.0);
+        assert!(AttentionRow::score_margin(&[1.0], keys, &[], 3).unwrap().is_none());
+    }
 
     #[test]
     fn newest_query_matches_a_contiguous_tape_at_each_split() {
