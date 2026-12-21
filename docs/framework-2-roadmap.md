@@ -3051,3 +3051,10 @@ erzielte NERVA zudem auf beiden Testbüchern den
 niedrigeren Verlust. Die verblindete Textbewertung
 steht aus.
 [Small-Fortsetzungen und Messwerte](https://github.com/SirGator/Nerva-Token/blob/4599d37/docs/benchmarks/scale-training.md)
+
+Die dichten CPU-Projektionen der Transformer-Referenz
+verwenden jetzt Kanalblöcke. Drei synthetische Large-Updates
+mit je 256 Zielübergängen lagen im Median bei 3,301 statt
+4,771 Sekunden. Verlust, Parameter und AdamW-Momente
+stimmten in allen gepaarten Updates exakt überein.
+[Messung der CPU-Projektionen](https://github.com/SirGator/Nerva-Token/blob/7567581/docs/benchmarks/scale-training.md)
