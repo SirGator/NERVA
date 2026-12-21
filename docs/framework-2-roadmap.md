@@ -631,4 +631,10 @@ Backbone-Zustand wird beim Start zurückgesetzt. Der Integrationstest
 vergleicht den Readout mit dem Framework-Tape über Ringpufferumläufe
 und prüft wiederholte Generierung mit unveränderter Topologie.
 Mit CUDA-Backbone läuft diese Auswahl weiterhin im CPU-KV-Ring.
-Ein eigener CUDA-Kern und die Einbindung ins Token-Training sind offen.
+[Das Token-Suffixtraining](https://github.com/SirGator/Nerva-Token/commit/e12c000)
+verwendet das variable Budget ebenfalls. Die Auswahl wird für jede
+Abfrage im Vorwärtslauf festgelegt und im Rückwärtslauf gehalten.
+Präfix-Keys bleiben für spätere beaufsichtigte Abfragen sichtbar.
+Tests prüfen den Verlust gegen die Streaming-Inferenz und die
+Übereinstimmung mit dichtem CPU-Training bei Budget 0. Ein eigener
+CUDA-Kern für die massenbasierte Auswahl bleibt offen.
