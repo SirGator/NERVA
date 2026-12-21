@@ -1748,3 +1748,13 @@ Die adaptive Regel spart gegenüber konstant drei Schritten rund
 Prompts. Die Zahlen stammen aus der seriellen Host-Diagnose des
 positionsgestützten Top-1-Readouts.
 [Versuch und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/b6e3d92/docs/benchmarks/declarative-halting.md#kontrolle-mit-konstanter-verkürzter-tiefe)
+
+Der Transferlauf prüft die für Verzögerung 16 trainierten Modelle
+auf vier ungesehenen Abständen und denselben 15 zurückgehaltenen
+Test-Payloads je Seed. Ein eingefrorener Positionsbias ergibt bei
+fester und adaptiver Halteregel jeweils null vollständige Kopien.
+Wird der gelernte Biaswert gezielt an den neuen Abstand verschoben,
+steigt die Zahl bei jedem Abstand auf 41 von 45 mit fester Tiefe
+und 45 von 45 mit adaptiver Tiefe. Der Wiederholungslauf reproduzierte
+alle Werte außer den Laufzeiten.
+[Versuch und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/c799270/docs/benchmarks/declarative-halting.md#transfer-auf-ungesehene-verzögerungen)
