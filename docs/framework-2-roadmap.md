@@ -1127,3 +1127,13 @@ doppelter Eingabeneuronen und beider Persistenzmodi. Vollständige
 Aufzeichnung und Segment-Replay liefern im Test dieselben
 Gradienten. Diskrete Routing- und Halteentscheidungen werden
 während des Rückwärtslaufs festgehalten.
+
+Der kontinuierliche Graph und der mehrskalige Speicher können
+ihre Pullbacks jetzt in demselben Plan registrieren und ihre
+konkreten Fehler in den gewählten Planfehlertyp überführen.
+Ein Integrationstest legt den Ausgabeseed am Speicher am Ende
+einer Sequenz an und vergleicht den Gradienten der ersten
+Graphanregung mit zentralen Differenzen. Damit ist der Rückfluss
+über Mechanismus- und Aufrufgrenzen für diese Komposition
+numerisch geprüft. Graphparameter und Speicherretentionen
+sind in diesen Registrierungen fest.

@@ -1,6 +1,12 @@
 use super::{DifferentiableMechanism, Effects, Mechanism};
 use std::{alloc::Layout, borrow::Borrow, error::Error, fmt, num::NonZeroUsize, rc::Rc};
 
+#[cfg(feature = "training")]
+use super::{
+    CallCotangents, MapMechanismError, PortCotangent, PortRegistry, PortRunError,
+    RegisteredBackwardError, RegistrationError,
+};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MemoryError {
     NoScales,
@@ -103,6 +109,37 @@ impl MultiScaleMemory {
 
     pub fn retentions(&self) -> &[f32] {
         &self.retentions
+    }
+
+    /// Register the input and state pullback using an owned input row.
+    /// Memory retentions are fixed in this registration.
+    #[cfg(feature = "training")]
+    pub fn register<'a, E: From<MemoryError> + 'a>(
+        self,
+        registry: &mut PortRegistry<'a, E>,
+        name: String,
+    ) -> Result<(), RegistrationError> {
+        registry.register_with_pullback::<Vec<f32>, _>(
+            name,
+            MapMechanismError::new(self, E::from),
+            |mapped, call| {
+                let zeros = vec![0.0; call.output.as_ref().len()];
+                let [output, state] = [call.output_cotangent, call.next_state_cotangent]
+                    .map(|cotangent| cotangent.map(PortCotangent::get::<Vec<f32>>).transpose());
+                let output = output?.unwrap_or(&zeros);
+                let state = state?.unwrap_or(&zeros);
+                let gradients = mapped
+                    .backward(call.input, call.previous_state, output, state)
+                    .map_err(|error| {
+                        RegisteredBackwardError::ForwardValue(PortRunError::Operation(error))
+                    })?;
+                Ok(CallCotangents {
+                    input: Some(PortCotangent::new(gradients.input)),
+                    previous_state: Some(PortCotangent::new(gradients.previous_state)),
+                    parameters: None,
+                })
+            },
+        )
     }
 
     fn validate_transition(&self, input: &[f32], state: &MemoryState) -> Result<(), MemoryError> {

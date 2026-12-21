@@ -779,3 +779,89 @@ fn continuous_graph_pullback_matches_sequence_finite_differences() {
         assert!(full.steps.iter().all(|step| step.parameters.is_empty()));
     }
 }
+
+#[cfg(feature = "training")]
+#[test]
+fn graph_and_memory_pullbacks_compose_across_calls() {
+    use nerva::{
+        core::continuous::ContinuousParams,
+        framework::mechanism::{
+            ContinuousGraph, ExecutionMode, MemoryState, MultiScaleMemory, PlanSpec, PortCotangent,
+            PortRegistry,
+        },
+    };
+    use std::{error::Error, num::NonZeroUsize};
+
+    type Drive = Vec<(NeuronId, f32)>;
+    let native = IterativeExecution::new_continuous(
+        cyclic_network(),
+        IterativeConfig {
+            persistent_state: true,
+            ..config(2)
+        },
+        ContinuousParams::default(),
+    )
+    .unwrap();
+    // Boxing retains each originating error as a downcastable source.
+    let mut registry: PortRegistry<'_, Box<dyn Error>> = PortRegistry::default();
+    ContinuousGraph::new(&native, 9)
+        .unwrap()
+        .register_mapped(&mut registry, "graph".into())
+        .unwrap();
+    let width = NonZeroUsize::new(native.neuron_ids().len()).unwrap();
+    let memory = MultiScaleMemory::new(width, vec![0.25, 0.8]).unwrap();
+    memory.register(&mut registry, "memory".into()).unwrap();
+    let spec = PlanSpec::Sequence(vec![
+        PlanSpec::Call("graph".into()),
+        PlanSpec::Call("memory".into()),
+    ]);
+    let plan = registry
+        .compile::<Drive, MemoryState>(&spec, ExecutionMode::Research, 2)
+        .unwrap();
+    let input = |amplitude| vec![vec![(NeuronId(1), amplitude)], vec![(NeuronId(2), -0.1)]];
+    let (_, recording) = plan
+        .session()
+        .unwrap()
+        .record_sequence(input(0.3), 2)
+        .unwrap();
+    let gradients = recording
+        .backward(
+            vec![None, Some(PortCotangent::new(vec![0.0_f32, 0.0, 0.5, 1.0]))],
+            BTreeMap::new(),
+        )
+        .unwrap();
+    let derivative = gradients.steps[0]
+        .input
+        .as_ref()
+        .unwrap()
+        .get::<Vec<f32>>()
+        .unwrap()[0];
+    let evaluate = |amplitude| {
+        let mut session = plan.session().unwrap();
+        let [first, last] = input(amplitude).try_into().unwrap();
+        session.run(first).unwrap();
+        let output = session.run(last).unwrap();
+        let row: &[f32] = output.as_ref().as_ref();
+        0.5 * row[2] + row[3]
+    };
+    let delta = 0.001;
+    let numeric = (evaluate(0.3 + delta) - evaluate(0.3 - delta)) / (2.0 * delta);
+    assert!(derivative.abs() > 0.01);
+    assert!((numeric - derivative).abs() < 0.0002);
+    assert!(gradients.initial_states.contains_key("graph"));
+    assert!(gradients.initial_states.contains_key("memory"));
+
+    let error = plan
+        .session()
+        .unwrap()
+        .run(vec![(NeuronId(999), 0.3)])
+        .unwrap_err();
+    use nerva::framework::mechanism::{InstanceError, PortRunError};
+    let InstanceError::Mechanism(PortRunError::Operation(error)) = error else {
+        panic!("expected an operation error");
+    };
+    assert!(matches!(
+        error.downcast_ref::<IterativeError>(),
+        Some(IterativeError::UnknownNeuron(NeuronId(999)))
+    ));
+}

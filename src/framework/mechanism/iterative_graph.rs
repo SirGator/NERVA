@@ -9,8 +9,9 @@ use crate::{
 
 #[cfg(feature = "training")]
 use super::{
-    CallCotangents, CotangentError, PortCotangent, PortGradient, PortRegistry, PortRunError,
-    RegisteredBackwardError, RegisteredCall, RegisteredCallGradients, RegistrationError,
+    CallCotangents, CotangentError, MapMechanismError, PortCotangent, PortGradient, PortRegistry,
+    PortRunError, RegisteredBackwardError, RegisteredCall, RegisteredCallGradients,
+    RegistrationError,
 };
 #[cfg(feature = "training")]
 use crate::training::{GradientError, OutputGradient, StraightThroughBackward, Tape};
@@ -54,16 +55,30 @@ impl ContinuousGraph {
         registry: &mut PortRegistry<'_, IterativeError>,
         name: String,
     ) -> Result<(), RegistrationError> {
-        registry.register_with_pullback::<Vec<(NeuronId, f32)>, _>(name, self, Self::pullback)
+        self.register_mapped(registry, name)
+    }
+
+    /// Register the same pullback in a plan with a shared operation error.
+    #[cfg(feature = "training")]
+    pub fn register_mapped<'a, E: From<IterativeError> + 'a>(
+        self,
+        registry: &mut PortRegistry<'a, E>,
+        name: String,
+    ) -> Result<(), RegistrationError> {
+        registry.register_with_pullback::<Vec<(NeuronId, f32)>, _>(
+            name,
+            MapMechanismError::new(self, E::from),
+            |mapped, call| mapped.inner().pullback(call),
+        )
     }
 
     #[cfg(feature = "training")]
-    fn pullback(
+    fn pullback<E: From<IterativeError>>(
         &self,
         call: RegisteredCall<'_, [(NeuronId, f32)], ContinuousReplayPoint, Vec<f32>>,
-    ) -> Result<RegisteredCallGradients, RegisteredBackwardError<IterativeError>> {
+    ) -> Result<RegisteredCallGradients, RegisteredBackwardError<E>> {
         let runtime_error =
-            |error| RegisteredBackwardError::ForwardValue(PortRunError::Operation(error));
+            |error| RegisteredBackwardError::ForwardValue(PortRunError::Operation(E::from(error)));
         let mut execution = self.restore(call.previous_state).map_err(runtime_error)?;
         let rows = call.output.len();
         let mut seed = ContinuousGraphCotangent {
@@ -107,7 +122,7 @@ impl ContinuousGraph {
                 }
                 Ok(derivative)
             })
-            .collect::<Result<Vec<_>, RegisteredBackwardError<IterativeError>>>()?;
+            .collect::<Result<Vec<_>, RegisteredBackwardError<E>>>()?;
         let previous_state = execution.config().persistent_state.then(|| {
             PortCotangent::new(ContinuousGraphCotangent {
                 activity: gradients.initial_seed,
