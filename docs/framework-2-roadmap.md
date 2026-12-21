@@ -2126,3 +2126,15 @@ Kurze Greedy-Fortsetzungen bleiben repetitiv. Der
 nächste Token-Meilenstein bleibt messbare freie
 Textgenerierung auf unbekannten Prompts.
 [Versuchsprotokoll und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/78a065d/docs/benchmarks/text-pilot.md#wiederholung-der-lernratenänderung)
+
+Die freie Generierung wurde mit beiden Lernraten auf sieben
+Testprompts verglichen, darunter drei neue Dokumentpräfixe.
+Auf diesen neuen Prompts sinken beim Sampling aus reinem
+NERVA die wiederholten Vierergruppen von 33 auf 2 von 1.125.
+Der Anteil bekannter Wörter fällt von 33/172 auf 17/145.
+Greedy bleibt repetitiv. Bei der validierungsbasierten
+Bigramm-Mischung steigt der mittlere Testverlust mit der
+höheren Rate von 2,4705 auf 2,4769 Nats pro Zeichen.
+Die Befunde trennen die Auswahl nach Testverlust von der
+Bewertung freier Generierung.
+[Versuchsprotokoll und Fortsetzungen](https://github.com/SirGator/Nerva-Token/blob/57748f5/docs/benchmarks/text-pilot.md#freie-fortsetzungen-nach-der-lernratenänderung)
