@@ -747,3 +747,12 @@ Massenbudget bei Kapazität 64. Der synthetische Versuch
 berichtet MSE, Vorzeichengenauigkeit, Cache-Größe und Score-Anzahl
 über fünf Seeds. Er misst die Wirkung eines gegebenen
 Abfrageschlüssels ohne trainierbare Parameter.
+
+Der [familienübergreifende Abrufvergleich](experiments/associative-architecture-search.md)
+ergänzt dieselbe Suche um drei lineare assoziative Speicher.
+Retention 0,90 liegt mit 16 Zustandsskalaren auf der
+Validierungsfront und verdrängt das dichte KV-Fenster der
+Kapazität 8. Das volle KV-Fenster erzielt den niedrigsten Fehler.
+Bei höherer assoziativer Retention steigt die Testgenauigkeit
+des Vorzeichens, während sich der MSE bei fester Ausgabeskala
+verschlechtert.
