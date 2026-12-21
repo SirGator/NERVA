@@ -487,4 +487,13 @@ mit der aufgezeichneten Attention sowie einen Token-Lauf über
 mehrere Pufferumläufe. Bei vollständiger Auswahl bleibt der
 dichte Pfad aktiv. Bei aktiver Auswahl bleibt die Attention auf
 dem Host, auch wenn der Backbone auf CUDA läuft. Ein spezieller
-CUDA-Kern und Training mit Top-k-Readout bleiben offen.
+CUDA-Kern bleibt offen.
+
+`train_batch_with_top_k_attention_on_suffix` verbindet die
+aufgezeichnete Top-k-Attention mit dem vorhandenen Sequenz-BPTT
+von NERVA Token. Bei aktiver Auswahl wird Attention auf der CPU
+differenziert. Präfix-Keys können zu späteren Zielpositionen
+beitragen. Die Tests bestätigen gleiche Verluste zwischen
+Streaming und Training vor dem Update und exakte Übereinstimmung
+mit dem dichten Training bei vollständiger Auswahl.
+Ein gepaarter Qualitätsvergleich bleibt offen.
