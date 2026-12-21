@@ -1307,3 +1307,14 @@ decken flache und verschachtelte Pläne, unterschiedliche
 Reihenfolgen, wiederholte Speicherstufen und isolierte
 Sessions innerhalb eines Batches ab.
 [Token-Implementierung](https://github.com/SirGator/Nerva-Token/commit/059e156)
+
+Die Kaskadenablation kombiniert zwei Speicher mit je 16
+FP32-Kontextwerten und vergleicht beide Reihenfolgen mit den
+Einzelstufen und den bisherigen Referenzen. Der Backbone bleibt
+pro Seed und Verzögerung eingefroren. In den 240 Ergebniszeilen
+zeigt die Reihenfolge State-Space → assoziativ für alle drei
+Verzögerungen einen geringeren mittleren Testverlust als die
+umgekehrte Reihenfolge. Der einzelne State-Space-Speicher mit
+32 Werten erzielt in diesem Versuch einen niedrigeren Verlust
+und eine kürzere CPU-Laufzeit als beide Kaskaden.
+[Messprotokoll und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/bc9f052/docs/benchmarks/declarative-context-cascade.md)
