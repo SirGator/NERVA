@@ -2477,3 +2477,18 @@ Segments von 68,0 auf 134,5 Sekunden. Dieser Versuch
 stützt keine allgemeine Qualitätsverbesserung durch
 Vorlauf im Suffixtraining.
 [Trainingspfad, Test und freie Fortsetzungen](https://github.com/SirGator/Nerva-Token/blob/166111d/docs/benchmarks/text-pilot.md#präfix-im-suffixtraining)
+
+Baby-1 wurde in zwei Offline-Gästen bei konstantem
+Startbild mit vertauschten A/B-Wirkungen geprüft.
+Beide lokal lernenden Hosts verwendeten am Ende der
+normalen Phase die wirksame Taste in 16/16
+Gelegenheiten. In der zweiten Hälfte der getauschten
+Phase erreichten sie 7/16 gegenüber 6/16 beim
+eingefrorenen Vergleich. Alle sieben Wirkungen stammen
+aus einem Netzstart. Der andere erfuhr im getauschten
+Abschnitt keine sichtbare Wirkung. Nach Rückstellung
+erreichte der lokale Arm erneut 16/16. Die
+Wiederanpassung verfehlte das vorab gesetzte
+Kriterium. Alle 192 Entscheidungen wurden mit den
+physischen Bildpaaren und einem nativen Replay geprüft.
+[VM-Versuch, Rohdaten und Replay](https://github.com/SirGator/NERVA_Modell/blob/bd6f2ae/research/action_effect/debian_goal_choice/adaptive_layout_live/README.md)
