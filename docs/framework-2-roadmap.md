@@ -3335,3 +3335,21 @@ mit konservativ begrenzter Eintragslänge in das
 neue Budget. Der Auditbericht für bereits
 gespeicherte Messpunkte blieb byteidentisch.
 [Journalbudget für Baby-1-Langläufe](https://github.com/SirGator/NERVA_Modell/blob/91cf6d9/research/baby1_workbench/LONG_RUN.md)
+
+Medium mit Seed 37 bestätigte den niedrigeren
+Testverlust gegenüber der kalibrierten Transformer-
+Referenz auf beiden Testbüchern. Der NERVA-Export
+stimmte mit dem Abschlusscheckpoint überein. Alle
+24 Greedy-Promptpaare wurden ausgewertet. Seed 91
+trainiert als dritte Wiederholung.
+[Medium-Replikation mit Seed 37](https://github.com/SirGator/Nerva-Token/blob/5e7c378/docs/benchmarks/scale-training.md)
+
+Die beiden plastischen Baby-1-Zieltextläufe erreichten
+zehn Minuten Modellzeit ohne Sendung des Zieltexts.
+Die Kontrollen setzen bis zum gemeinsamen Endpunkt
+fort. Im separaten Motoranpassungsversuch brach der
+Vergleichsarm nach Verlust der aktiven Gastoberfläche
+ab, der 5.000-Schritte-Checkpoint blieb erhalten.
+Der Anpassungsarm setzt für die nächste gepaarte
+Auswertung bis zu diesem Checkpoint fort.
+[Baby-1-Zieltextläufe und Wiederaufnahme](https://github.com/SirGator/NERVA_Modell/blob/62a037e/research/baby1_workbench/LONG_RUN.md)
