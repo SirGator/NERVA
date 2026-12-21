@@ -1365,3 +1365,15 @@ Lauf. Damit lassen sich statische Obergrenzen mit den
 tatsächlich gewählten Routen vergleichen. Tests decken
 wiederholte Prädikate, Fork/Join, einen heterogenen
 Attention-Plan und Rollback bei einem Join-Fehler ab.
+
+`evaluate_declarative_batch_profiled` liefert pro Token-Sequenz
+zusätzlich zum Verlust und zur Trefferzahl das statische
+Pro-Token-Budget, die tatsächlich ausgeführten Token-Schritte
+sowie Callback-, Knoten- und Prädikatzähler. Der unbewertete
+Präfix zählt zur Ausführung. Arbeit innerhalb der Callback-Funktionen
+wie interne Graphiterationen ist in diesen Zählern nicht enthalten.
+Der Regressionstest prüft identische Qualitätsberichte mit und
+ohne Profilierung. Die günstigere Route benötigt in der
+Testkonfiguration drei statt der maximal fünf Callbacks pro Token.
+Die Zähler bleiben pro Sequenz isoliert.
+[Token-Implementierung](https://github.com/SirGator/Nerva-Token/commit/d4d49df)
