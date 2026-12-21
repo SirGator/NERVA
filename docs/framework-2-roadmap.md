@@ -2327,3 +2327,16 @@ auf 62,3 %, während wiederholte Zeichen-Vierergruppen von
 Der neue Auswertungsmodus gibt die tatsächlich
 vorhergesagten Zeichen sowie den Verlust pro Zeichen aus.
 [Prosaversuch, Testverluste und Fortsetzungen](https://github.com/SirGator/Nerva-Token/blob/f5bdbe7/docs/benchmarks/text-pilot.md#128-subword-regeln-auf-dem-prosakorpus)
+
+Der Prosavergleich verwendet zusätzlich 128 Subword-Regeln
+mit 1.306 Neuronen und 145.969 Koeffizienten. Das
+Zeichenmodell hat 146.014 Koeffizienten. Bei 2.048 Updates
+erzielt das kleinere Subword-Modell 2,0049 Nats pro
+Testzeichen gegenüber 2,2451 für Zeichen. Der angepasste
+Subword-Transformer erreicht 2,0370 und das
+Subword-Bigramm 1,8981. Auf zehn festen Prompts steigt der
+Anteil verschiedener bekannter Wörter gegenüber Zeichen
+von 32,1 % auf 59,7 %. Wiederholte Vierergruppen
+sinken von 313 auf 170 von 5.490. Graphgröße und
+Zeichenmenge pro Kontext unterscheiden sich weiterhin.
+[Parametervergleich und Fortsetzungen](https://github.com/SirGator/Nerva-Token/blob/203dfcf/docs/benchmarks/text-pilot.md#subwords-bei-ähnlicher-parameterzahl)
