@@ -622,5 +622,13 @@ festgehaltener Auswahl und unterstützt kausales Streaming über
 beide Segmente des CPU-Ringpuffers. Tests prüfen das kleinste
 zulässige Auswahlbudget, feste Top-k-Referenzen, Gleichstände und
 die Gradientenparität. Die Auswahl wertet alle sichtbaren Scores
-aus und sortiert sie. CUDA und die Token-Modellschnittstelle
-bieten weiterhin die vorhandenen festen Auswahlbudgets an.
+aus und sortiert sie.
+
+[NERVA Token](https://github.com/SirGator/Nerva-Token/commit/836d3a5)
+verwendet dasselbe Budget in `mass_attention_session` und
+`greedy_with_mass_attention`. Der KV-Ring ist sitzungslokal und der
+Backbone-Zustand wird beim Start zurückgesetzt. Der Integrationstest
+vergleicht den Readout mit dem Framework-Tape über Ringpufferumläufe
+und prüft wiederholte Generierung mit unveränderter Topologie.
+Mit CUDA-Backbone läuft diese Auswahl weiterhin im CPU-KV-Ring.
+Ein eigener CUDA-Kern und die Einbindung ins Token-Training sind offen.
