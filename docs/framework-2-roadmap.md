@@ -795,5 +795,21 @@ Sitzungsspeicher d² Skalare unabhängig von der Sequenzlänge.
 Tests vergleichen beide Regeln mit dem Framework-Übergang,
 prüfen Reset, reproduzierbare Generierung und stabile
 Backbone-Topologie und -Gewichte. Der Token-Pfad führt diesen
-Speicher auf der CPU aus. Das assoziative Token-Training
-und Qualitätsvergleiche mit trainierten Readouts stehen aus.
+Speicher auf der CPU aus.
+
+[Das assoziative Token-Training](https://github.com/SirGator/Nerva-Token/commit/5fc87b6)
+verwendet dasselbe normalisierte Query-Key-Paar wie die Inferenz.
+Für beide Schreibregeln kann es die Retention und den
+Vokabular-Head separat oder gemeinsam mit Embeddings und
+kontinuierlichem Backbone trainieren. Die bestehende
+Sequenz-BPTT reicht Gradienten durch den Speicherzustand und
+die Feature-Normalisierung zurück. Präfixtoken bilden Zustand,
+während nur der angegebene Suffix zum Verlust beiträgt. Am
+Nullvektor hält der Rückwärtslauf den normalisierten Query-
+und Key-Pfad fest und leitet den Value-Gradienten weiter.
+
+Der Suffixverlust vor dem Update stimmt in den Tests mit
+der Streaming-Auswertung überein. Das Readout-Training hält
+den Backbone fest. Das gemeinsame Training ändert Gewichte
+bei stabilen Synapsen-IDs. Qualitätsvergleiche mit trainierten
+Readouts bleiben offen.
