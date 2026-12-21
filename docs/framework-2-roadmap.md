@@ -2149,3 +2149,15 @@ von 37/244 auf 26/209. Wortfragmente bleiben häufig.
 Ein vollständiger Wiederholungslauf reproduzierte alle
 Fortsetzungen und Kennzahlen bytegenau.
 [Decoderversuch und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/364a5c0/docs/benchmarks/text-pilot.md#decoderwahl-auf-getrennten-dokumenten)
+
+Der Token-Pilot trainiert bei unverändertem Updatebudget über
+drei Seeds auf zwölf statt fünf englischen Fachdokumenten.
+Der mittlere vollständige Testverlust sinkt von 2,5904 auf
+2,5323 Nats pro Zeichen. Die Referenzen auf dem größeren
+Korpus erreichen 2,6348 (Transformer) und 2,5326 (Bigramm).
+Der Validierungsverlust steigt von 2,4412 auf 2,4674.
+Auf neun festen Testprompts steigt der Anteil verschiedener
+bekannter Wörter beim Sampling von 37/244 auf 46/183.
+Wiederholte Vierergruppen nehmen von 39 auf 109 von 1.647 zu.
+Zusammenhängende freie Generierung bleibt offen.
+[Trainingsvergleich und Fortsetzungen](https://github.com/SirGator/Nerva-Token/blob/e9056fd/docs/benchmarks/text-pilot.md#zwölf-trainingsdokumente-bei-festem-updatebudget)
