@@ -16,6 +16,8 @@ pub mod checkpoint;
 pub mod gradients;
 /// Local plasticity from recorded forward activity.
 pub mod local;
+/// Optimization of memory parameters shared across recurrent steps.
+pub mod memory;
 /// Growth proposals driven by gradients of existing pathways.
 pub mod neurogenesis;
 /// Parameter buffers and update rules.
@@ -31,6 +33,7 @@ pub mod unrolling;
 
 pub use checkpoint::{CheckpointError, TrainingCheckpoint};
 pub use gradients::{GradientError, Gradients};
+pub use memory::MemoryTrainingError;
 pub use local::{LocalLearningError, LocalOja, LocalUpdates};
 pub use neurogenesis::{GradientGrowth, GrowthError};
 pub use optimizer::{AdamW, Optimizer, OptimizerError, ParameterBuffers, Sgd};

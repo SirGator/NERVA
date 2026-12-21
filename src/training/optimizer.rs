@@ -232,6 +232,32 @@ impl Sgd {
         Ok(Self { learning_rate })
     }
 
+    pub(super) fn step_retention(
+        self,
+        value: f32,
+        gradient: f32,
+    ) -> Result<f32, OptimizerError> {
+        validate_hyperparameter("learning_rate", self.learning_rate, true)?;
+        if !gradient.is_finite() {
+            return Err(GradientError::NonFinite.into());
+        }
+        Ok(self.checked_update("retention", value, gradient)?.clamp(0.0, 1.0))
+    }
+
+    fn checked_update(
+        self,
+        field: &'static str,
+        value: f32,
+        gradient: f32,
+    ) -> Result<f32, OptimizerError> {
+        let value = value - self.learning_rate * gradient;
+        if value.is_finite() {
+            Ok(value)
+        } else {
+            Err(OptimizerError::NonFiniteParameter { field, value })
+        }
+    }
+
     /// Updates the shared continuous-cell parameters from one gradient pair.
     pub fn step_continuous(
         self,
@@ -302,14 +328,7 @@ impl Sgd {
             return Err(GradientError::NonFinite.into());
         }
 
-        let update = |field, value: f32, gradient: f32| {
-            let value = value - self.learning_rate * gradient;
-            if value.is_finite() {
-                Ok(value)
-            } else {
-                Err(OptimizerError::NonFiniteParameter { field, value })
-            }
-        };
+        let update = |field, value, gradient| self.checked_update(field, value, gradient);
         params.memory = update("memory", params.memory, memory_gradient)?;
         params.bias = update("bias", params.bias, bias_gradient)?;
         if let Some(gate) = &mut params.gate {

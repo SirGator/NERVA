@@ -14,7 +14,7 @@ gemeinsamen Stand fest.
 | 4 | Zell-, Synapsen-, Routing- und Topologievarianten | Bestehende Varianten erfasst |
 | 5 | Austauschbare Gedächtnisfamilien | Mehrskaliger State-Space-Speicher, gemeinsames KV-Fenster und lineares assoziatives Gedächtnis implementiert |
 | 6 | Attention, Selektion, Kompression, Rekonstruktion und Fusion | Vorhandene Tensorpfade erfasst |
-| 7 | Kombinierbare Lern-, Entwicklungs- und Phasenregeln | Begrenzte Rückwärtsausführung für zwei Speicher, planweite Integration offen |
+| 7 | Kombinierbare Lern-, Entwicklungs- und Phasenregeln | Begrenzte Rückwärtsausführung und SGD für zwei Speicher, planweite Integration offen |
 | 8 | Kompositionsalgebra, Kompatibilität, Stabilität, Terminierung, Gradientenfluss, Informationsverlust und Kosten in Lean | Vorhandene Beweisfamilien erfasst |
 | 9 | Wirkungen, Nebenwirkungen, Wechselwirkungen und Trade-offs | Bestehende Versuche als Referenz |
 | 10 | Reproduzierbare Generierung, Ablationen und Pareto-Optimierung | Automatisierte Generierung und Auswertung offen |
@@ -153,9 +153,8 @@ damit ein Kandidat für verzögerungsarme Kontextzusammenfassungen.
 Vergleichende Gedächtnis- und Sprachmodellmessungen stehen aus.
 
 Numerische Differenzen prüfen die lokalen Ableitungen nach Eingang,
-Vorzustand und Retention. Die Retention ist derzeit Konfiguration.
-Eine Anbindung an globales Gradiententraining sowie der Vergleich
-mit fensterbasiertem und assoziativem Gedächtnis bleiben offen.
+Vorzustand und Retention. Die Retention ist in der Inferenz feste Konfiguration.
+Ihr Training über aufgezeichnete Folgen ist in Paket 7 beschrieben.
 
 ### Begrenztes Key-Value-Fenster
 
@@ -244,5 +243,14 @@ Ein Test prüft die Segmentierung mit übergebenem Grenzgradienten
 gegen den durchgehenden Lauf. Lean formalisiert dieselbe Eigenschaft
 für das reelle Modell des diagonalen Speichers.
 
-Für deklarative Pläne bleiben die Aufzeichnung mehrerer Mechanismen,
-die automatische Aggregation und die Optimierer-Anbindung offen.
+Der vorhandene `Sgd` summiert die Beiträge zu gemeinsam genutzten
+Retentionen über das Tape. Er prüft Werte und Form und projiziert
+Aktualisierungen auf das zulässige Intervall `[0, 1]`. Das Ergebnis
+ist eine neue Konfiguration für einen folgenden Lauf. Eine laufende
+Inferenzsitzung kann ihre Parameter nicht über den Mechanismus ändern.
+Ein synthetischer Lerntest prüft, dass der Fehler eines verzögerten
+Zielwerts sinkt. Weitere Tests prüfen beide Projektionsgrenzen und den
+Umgang mit ungültigen Gradienten.
+
+Für deklarative Pläne bleiben die Aufzeichnung mehrerer Mechanismen
+und die automatische Zuordnung der Gradienten zu ihren Parametern offen.

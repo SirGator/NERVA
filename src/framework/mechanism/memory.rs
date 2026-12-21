@@ -96,6 +96,11 @@ impl MultiScaleMemory {
         })
     }
 
+    /// Width of one input row.
+    pub fn width(&self) -> NonZeroUsize {
+        self.width
+    }
+
     pub fn retentions(&self) -> &[f32] {
         &self.retentions
     }

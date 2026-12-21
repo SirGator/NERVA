@@ -25,8 +25,8 @@ impl AsRef<[f32]> for AssociativeState {
 /// Without a write the query uses A and leaves it unchanged.
 /// Keys and queries are supplied by the caller, including any normalization.
 pub struct LinearAssociativeMemory {
-    key_width: usize,
-    value_width: usize,
+    key_width: NonZeroUsize,
+    value_width: NonZeroUsize,
     retention: f32,
     state_width: usize,
 }
@@ -46,11 +46,23 @@ impl LinearAssociativeMemory {
             .filter(|&len| Layout::array::<f32>(len).is_ok())
             .ok_or(MemoryError::CapacityOverflow)?;
         Ok(Self {
-            key_width: key_width.get(),
-            value_width: value_width.get(),
+            key_width,
+            value_width,
             retention,
             state_width,
         })
+    }
+
+    pub fn retention(&self) -> f32 {
+        self.retention
+    }
+
+    pub fn key_width(&self) -> NonZeroUsize {
+        self.key_width
+    }
+
+    pub fn value_width(&self) -> NonZeroUsize {
+        self.value_width
     }
 
     fn write(
@@ -58,14 +70,14 @@ impl LinearAssociativeMemory {
         association: &KeyValueRow,
         state: &AssociativeState,
     ) -> Result<AssociativeState, MemoryError> {
-        validate_row(&association.key, self.key_width)?;
-        validate_row(&association.value, self.value_width)?;
+        validate_row(&association.key, self.key_width.get())?;
+        validate_row(&association.value, self.value_width.get())?;
         let retention = f64::from(self.retention);
         let mut next = Vec::with_capacity(self.state_width);
         for (&value, previous) in association
             .value
             .iter()
-            .zip(state.0.chunks_exact(self.key_width))
+            .zip(state.0.chunks_exact(self.key_width.get()))
         {
             for (&key, &coefficient) in association.key.iter().zip(previous) {
                 let updated =
@@ -96,7 +108,7 @@ impl Mechanism for LinearAssociativeMemory {
         input: &AssociativeInput,
         state: &AssociativeState,
     ) -> Result<(Vec<f32>, AssociativeState), MemoryError> {
-        validate_row(&input.query, self.key_width)?;
+        validate_row(&input.query, self.key_width.get())?;
         if state.0.len() != self.state_width {
             return Err(MemoryError::StateWidth {
                 expected: self.state_width,
@@ -109,7 +121,7 @@ impl Mechanism for LinearAssociativeMemory {
         };
         let output = next
             .0
-            .chunks_exact(self.key_width)
+            .chunks_exact(self.key_width.get())
             .map(|row| {
                 let sum = row
                     .iter()
@@ -156,14 +168,14 @@ impl DifferentiableMechanism for LinearAssociativeMemory {
         output_cotangent: &[f32],
         next_state_cotangent: &[f32],
     ) -> Result<Self::Gradients, MemoryError> {
-        validate_row(output_cotangent, self.value_width)?;
+        validate_row(output_cotangent, self.value_width.get())?;
         validate_row(next_state_cotangent, self.state_width)?;
         let (_, next) = self.transition(input, previous)?;
 
-        let mut query = vec![0.0; self.key_width];
+        let mut query = vec![0.0; self.key_width.get()];
         let mut state = Vec::with_capacity(self.state_width);
         for (row, &output_seed) in output_cotangent.iter().enumerate() {
-            let start = row * self.key_width;
+            let start = row * self.key_width.get();
             let seed = f64::from(output_seed);
             for (column, accumulation) in query.iter_mut().enumerate() {
                 let index = start + column;
@@ -175,13 +187,13 @@ impl DifferentiableMechanism for LinearAssociativeMemory {
         }
 
         let write = if let Some(association) = &input.write {
-            let mut key = vec![0.0; self.key_width];
-            let mut value = vec![0.0; self.value_width];
+            let mut key = vec![0.0; self.key_width.get()];
+            let mut value = vec![0.0; self.value_width.get()];
             let mut retention = 0.0;
             for (row, (gradient, &written_value)) in
                 value.iter_mut().zip(&association.value).enumerate()
             {
-                let start = row * self.key_width;
+                let start = row * self.key_width.get();
                 for (column, accumulation) in key.iter_mut().enumerate() {
                     let index = start + column;
                     let coefficient = state[index];
