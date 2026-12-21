@@ -2,11 +2,12 @@
 
 use nerva::{
     framework::mechanism::{
-        CallCotangents, Effects, ExecutionMode, Mechanism, PlanSpec, PortCotangent, PortRegistry,
+        CallCotangents, Effects, ExecutionMode, Mechanism, PlanDocument, PlanSpec, PortCotangent,
         RegisteredBackwardError, RegisteredCall, RegisteredCallGradients, RegisteredPlanGradients,
     },
     training::{
-        NamedGradient, NamedGradients, OptimizerError, PlanParameterError, PlanParameters, Sgd,
+        NamedGradient, NamedGradients, OptimizerError, PlanFactories, PlanParameterError,
+        PlanParameters, Sgd,
     },
 };
 use std::{collections::BTreeMap, num::NonZeroUsize};
@@ -60,23 +61,36 @@ fn training_spec() -> PlanSpec {
     ])
 }
 
-fn run_batch(parameters: &PlanParameters) -> (Vec<f32>, Vec<RegisteredPlanGradients>) {
-    run_batch_with_spec(parameters, &training_spec())
-}
-
-fn run_batch_with_spec(
-    parameters: &PlanParameters,
-    spec: &PlanSpec,
-) -> (Vec<f32>, Vec<RegisteredPlanGradients>) {
-    let mut registry = PortRegistry::default();
+fn training_factories() -> PlanFactories<'static, &'static str> {
+    let mut factories = PlanFactories::default();
     for slot in ["first", "second"] {
-        let scale = Scale(parameters.value(slot, "weight").unwrap());
-        registry
-            .register_with_pullback::<Vec<f32>, _>(slot.into(), scale, backward)
+        factories
+            .register_with_pullback::<Vec<f32>, _>(
+                slot,
+                |values| Ok(Scale(values.require("weight")?)),
+                backward,
+            )
             .unwrap();
     }
-    let plan = registry
-        .compile::<Vec<f32>, Vec<f32>>(spec, ExecutionMode::Research, 3)
+    factories
+}
+
+fn run_batch(parameters: &PlanParameters) -> (Vec<f32>, Vec<RegisteredPlanGradients>) {
+    run_batch_with_factories(
+        &training_factories(),
+        parameters,
+        &PlanDocument::V1(training_spec()),
+    )
+}
+
+fn run_batch_with_factories(
+    factories: &PlanFactories<'_, &'static str>,
+    parameters: &PlanParameters,
+    document: &PlanDocument,
+) -> (Vec<f32>, Vec<RegisteredPlanGradients>) {
+    let generation = factories.materialize(document, parameters).unwrap();
+    let plan = generation
+        .compile::<Vec<f32>, Vec<f32>>(ExecutionMode::Research, 3)
         .unwrap();
     [([2.0], 1.0_f32), ([4.0], 0.5_f32)]
         .into_iter()
@@ -273,10 +287,7 @@ fn adamw_rejects_nonfinite_moments_without_advancing_other_history() {
 #[cfg(feature = "checkpoint")]
 #[test]
 fn checkpoint_resumes_the_next_training_batch_exactly() {
-    use nerva::{
-        framework::mechanism::PlanDocument,
-        training::{PlanAdamW, PlanTrainingCheckpoint},
-    };
+    use nerva::training::{PlanAdamW, PlanTrainingCheckpoint};
 
     let mut parameters = PlanParameters::default();
     parameters
@@ -305,9 +316,10 @@ fn checkpoint_resumes_the_next_training_batch_exactly() {
     assert_eq!(restored_optimizer.parameter_updates("first", "weight"), 1);
     assert_eq!(restored_optimizer.parameter_updates("second", "weight"), 0);
 
-    let (outputs, expected_batch) = run_batch(&parameters);
+    let factories = training_factories();
+    let (outputs, expected_batch) = run_batch_with_factories(&factories, &parameters, &spec);
     let (restored_outputs, restored_batch) =
-        run_batch_with_spec(&restored.parameters, restored.plan.specification());
+        run_batch_with_factories(&factories, &restored.parameters, &restored.plan);
     assert_eq!(restored_outputs, outputs);
     let expected = optimizer
         .update_plan_parameters(&parameters, &expected_batch)
@@ -381,4 +393,73 @@ fn checkpoint_rejects_bad_versions_identities_and_moments() {
         restore(bad_beta),
         Err(PlanCheckpointError::Optimizer(_))
     ));
+}
+
+#[test]
+fn factories_reuse_slot_configuration_and_keep_existing_sessions_isolated() {
+    use nerva::{framework::mechanism::RegistrationError, training::PlanBuildError};
+    use std::{cell::Cell, rc::Rc};
+
+    let builds = Rc::new(Cell::new(0));
+    let observed = Rc::clone(&builds);
+    let mut factories = PlanFactories::default();
+    factories
+        .register::<Vec<f32>, _>("scale", move |values| {
+            let scale = Scale(values.require("weight")?);
+            observed.set(observed.get() + 1);
+            Ok(scale)
+        })
+        .unwrap();
+    assert_eq!(
+        factories.register::<Vec<f32>, _>("scale", |_| Ok(Scale(9.0))),
+        Err(RegistrationError::DuplicateName)
+    );
+    factories
+        .register::<Vec<f32>, _>("unused", |values| Ok(Scale(values.require("unused")?)))
+        .unwrap();
+    factories.add_setup(|registry| {
+        registry.register_predicate("positive".into(), |row: &Vec<f32>| Ok(row[0] > 0.0))
+    });
+    let spec = PlanDocument::V1(PlanSpec::Branch {
+        predicate: "positive".into(),
+        when_true: Box::new(PlanSpec::Repeat {
+            count: NonZeroUsize::new(2).unwrap(),
+            body: Box::new(PlanSpec::Call("scale".into())),
+        }),
+        when_false: Box::new(PlanSpec::Sequence(vec![])),
+    });
+
+    assert!(matches!(
+        factories.materialize(&spec, &PlanParameters::default()),
+        Err(PlanBuildError::MissingParameter { slot, name }) if slot == "scale" && name == "weight"
+    ));
+    let parameters = |weight| {
+        let mut table = PlanParameters::default();
+        table
+            .register("scale", "weight", weight, 0.0..=4.0)
+            .unwrap();
+        table
+    };
+    let before = factories.materialize(&spec, &parameters(2.0)).unwrap();
+    let after = factories.materialize(&spec, &parameters(3.0)).unwrap();
+    assert_eq!(builds.get(), 2);
+
+    let previous_plan = before
+        .compile::<Vec<f32>, Vec<f32>>(ExecutionMode::TokenInference, 3)
+        .unwrap();
+    let current_plan = after
+        .compile::<Vec<f32>, Vec<f32>>(ExecutionMode::TokenInference, 3)
+        .unwrap();
+    let mut previous_session = previous_plan.session().unwrap();
+    assert_eq!(previous_session.run(vec![1.0]).unwrap().as_ref(), &[4.0]);
+    assert_eq!(
+        current_plan
+            .session()
+            .unwrap()
+            .run(vec![1.0])
+            .unwrap()
+            .as_ref(),
+        &[9.0]
+    );
+    assert_eq!(previous_session.run(vec![2.0]).unwrap().as_ref(), &[8.0]);
 }

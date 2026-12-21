@@ -314,8 +314,18 @@ beginnt beim nächsten Update mit neuen Momenten. Ungültige Gradienten
 oder numerisch überlaufende Momente lassen sowohl die eingereichte
 Parametertabelle als auch die Optimiererhistorie unverändert.
 
-Automatische Neuinstanziierung aus der Parametertabelle, Bindung
-desselben Parameters über mehrere registrierte Namen bleiben offen.
+`PlanFactories` baut aus Architektur und Parametertabelle eine
+neue Registry. Dabei wird jede referenzierte Mechanismuskennung
+einmal instanziiert, auch wenn sie in Wiederholungen oder mehreren
+alternativen Zweigen erscheint. Einrichtungsfunktionen ergänzen
+Prädikate, Joins und feste Mechanismen. Die erzeugte Registry besitzt
+ihre Konfiguration und kann neben älteren Sitzungen bestehen.
+Vor der Ausführung prüft der Plancompiler weiterhin Ports, Effekte
+und Aufrufbudget. Integrationstests verwenden denselben Fabriksatz
+für den normalen Trainingslauf und für einen geladenen Checkpoint.
+
+Die Bindung desselben Parameters über mehrere registrierte Namen
+bleibt offen.
 
 ## Paket 12 – Checkpoint für deklaratives Plantraining
 

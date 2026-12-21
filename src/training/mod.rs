@@ -44,8 +44,8 @@ pub use phases::{
     RoutingDynamics, TopologyMode, TrainingPhase, Transition, TransitionConfig, TransitionReason,
 };
 pub use plan_parameters::{
-    NamedGradient, NamedGradients, PlanAdamW, PlanCheckpointError, PlanParameterError,
-    PlanParameters, PlanTrainingCheckpoint, RestoredPlanTraining,
+    MaterializedPlan, NamedGradient, NamedGradients, PlanAdamW, PlanBuildError, PlanFactories, PlanCheckpointError, PlanParameterError,
+    PlanParameters, PlanTrainingCheckpoint, RestoredPlanTraining, SlotParameters,
 };
 pub use pruning::{GradientPruning, GradientPruningError};
 pub use reference::{ContinuousBackward, StraightThroughBackward};

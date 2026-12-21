@@ -4,6 +4,9 @@ use super::{AdamW, GradientError, OptimizerError, Sgd, optimizer::AdamMoments};
 use crate::framework::mechanism::RegisteredPlanGradients;
 use std::{collections::BTreeMap, error::Error, fmt, ops::RangeInclusive};
 
+mod factory;
+pub use factory::{MaterializedPlan, PlanBuildError, PlanFactories, SlotParameters};
+
 mod checkpoint;
 pub use checkpoint::{PlanCheckpointError, PlanTrainingCheckpoint, RestoredPlanTraining};
 

@@ -57,6 +57,50 @@ pub enum PlanSpec {
     },
 }
 
+const MAX_PLAN_DEPTH: usize = 64;
+
+#[cfg(feature = "training")]
+impl PlanSpec {
+    pub(crate) fn referenced_calls(&self) -> Result<BTreeSet<&str>, PlanError> {
+        let mut names = BTreeSet::new();
+        self.collect_calls(1, &mut names)?;
+        Ok(names)
+    }
+
+    fn collect_calls<'s>(
+        &'s self,
+        depth: usize,
+        names: &mut BTreeSet<&'s str>,
+    ) -> Result<(), PlanError> {
+        if depth > MAX_PLAN_DEPTH {
+            return Err(PlanError::NestingTooDeep);
+        }
+        match self {
+            Self::Call(name) => {
+                names.insert(name);
+            }
+            Self::Sequence(items)
+            | Self::Parallel {
+                branches: items, ..
+            } => {
+                for item in items {
+                    item.collect_calls(depth + 1, names)?;
+                }
+            }
+            Self::Repeat { body, .. } => body.collect_calls(depth + 1, names)?,
+            Self::Branch {
+                when_true,
+                when_false,
+                ..
+            } => {
+                when_true.collect_calls(depth + 1, names)?;
+                when_false.collect_calls(depth + 1, names)?;
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Versioned, declarative exchange format. Compile the extracted specification
 /// against local registries, execution mode and budget before executing it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -327,7 +371,7 @@ struct Compiler<'a, 's, M: Mechanism> {
 
 impl<'s, M: Mechanism> Compiler<'_, 's, M> {
     fn node(&mut self, spec: &'s PlanSpec, depth: usize) -> Result<(Node, usize), PlanError> {
-        if depth > 64 {
+        if depth > MAX_PLAN_DEPTH {
             return Err(PlanError::NestingTooDeep);
         }
         let (node, calls) = match spec {
