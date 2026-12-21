@@ -1217,3 +1217,15 @@ einschließlich eines neuen Planaufbaus pro Sequenz. Der
 Mehrskalenspeicher zeigte bei 20 Updates keinen konsistenten
 Testverlustvorteil auf diesem synthetischen Datensatz.
 [Messprotokoll und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/84aeb6b/docs/benchmarks/declarative-copy-cpu.md)
+
+`evaluate_declarative_batch` verwendet einen validierten Plan
+für mehrere Sequenzen. Jede Sequenz erhält eine neue Session
+mit eigener Aktivität, Speicherbank und RNG-Position. Ein
+Regressionstest mit stochastischer Dynamik prüft Übereinstimmung
+mit separaten Aufrufen und die Isolation doppelter Sequenzen
+innerhalb des Batches. Im Kopierbenchmark stimmten alle drei
+Auswertungspfade über 60 Gruppen überein. Das Teilen des
+Plans änderte die mediane Testlaufzeit gegenüber dem Einzelplan
+um weniger als zwei Prozent und ergab keinen konsistenten
+Geschwindigkeitsgewinn.
+[Batch-Messung](https://github.com/SirGator/Nerva-Token/blob/ac55c07/docs/benchmarks/declarative-copy-cpu.md)
