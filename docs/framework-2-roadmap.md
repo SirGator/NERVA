@@ -1193,3 +1193,15 @@ ungültige Token und die unveränderte Aktivität, Zeit und
 RNG-Position des aufrufenden Modells. Die Prüfung umfasst die
 gewählten Testprompts und ist kein Vergleich der Modellqualität.
 [Token-Implementierung](https://github.com/SirGator/Nerva-Token/commit/abfca02)
+
+`TokenModel::evaluate_declarative_suffix` bewertet eine vollständige
+Sequenz oder einen ausgewählten Zielabschnitt und gibt mittlere
+Kreuzentropie sowie die Anzahl korrekter Greedy-Vorhersagen zurück.
+Der unbewertete Präfix wärmt dieselbe isolierte Session auf.
+Deklarative Generierung und Auswertung verwenden denselben Plan.
+Der native Speicherpfad verwendet dieselbe Verlust- und
+Trefferberechnung. Auf drei Modell-Seeds stimmen die
+vollständigen Verlustberichte ohne Zusatzspeicher und die
+Suffix-Berichte mit Mehrskalenspeicher mit den nativen Pfaden
+überein. Das prüft Ausführungsparität auf Testsequenzen.
+[Token-Auswertung](https://github.com/SirGator/Nerva-Token/commit/b06aeab)
