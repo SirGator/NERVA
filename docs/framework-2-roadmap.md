@@ -2602,3 +2602,17 @@ Originalkontextmarge sinkt dagegen bei allen drei
 Seeds. Für die Zieltokens 5 bis 16 fällt sie von
 0,000386 auf rund 0,000003 Nats pro Token.
 [Gelernte Retentionen, Kontexttausch und freie Fortsetzungen](https://github.com/SirGator/Nerva-Token/blob/622d68c/docs/benchmarks/text-pilot.md#langsamere-retention-als-startwert)
+
+Eine Projektion auf höchstens 0,97 hält die langsame
+Gedächtnisskala nach Start bei 0,95 aufnahmefähig.
+Gegenüber dem unbeschränkten Lauf verbessert sich
+die Kontextmarge in allen drei Seeds. Für die
+Zieltokens 5 bis 16 steigt sie von rund 0,000003
+auf 0,000210 Nats pro Token. Die ältere
+Startretention 0,75 erreicht hier 0,000386.
+Der mittlere Testverlust bei 48 Vorhersagen
+steigt gegenüber dem unbeschränkten Lauf von
+1,95695 auf 1,95865 Nats pro Zeichen. Bei den
+freien Erstwortproben bleiben die Trefferzahlen
+in beiden Decodereinstellungen gleich.
+[Projektionsgrenze, Kontextprobe und Testdaten](https://github.com/SirGator/Nerva-Token/blob/c777ca3/docs/benchmarks/text-pilot.md#obergrenze-für-die-langsame-retention)
