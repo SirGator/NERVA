@@ -1342,3 +1342,16 @@ dies um. Der einzelne State-Space-Speicher bleibt in diesem
 Versuch bei gleichem Zustandsspeicher in allen drei
 Verzögerungsgruppen schneller und verlustärmer.
 [Messprotokoll und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/459b0f4/docs/benchmarks/declarative-context-cascade.md#parallele-mischung)
+
+`DeclarativeReadout::Conditional` wählt pro Token anhand
+einer RMS-Schwelle zwischen zwei Kontextplänen. Der ungewählte
+Zweig behält seinen Zustand. Dadurch zählt eine eventuell
+vorhandene Attention-Position nur Aufrufe ihres Zweigs.
+Die Typprüfung validiert beide Zweige. Die Laufzeitbudgets
+berücksichtigen je Kostenart den größeren Zweig und die
+Entscheidung selbst. Ein Test mit wechselnder Route prüft
+die getrennten Speicherverläufe und das Budget. Ein weiterer
+Test prüft die Parität mit direkten Kontexten, wenn die
+Schwelle durchgehend denselben Zweig auswählt. Die diskrete
+Entscheidung ist in diesem Inferenzadapter nicht trainierbar.
+[Token-Implementierung](https://github.com/SirGator/Nerva-Token/commit/313851c)
