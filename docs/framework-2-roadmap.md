@@ -2030,3 +2030,14 @@ bleiben repetitiv. Der Befund stammt aus einem Seed und einem
 Fachgebiet. Ein Test prüft, dass Trainingsfenster keine
 Dokumentgrenzen überschreiten.
 [Versuch und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/798330c/docs/benchmarks/text-pilot.md#mehr-trainingsdokumente-bei-festem-budget)
+
+Die beiden exportierten Modelle aus dem Ein- und
+Fünf-Dokument-Lauf wurden ohne Nachtraining auf drei vollständigen
+Testdokumenten mit 15.015 Zeichenübergängen geprüft. Der gewichtete
+Verlust sinkt mit fünf Trainingsdokumenten von 2,7810 auf 2,7001.
+Auf zwei Dokumenten verbessert er sich, auf dem dritten bleibt
+er praktisch gleich. Die Top-1-Treffer steigen von 4.104 auf 4.117.
+Der Auswertungsmodus deckt alle Übergänge inklusive des letzten
+Teilfensters ab. Die Prüfung umfasst denselben Seed und konstante
+Fensterlängen von höchstens 24 Vorhersagen.
+[Auswertung und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/dab1489/docs/benchmarks/text-pilot.md#auswertung-ganzer-dokumente)
