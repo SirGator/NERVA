@@ -3286,3 +3286,13 @@ zu können. Die Prozessmessung erfasst neben
 Durchsatz und Latenz die sichtbare GPU-
 Speicherbelegung.
 [Versuchsaufbau für die Inferenzmessung](https://github.com/SirGator/Nerva-Token/blob/f7a7eaf/docs/benchmarks/scale-training.md)
+
+Alle drei Baby-1-Arme im gepaarten Lauf für Seed 90602
+erreichten 19 Minuten Modellzeit. Zwischen Minute 10
+und 19 kam der plastische Arm ohne Klick und ohne
+sichtbare Funktionsnutzung aus. Der Zufallsarm
+erzielte 2.659 sichtbare Aufrufe und nutzte alle zwölf
+bereits beobachteten Funktionen erneut. Die
+Einstundenläufe und der getrennte Versuch zur nativen
+Motoranpassung laufen weiter.
+[Baby-1-Vergleich bis Minute 19](https://github.com/SirGator/NERVA_Modell/blob/73bc940/research/baby1_workbench/LONG_RUN.md)
