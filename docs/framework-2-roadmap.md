@@ -1388,3 +1388,17 @@ Bei Verzögerung 0 bleibt der Aufrufaufwand praktisch gleich.
 Der ständig aktive Speicher erzielt bei allen drei
 Verzögerungen den kleineren Testverlust.
 [Messprotokoll und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/cf584a8/docs/benchmarks/declarative-context-routed.md)
+
+Der Lean-Nachweis für harte Schwellen trennt zwei Fälle.
+Eine Störung des Scores unterhalb seines Abstands zur Schwelle
+erhält die Route. Beim Überschreiten der Schwelle enthält die
+Schranke im skalaren Modell zusätzlich den Ausgabesprung der
+beiden Zweige am Grenzwert. Stimmen die Zweige dort überein,
+gilt ihre gemeinsame Lipschitz-Schranke auch für den Router.
+Bei einer positiven Lücke existieren beliebig kleine
+Score-Änderungen mit mindestens der halben Lücke als
+Ausgabeänderung. Der Nachweis setzt skalare Score-Eingaben und
+die angegebenen Zweigschranken voraus. Die Stabilität einer
+ganzen zustandsbehafteten Token-Sequenz ist davon eigenständig
+zu untersuchen. `lake build Token` war erfolgreich.
+[Lean-Nachweis](https://github.com/SirGator/NERVA_Math/commit/8ddc081)
