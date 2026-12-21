@@ -2074,3 +2074,13 @@ Testpräfix kehrt sich schon auf dem vollständigen ersten
 Testdokument bei allen Seeds um. Der Präfixvorteil
 generalisiert in diesem Protokoll nicht auf ganze Dokumente.
 [Vergleich und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/43ec079/docs/benchmarks/text-pilot.md#transformer-und-bigramm-auf-vollständigen-dokumenten)
+
+Der Token-Pilot prüft 48 statt 24 Vorhersagen je
+Trainingsfenster bei gleichem Zeichenbudget und halbierter
+Batchbreite. Bei Seed 17 steigt der NERVA-Verlust auf den
+vollständigen Testdokumenten von 2,7001 auf 2,8453 und
+beim Transformer von 2,6607 auf 2,6739. Die Testfenster
+bleiben bei beiden Trainingsvarianten gleich. Längere
+Trainingssequenzen verbessern die kurze Auswertung unter
+diesen Bedingungen nicht.
+[Versuch und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/HEAD/docs/benchmarks/text-pilot.md#längere-trainingsfenster-bei-gleicher-vorhersagezahl)
