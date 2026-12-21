@@ -2117,3 +2117,12 @@ unterschiedliche Gewichtsänderungen nach dem Training.
 Die freie Greedy-Ausgabe bleibt repetitiv. Der Befund
 stammt aus einem Seed.
 [Versuch und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/HEAD/docs/benchmarks/text-pilot.md#lernrate-des-backbones)
+
+Die Wiederholung mit Seeds 17, 37 und 91 bestätigt die
+Verbesserung auf allen drei Seeds. Der mittlere Testverlust
+sinkt von 2,6856 auf 2,5904 Nats pro Zeichen. Die Referenzen
+liegen bei 2,6464 (Transformer) und 2,5561 (Bigramm).
+Kurze Greedy-Fortsetzungen bleiben repetitiv. Der
+nächste Token-Meilenstein bleibt messbare freie
+Textgenerierung auf unbekannten Prompts.
+[Versuchsprotokoll und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/78a065d/docs/benchmarks/text-pilot.md#wiederholung-der-lernratenänderung)
