@@ -137,3 +137,149 @@ fn declarative_attention_branches_share_one_transactional_window() {
     session.reset().unwrap();
     assert_eq!(&*session.run(row(0.0, 16.0)).unwrap(), &[16.0]);
 }
+
+#[test]
+fn registered_attention_gradients_follow_surviving_cache_rows_across_runs() {
+    use nerva::framework::mechanism::{
+        CallCotangents, Effects, PortCotangent, WindowMemoryGradient,
+    };
+    use std::collections::BTreeMap;
+
+    struct Query;
+    impl Mechanism for Query {
+        type Input = KeyValueRow;
+        type Output = Vec<f32>;
+        type State = ();
+        type Error = AttentionError;
+
+        fn effects(&self) -> Effects {
+            Effects::default()
+        }
+        fn initial_state(&self) -> Result<(), Self::Error> {
+            Ok(())
+        }
+        fn transition(&self, input: &KeyValueRow, _: &()) -> Result<(Vec<f32>, ()), Self::Error> {
+            Ok((input.key.clone(), ()))
+        }
+    }
+
+    for selection in [
+        WindowAttentionSelection::Dense,
+        WindowAttentionSelection::TopK(NonZeroUsize::MIN),
+        WindowAttentionSelection::Mass(DiscardedMassBudget::new(0.18).unwrap()),
+    ] {
+        let mut registry = PortRegistry::default();
+        WindowMemory::new(NonZeroUsize::new(2).unwrap(), 1, 1)
+            .unwrap()
+            .register(&mut registry, "cache".into())
+            .unwrap();
+        registry
+            .register_with_pullback::<KeyValueRow, _>("query".into(), Query, |_, call| {
+                let input = match call.output_cotangent {
+                    Some(seed) => Some(PortCotangent::new(WindowMemoryGradient {
+                        keys: seed.get::<Vec<f32>>()?.clone(),
+                        values: vec![0.0; call.input.value.len()],
+                    })),
+                    None => None,
+                };
+                Ok(CallCotangents {
+                    input,
+                    previous_state: None,
+                    parameters: None,
+                })
+            })
+            .unwrap();
+        WindowAttentionInput::register_join(&mut registry, "query_cache".into()).unwrap();
+        WindowAttention::new(selection, vec![0.05, 0.0])
+            .unwrap()
+            .register(&mut registry, "attention".into())
+            .unwrap();
+        let spec = PlanSpec::Sequence(vec![
+            PlanSpec::Parallel {
+                branches: vec![
+                    PlanSpec::Call("query".into()),
+                    PlanSpec::Call("cache".into()),
+                ],
+                join: "query_cache".into(),
+            },
+            PlanSpec::Call("attention".into()),
+        ]);
+        let plan = registry
+            .compile::<KeyValueRow, Vec<f32>>(&spec, ExecutionMode::Research, 4)
+            .unwrap();
+        let keys = [0.2, 0.5, -0.4, 1.1];
+        let values = [3.0, 0.2, -0.9, 1.5];
+        let seeds = [0.0, 0.0, 0.4, -0.8];
+        let row = |key, value| KeyValueRow {
+            key: vec![key],
+            value: vec![value],
+        };
+
+        let mut session = plan.session().unwrap();
+        let recordings: Vec<_> = keys
+            .into_iter()
+            .zip(values)
+            .map(|(key, value)| session.run_for_backward(row(key, value)).unwrap().1)
+            .collect();
+        let mut state = BTreeMap::new();
+        let mut analytical = Vec::new();
+        for (recording, seed) in recordings.iter().zip(seeds).rev() {
+            let gradients = recording
+                .backward(Some(PortCotangent::new(vec![seed])), state)
+                .unwrap();
+            analytical.push(
+                gradients
+                    .input
+                    .unwrap()
+                    .get::<WindowMemoryGradient>()
+                    .unwrap()
+                    .clone(),
+            );
+            state = gradients.initial_states;
+        }
+        analytical.reverse();
+        assert_eq!(
+            analytical[0],
+            WindowMemoryGradient {
+                keys: vec![0.0],
+                values: vec![0.0]
+            }
+        );
+        assert!(
+            state["cache"]
+                .get::<WindowMemoryGradient>()
+                .unwrap()
+                .keys
+                .is_empty()
+        );
+
+        let loss = |keys: [f32; 4], values: [f32; 4]| {
+            let mut session = plan.session().unwrap();
+            keys.into_iter()
+                .zip(values)
+                .zip(seeds)
+                .map(|((key, value), seed)| session.run(row(key, value)).unwrap()[0] * seed)
+                .sum::<f32>()
+        };
+        let delta = 0.001;
+        for (index, gradient) in analytical.iter().enumerate() {
+            let (mut plus_keys, mut minus_keys) = (keys, keys);
+            plus_keys[index] += delta;
+            minus_keys[index] -= delta;
+            let (mut plus_values, mut minus_values) = (values, values);
+            plus_values[index] += delta;
+            minus_values[index] -= delta;
+            let numeric_key = (loss(plus_keys, values) - loss(minus_keys, values)) / (2.0 * delta);
+            let numeric_value =
+                (loss(keys, plus_values) - loss(keys, minus_values)) / (2.0 * delta);
+            assert!(
+                (numeric_key - gradient.keys[0]).abs() < 0.0002,
+                "{selection:?}, key {index}"
+            );
+            assert!(
+                (numeric_value - gradient.values[0]).abs() < 0.0002,
+                "{selection:?}, value {index}"
+            );
+        }
+    }
+}

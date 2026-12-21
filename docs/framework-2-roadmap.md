@@ -692,6 +692,24 @@ Ein Integrationstest kompiliert ein serialisierbares `PlanDocument`,
 das Query und Cache über einen typisierten Join verbindet und
 zwischen Top-1 und Massenbudget verzweigt. Der Test prüft auch
 Ringpufferumläufe, getrennte Sitzungen, Reset und das Verwerfen
-eines Cache-Updates nach einem nachgelagerten Fehler. Die
-registrierte Planoperation unterstützt den Vorwärtslauf.
-Ein registrierter Pullback für den KV-Cache bleibt offen.
+eines Cache-Updates nach einem nachgelagerten Fehler.
+
+`WindowAttention::register`, `WindowMemory::register` und
+`WindowAttentionInput::register_join` binden die lokalen
+Rückwärtsregeln an dieselben typisierten Ports. Der Readout
+rekonstruiert aus dem aufgezeichneten Cache die ursprüngliche
+Auswahl und verwendet das Tensor-Backward mit festgehaltenen
+Keys. Der Cache addiert den direkten Signalgradienten zum
+Gradienten des Folgezustands. Der neueste Eintrag wird zum
+Gradienten der aktuellen Schreiboperation, überlebende ältere
+Einträge werden in chronologischer Reihenfolge an den
+Vorzustand weitergegeben. Verdrängte Positionen tragen null bei.
+
+Ein Test reicht Zustandsgradienten über vier aufgezeichnete
+Planaufrufe zurück und vergleicht Key- und Value-Ableitungen
+mit zentralen Differenzen. Der Test umfasst dichte Auswahl,
+Top-1 und das Massenbudget. Der relative Bias bleibt im
+Planadapter feste Konfiguration. Diese Ausführung speichert
+Cache-Snapshots und rekonstruiert beim Rückwärtslauf ein
+CPU-Tape. Der spezialisierte Token-Trainingspfad hat eigene
+Speicher- und Laufzeiteigenschaften.

@@ -229,12 +229,12 @@ pub use memory::{KeyValueRow, MemoryError, MemoryState, MultiScaleGradients, Mul
 #[cfg(feature = "tensor")]
 mod window_attention;
 #[cfg(feature = "tensor")]
-pub use window_attention::{WindowAttention, WindowAttentionInput, WindowAttentionSelection};
+pub use window_attention::{WindowAttention, WindowAttentionGradient, WindowAttentionInput, WindowAttentionSelection};
 
 #[cfg(feature = "tensor")]
 mod window_memory;
 #[cfg(feature = "tensor")]
-pub use window_memory::WindowMemory;
+pub use window_memory::{WindowMemory, WindowMemoryGradient};
 
 mod associative_memory;
 pub use associative_memory::{
