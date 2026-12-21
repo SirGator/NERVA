@@ -1271,3 +1271,15 @@ vergleicht Verlust und Trefferzahl mit der nativen Ausführung
 über mehrere Ringpufferumläufe, mit und ohne aktivierte
 Q/K/V-Skalen.
 [Token-Implementierung](https://github.com/SirGator/Nerva-Token/commit/c7ac178)
+
+Eine deklarative Ablationsstudie vergleicht den Backbone
+allein, mehrskaligen State-Space-Speicher, assoziatives
+Gedächtnis und Fenster-Attention auf demselben eingefrorenen
+Token-Modell. Die Zusatzspeicher halten jeweils 32
+FP32-Kontextwerte. Fünf Seeds, drei Verzögerungen und getrennte
+Validierungs- und Testdaten ergeben 120 dokumentierte Zeilen.
+Bei fest konfigurierten Kontexten erzielte State-Space im
+Mittel den geringsten Testverlust. Die Trefferquoten aller
+Varianten lagen bei rund 26 Prozent. Der Versuch misst
+Inferenz-Ablation auf einer synthetischen Kopieraufgabe.
+[Messprotokoll und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/0d7d381/docs/benchmarks/declarative-context-ablation.md)
