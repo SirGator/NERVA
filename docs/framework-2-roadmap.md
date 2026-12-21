@@ -500,5 +500,7 @@ Ein [gepaarter Delayed-Copy-Vergleich](https://github.com/SirGator/Nerva-Token/b
 mit fünf Seeds und gemeinsamem Positionshinweis wählte Top-1 bei
 beiden Verzögerungen anhand der Validierungsdaten. Top-1 erreichte
 39,0 Prozent Testgenauigkeit. Dichte Attention erreichte rund
-28 Prozent. Vergleiche ohne Positionshinweis und gemessene
+28 Prozent. In der [Ablation ohne Positionshinweis](https://github.com/SirGator/Nerva-Token/blob/main/docs/benchmarks/top-k-delayed-copy-no-prior.md)
+sank Top-1 bei beiden Verzögerungen auf 27,3 Prozent. Keine Variante
+erreichte die Zufallsreferenz von 33,3 Prozent. Gemessene
 Laufzeitkosten für Top-k bleiben offen.
