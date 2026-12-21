@@ -666,3 +666,13 @@ außerhalb der Messung.
 cargo run --locked --release --features tensor,cuda --example attention_profile -- cuda-mass 24 0.1
 cargo run --locked --release --features tensor,cuda --example attention_profile -- cuda-mass 24 0.9
 ```
+
+Der [gepaarte Token-Vergleich](https://github.com/SirGator/Nerva-Token/blob/03b773c/docs/benchmarks/mass-delayed-copy.md)
+prüft drei Massenbudgets, Top-1, Top-4 und dichte Attention über
+fünf Seeds, zwei Verzögerungen und disjunkte Datensplits. Die
+Pareto-Auswahl berücksichtigt jetzt die tatsächlich ausgewählten
+Keys auf den Validierungsabfragen. Mit Positionshinweis bleibt
+Top-1 bei beiden Verzögerungen allein auf der Front. Ohne Hinweis
+liegt das Budget 0,70 nur bei der kürzeren Verzögerung auf der
+Front. Dort hält es im Mittel 3,64 Keys. Alle Varianten bleiben
+ohne Hinweis unter der Zufallsreferenz der Kopieraufgabe.
