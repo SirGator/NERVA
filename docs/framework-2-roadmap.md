@@ -1488,3 +1488,17 @@ Mischung und ständig aktiver Speicher erzielten weiterhin
 den geringeren mittleren Testverlust. Zwei Release-Läufe
 reproduzierten die Qualitätsmetriken aller 180 Ergebniszeilen.
 [Messprotokoll und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/0bcbd34/docs/benchmarks/declarative-context-routed.md#trainiertes-weiches-gate)
+
+Das deklarative Token-Inferenzarchiv (Version 10) speichert
+Modell, Vokabular und verschachtelten Readout in einer Datei.
+Die Kontextgrammatik wird als flache Operationsfolge mit
+geprüfter Baumtiefe rekonstruiert. Export und Import
+validieren den Readout gegen die Modellports und
+Inferenzregeln. Der Test prüft identische Berichte und
+generierte Token nach Laden eines verschachtelten Plans mit
+Attention, assoziativem Speicher, State-Space und weichem Gate.
+Dies gilt im Test für FP32 sowie INT8-Einbettungen und
+-Vokabularkopf. Der separate INT8-Synapsenexport bleibt in
+seinem bestehenden Archivformat. Fehlerhafte oder abgeschnittene
+Kontextdaten werden zurückgewiesen.
+[Token-Implementierung](https://github.com/SirGator/Nerva-Token/commit/32b8d57)
