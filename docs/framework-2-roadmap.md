@@ -2265,3 +2265,15 @@ Die Wiederholungszahl in freien Fortsetzungen steigt beim
 nachtrainierten Mehrskalen-Arm gegenüber der nachtrainierten
 Kontrolle von 193 auf 347 von 4.941.
 [Nachtraining, Export und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/df27a6e/docs/benchmarks/text-pilot.md#gemeinsames-nachtraining-mit-mehrskalen-gedächtnis)
+
+Eine getrennte Lernrate von 0,01 für die beiden
+Retentionsparameter hält in den drei Nachtrainingsläufen
+auch die langsame Skala unter eins. Gegenüber Rate 0,1
+steigt der mittlere Testverlust von 2,500654 auf 2,528441
+Nats pro Zeichen. Wiederholte Zeichen-Vierergruppen nehmen
+im Mittel ab, der Anteil verschiedener bekannter Wörter
+fällt von 17,2 % auf 15,5 %. Lean beweist die endliche
+Antwortschranke `(1 - r^n) B` für eine bei null gestartete
+Skala und zeigt, dass konstanter Eingang sie erreicht.
+[Versuch und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/68843a0/docs/benchmarks/text-pilot.md#kleinere-lernrate-für-die-retentionsparameter) ·
+[Lean-Beweise](https://github.com/SirGator/NERVA_Math/blob/e0aa853/Token/Memory/Diagonal.lean)
