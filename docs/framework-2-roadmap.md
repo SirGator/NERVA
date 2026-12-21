@@ -1863,3 +1863,13 @@ einen Nullzustand voraus und betrifft exakte Rekonstruktion.
 Die endliche Klassifikationsaufgabe bleibt separat durch den
 Abrufversuch belegt. `lake build Token` war erfolgreich.
 [Lean-Beweis](https://github.com/SirGator/NERVA_Math/commit/43f3f0f)
+
+Der Abrufversuch mit einer expliziten Überschreibung vergleicht
+additive und Delta-Schreibregeln bei gleichem Parameter-,
+Zustands- und Datenbudget. Beide Regeln lösen auf den Testdaten
+alle 360 Abfragen nach dem neuen Wert und alle 1.080 Abfragen
+nach unveränderten Werten je Reihenfolge. Die Delta-Regel senkt
+den mittleren quadratischen Testfehler von 0,03211 auf 0,00389.
+Die Ereignisrollen sind vorgegeben. Ein Wiederholungslauf
+reproduzierte sämtliche Rohdaten exakt.
+[Versuch und Rohdaten](https://github.com/SirGator/Nerva-Token/commit/9716cdc)
