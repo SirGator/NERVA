@@ -975,6 +975,19 @@ Tests vergleichen die KV-Ausgaben und Zustandsgradienten über
 Ringpufferumläufe für mehrere Segmentgrößen mit der vollständigen
 Aufzeichnung. Ein weiterer Vergleich prüft das SGD-Update.
 
+### Lean-Nachweis für Sequenz-Replay
+
+`replay_eq_full` beweist für beliebige Segmentgrenzen die Gleichheit
+der Anfangszustandskotangente und der geordneten Schrittbeiträge.
+Das Modell setzt reine deterministische Übergänge und identische
+lokale Pullbacks voraus. Die Ausgangsseeds sind den jeweiligen
+Schritten zugeordnet. Die beiden Hilfssätze zeigen, wie sich die
+Vorwärtsaufzeichnung und der Rückwärtslauf an einer Segmentgrenze
+zerlegen. Der Satz verifiziert das abstrakte Kompositionsprinzip.
+Die Übereinstimmung der Rust-Ausführung wird mit Integrationstests
+geprüft, die Speicherkosten werden separat gemessen.
+[Lean-Nachweis](https://github.com/SirGator/NERVA_Math/blob/d656465/Token/Execution/SequenceReplay.lean)
+
 ### CPU-Profil für Sequenz-Replay
 
 `sequence_replay_profile` führt denselben deklarativen Plan mit dichtem
