@@ -2616,3 +2616,18 @@ steigt gegenüber dem unbeschränkten Lauf von
 freien Erstwortproben bleiben die Trefferzahlen
 in beiden Decodereinstellungen gleich.
 [Projektionsgrenze, Kontextprobe und Testdaten](https://github.com/SirGator/Nerva-Token/blob/c777ca3/docs/benchmarks/text-pilot.md#obergrenze-für-die-langsame-retention)
+
+Der Prosa-Pilot unterstützt gemeinsames Nachtraining
+mit dem vorhandenen kausalen Attention-Readout.
+Nach 256 gepaarten Updates erreicht er bei 48
+Vorhersagen 1,95752 Nats pro Testzeichen, gegenüber
+1,96579 bei Mischanteil null. Die Marge für
+den Originalkontext steigt auf 0,001803 Nats
+pro Zieltoken. Für die Zieltokens 5 bis 16
+erreicht sie 0,001524 gegenüber 0,000386 im
+Mehrskalen-Speicherarm. Bei Abschaltung des
+Attention-Readouts derselben Gewichte fällt
+die späte Marge gegen null. Die freien
+Erstwortproben bleiben bei 4/216 mit und ohne
+Wiederholungsstrafe.
+[Attention-Nachtraining und kontrollierte Prosa-Auswertung](https://github.com/SirGator/Nerva-Token/blob/4b47d43/docs/benchmarks/text-pilot.md#kausale-attention-auf-dem-subword-prosamodell)
