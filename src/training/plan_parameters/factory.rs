@@ -1,6 +1,6 @@
 use super::PlanParameters;
 use crate::framework::mechanism::{
-    ExecutionMode, Mechanism, PlanDocument, PlanError, PortRegistry, RegisteredBackwardError,
+    ExecutionMode, Mechanism, PlanBudget, PlanDocument, PlanError, PortRegistry, RegisteredBackwardError,
     RegisteredCall, RegisteredCallGradients, RegistrationError, TypedPlan,
 };
 use std::{borrow::Borrow, collections::BTreeMap, error::Error, fmt, rc::Rc};
@@ -198,6 +198,16 @@ impl<'a, E: 'a> MaterializedPlan<'a, E> {
     ) -> Result<TypedPlan<'_, 'a, I, O, E>, PlanError> {
         self.registry
             .compile(self.plan.specification(), mode, call_budget)
+    }
+
+    /// Compile this generation with independent callback and node visit limits.
+    pub fn compile_bounded<I: 'static, O: 'static>(
+        &self,
+        mode: ExecutionMode,
+        budget: PlanBudget,
+    ) -> Result<TypedPlan<'_, 'a, I, O, E>, PlanError> {
+        self.registry
+            .compile_bounded(self.plan.specification(), mode, budget)
     }
 }
 

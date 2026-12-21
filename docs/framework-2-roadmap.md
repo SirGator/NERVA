@@ -1061,3 +1061,13 @@ Callback-Budget. Beide Budgets erfassen weder die Laufzeit in
 registrierten Callbacks noch die Kosten pro Ein- oder Ausgabekopie.
 Regressionstests decken das Budget an der Grenze, arithmetischen
 Überlauf und einen typisierten bedingten Fork/Join-Plan ab.
+
+`PortRegistry::compile_bounded` und `MaterializedPlan::compile_bounded`
+prüfen beide Obergrenzen in einem Schritt. Das Vergleichsprogramm für
+Fenster-Attention und assoziative Speicher verwendet diesen Einstieg
+für alle generierten Kandidaten im Modus `TokenInference`. Ein
+Regressionstest prüft die Ablehnung beider Budgetverletzungen bei
+materialisierten Trainingsplänen und führt den akzeptierten Plan
+bis zum SGD-Update aus. Die aktuelle Sprachmodellimplementierung von
+NERVA Token nutzt für ihren Backbone weiterhin `IterativeExecution`
+mit dessen eigenen Iterationsgrenzen.

@@ -1,7 +1,7 @@
 //! Type-checked declarative composition over owned Rust port values.
 
 use super::{
-    Effects, ExecutionMode, InstanceError, Join, Mechanism, Plan, PlanError, PlanSession, PlanSpec,
+    Effects, ExecutionMode, InstanceError, Join, Mechanism, Plan, PlanBudget, PlanError, PlanSession, PlanSpec,
     PlanTrace, Predicate, RegistrationError, Registry,
 };
 use std::{
@@ -324,6 +324,18 @@ impl<'a, E: 'a> PortRegistry<'a, E> {
             pullbacks: &self.pullbacks,
             ports: PhantomData,
         })
+    }
+
+    /// Compile and validate both execution budgets before returning a plan.
+    pub fn compile_bounded<'r, I: 'static, O: 'static>(
+        &'r self,
+        spec: &PlanSpec,
+        mode: ExecutionMode,
+        budget: PlanBudget,
+    ) -> Result<TypedPlan<'r, 'a, I, O, E>, PlanError> {
+        let plan = self.compile(spec, mode, budget.calls)?;
+        plan.validate_node_budget(budget.node_visits)?;
+        Ok(plan)
     }
 
     // The shared compiler has already resolved names and bounded nesting.

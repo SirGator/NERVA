@@ -2,8 +2,8 @@
 
 use nerva::{
     framework::mechanism::{
-        CallCotangents, Effects, ExecutionMode, Mechanism, PlanDocument, PlanSpec, PortCotangent,
-        RegisteredBackwardError, RegisteredCall, RegisteredCallGradients, RegisteredPlanGradients,
+        CallCotangents, Effects, ExecutionMode, Mechanism, PlanBudget, PlanDocument, PlanError, PlanSpec,
+        PortCotangent, RegisteredBackwardError, RegisteredCall, RegisteredCallGradients, RegisteredPlanGradients,
     },
     training::{
         NamedGradient, NamedGradients, OptimizerError, PlanFactories, PlanParameterError,
@@ -703,8 +703,29 @@ fn recorded_sequence_gradients_feed_the_existing_batch_optimizer() {
     let generation = factories
         .materialize(&PlanDocument::V1(training_spec()), &parameters)
         .unwrap();
+    let budget = PlanBudget {
+        calls: 3,
+        node_visits: 5,
+    };
+    for (limits, expected) in [
+        (
+            PlanBudget { calls: 2, ..budget },
+            PlanError::CallBudgetExceeded,
+        ),
+        (
+            PlanBudget {
+                node_visits: 4,
+                ..budget
+            },
+            PlanError::NodeBudgetExceeded,
+        ),
+    ] {
+        let result =
+            generation.compile_bounded::<Vec<f32>, Vec<f32>>(ExecutionMode::Research, limits);
+        assert!(matches!(result, Err(error) if error == expected));
+    }
     let plan = generation
-        .compile::<Vec<f32>, Vec<f32>>(ExecutionMode::Research, 3)
+        .compile_bounded::<Vec<f32>, Vec<f32>>(ExecutionMode::Research, budget)
         .unwrap();
     let (outputs, sequence) = plan
         .session()

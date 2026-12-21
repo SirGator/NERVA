@@ -253,6 +253,13 @@ struct ParallelPlan<'a, M: Mechanism> {
     duplicate: fn(&M::Output) -> M::Output,
 }
 
+/// Independent limits on registered calls and interpreter node visits per run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PlanBudget {
+    pub calls: usize,
+    pub node_visits: usize,
+}
+
 /// A validated plan over one compatible port signature. Compilation
 /// resolves all names and proves a finite upper bound on mechanism calls.
 pub struct Plan<'a, M: Mechanism> {

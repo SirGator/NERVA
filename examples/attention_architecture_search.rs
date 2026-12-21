@@ -3,8 +3,8 @@ use nerva::{
     experiment::architecture_search::{ArchitectureSpace, Objectives, pareto_frontier},
     framework::mechanism::{
         AssociativeInput, AssociativeWriteRule, ExecutionMode, KeyValueRow,
-        LinearAssociativeMemory, MemoryError, PlanSpec, PortRegistry, TypedPlan, WindowAttention,
-        WindowAttentionInput, WindowAttentionSelection, WindowMemory,
+        LinearAssociativeMemory, MemoryError, PlanBudget, PlanSpec, PortRegistry, TypedPlan,
+        WindowAttention, WindowAttentionInput, WindowAttentionSelection, WindowMemory,
     },
 };
 use std::{borrow::Borrow, collections::BTreeMap, error::Error, num::NonZeroUsize, rc::Rc};
@@ -194,10 +194,13 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut associative_registry = PortRegistry::default();
     let mut plans = Vec::new();
     for candidate in &candidates {
-        let plan = registry.compile::<Step, Vec<f32>>(
+        let plan = registry.compile_bounded::<Step, Vec<f32>>(
             candidate.plan.specification(),
             ExecutionMode::TokenInference,
-            3,
+            PlanBudget {
+                calls: 3,
+                node_visits: 5,
+            },
         )?;
         let window = WINDOWS[candidate.choices["storage"]];
         let method = selections[candidate.choices["readout"]].0;
@@ -242,10 +245,13 @@ fn main() -> Result<(), Box<dyn Error>> {
             )]),
         };
         for candidate in space.candidates(alternatives.len())? {
-            let plan = associative_registry.compile::<Step, Vec<f32>>(
+            let plan = associative_registry.compile_bounded::<Step, Vec<f32>>(
                 candidate.plan.specification(),
                 ExecutionMode::TokenInference,
-                1,
+                PlanBudget {
+                    calls: 1,
+                    node_visits: 1,
+                },
             )?;
             let (method, _, rule) = alternatives[candidate.choices["associative"]];
             // The additive write scales a perfect match by ||key||².
