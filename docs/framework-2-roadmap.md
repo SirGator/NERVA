@@ -2673,3 +2673,17 @@ Der zweite Gast zeigt keine Reglerintervention.
 Alle 288 Entscheidungen sind anhand physischer
 Bildpaare und im nativen Replay überprüft.
 [Versuchsplan, Phasen und Rohprotokoll](https://github.com/SirGator/NERVA_Modell/blob/9a30f1f/research/action_effect/debian_goal_choice/adaptive_layout_recovery_contexts/README.md)
+
+Der Sensory-Replay vergleicht den globalen Regler
+mit getrennten Reglerzuständen für zwei tonische
+Eingabefolgen. Bei vier Einzelkontext-Verläufen
+stimmen die Entscheidungen exakt überein. In
+den beiden Mehrkontext-Verläufen erreichen der
+globale Regler 61/72, der indexierte Regler
+55/72 und die Kontrolle 49/72 wirksame native
+Vorschläge in den zweiten Phasenhälften. Die
+Indizierung verschiebt den einzigen Eingriff
+von Phase 3 auf Phase 5. Der frühere Eingriff
+des globalen Reglers ergibt sich aus der im
+anderen Kontext zuletzt wirksamen Taste.
+[Vergleich, Einzelentscheidungen und Replay](https://github.com/SirGator/NERVA_Modell/blob/04563d8/research/action_effect/debian_goal_choice/adaptive_layout_indexed_replay/README.md)
