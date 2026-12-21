@@ -13,7 +13,7 @@ gemeinsamen Stand fest.
 | 3 | Deklarative Grammatik, Komposition und validierte Ausführungspläne | Grammatik, Austauschformat und heterogene Portprüfung umgesetzt, gleichzeitige Ausführung offen |
 | 4 | Zell-, Synapsen-, Routing- und Topologievarianten | Bestehende Varianten erfasst |
 | 5 | Austauschbare Gedächtnisfamilien | Mehrskaliger State-Space-Speicher, gemeinsames KV-Fenster und lineares assoziatives Gedächtnis implementiert |
-| 6 | Attention, Selektion, Kompression, Rekonstruktion und Fusion | Vorhandene Tensorpfade erfasst |
+| 6 | Attention, Selektion, Kompression, Rekonstruktion und Fusion | Differenzierbare Residual- und Produktfusion in Architekturplänen umgesetzt |
 | 7 | Kombinierbare Lern-, Entwicklungs- und Phasenregeln | Registrierte Pullbacks und benannte Parameter für SGD und AdamW über zusammengesetzte Pläne |
 | 8 | Kompositionsalgebra, Kompatibilität, Stabilität, Terminierung, Gradientenfluss, Informationsverlust und Kosten in Lean | Vorhandene Beweisfamilien erfasst |
 | 9 | Wirkungen, Nebenwirkungen, Wechselwirkungen und Trade-offs | Bestehende Versuche als Referenz |
@@ -414,3 +414,19 @@ erreichte der kompakte CUDA-Backbone im seriellen Token-Pfad etwa
 25.000 Tokens/s für dieses 32-Neuronen-Modell. Die größte gemessene
 Logit-Abweichung betrug 0,000000715. Gepackte CUDA-Ausführung und
 Gesamtspeicherbedarf bleiben für diesen Vergleich offen.
+
+## Paket 6 – Residual- und Produktfusion
+
+`ElementwiseFusion` stellt skalierte Residualaddition und
+elementweise Multiplikation als typisierte binäre Joins bereit.
+Die CPU-Implementierung prüft Zeilenlänge und endliche Werte.
+Die registrierten Ableitungen liefern getrennte Signale für
+beide Pfade. Treffen diese an einer gemeinsam genutzten Quelle
+zusammen, summiert der bestehende Rückwärtslauf ihre Beiträge.
+
+Tests vergleichen beide lokalen Ableitungen mit zentrierten
+Differenzen und prüfen die Verkettung in einem Plan. Lean
+formalisiert die exakte Störung der Residualaddition und den
+bilinearen Restterm der Produktfusion im reellen Modell.
+Die Residualskalierung ist feste Konfiguration. Weitere
+Attention-, Selektions- und Kompressionsmechanismen bleiben offen.

@@ -239,3 +239,6 @@ pub use associative_memory::{
 
 mod differentiation;
 pub use differentiation::{DifferentiableMechanism, RecurrentTape, TapeError};
+
+mod fusion;
+pub use fusion::{ElementwiseFusion, FusionError};
