@@ -2041,3 +2041,14 @@ Der Auswertungsmodus deckt alle Übergänge inklusive des letzten
 Teilfensters ab. Die Prüfung umfasst denselben Seed und konstante
 Fensterlängen von höchstens 24 Vorhersagen.
 [Auswertung und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/dab1489/docs/benchmarks/text-pilot.md#auswertung-ganzer-dokumente)
+
+Die getrennt gespeicherten Baby-0-Arme liefen nach erneuter
+Wiederaufnahme bis Schritt 600 weiter. Alle drei vollständigen
+Journale bestanden das Audit. Der lernende Arm zeigte
+429.320 Gewichtsänderungen und 104 Funktionsauslösungen über
+drei Funktionen. Der eingefrorene Arm erreichte 96 über vier,
+der Zufallsarm 79 über sieben. Im lernenden Arm entfielen 73
+Auslösungen auf Blättern. Diese Konzentration zeigt eine
+Verhaltensdifferenz, während gezielter Fähigkeitstransfer
+weiterhin offen ist.
+[Versuch und Auditdaten](benchmarks/baby0-integration.md#fortsetzung-bis-schritt-600)
