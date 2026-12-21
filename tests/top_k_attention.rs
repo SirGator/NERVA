@@ -131,7 +131,7 @@ fn streaming_top_k_matches_tape_for_every_window_split() {
 #[cfg(feature = "cuda")]
 #[test]
 #[ignore = "requires NVIDIA GPU and NVRTC"]
-fn cuda_ring_top_one_matches_cpu_through_growth_and_wrap() {
+fn cuda_ring_sparse_selection_matches_cpu_through_growth_and_wrap() {
     use nerva::compute::{
         CudaCompute,
         tensor::attention::{AttentionRow, KeyValueWindow},
@@ -163,10 +163,34 @@ fn cuda_ring_top_one_matches_cpu_through_growth_and_wrap() {
                 .unwrap();
             assert_eq!(device.attend_top_one(&query).unwrap(), expected);
         }
+        let query = [0.25, 1.0, -0.5];
+        let segments = host.segments();
+        for count in [1, 2, 4, 16, 32, capacity] {
+            let keys = NonZeroUsize::new(count).unwrap();
+            let expected = scratch
+                .forward_top_k(&query, segments.keys, segments.values, 2, &bias, keys)
+                .unwrap();
+            let actual = device.attend_top_k(&query, keys).unwrap();
+            for (cpu, cuda) in expected.iter().zip(actual) {
+                assert!((cpu - cuda).abs() < 1e-5, "capacity {capacity}, k {count}");
+            }
+        }
+        if capacity > 33 {
+            assert!(
+                device
+                    .attend_top_k(&query, NonZeroUsize::new(33).unwrap())
+                    .is_err()
+            );
+        }
         let mut tie = gpu.attention_window(capacity, 1, 1, &[]).unwrap();
         for pos in 0..(capacity + 2) {
             tie.push(&[1.0], &[pos as f32]).unwrap();
         }
         assert_eq!(tie.attend_top_one(&[1.0]).unwrap(), &[2.0]);
+        assert_eq!(
+            tie.attend_top_k(&[1.0], NonZeroUsize::new(4).unwrap())
+                .unwrap(),
+            &[3.5]
+        );
     }
 }

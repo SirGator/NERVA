@@ -1,3 +1,5 @@
+use std::num::NonZeroUsize;
+
 use cudarc::driver::{CudaSlice, LaunchConfig, PushKernelArg};
 
 use super::{ComputeError, CudaCompute, failure};
@@ -381,17 +383,37 @@ impl CudaAttentionWindow {
         Ok(())
     }
 
+    /// Largest sparse selection supported by the device kernel.
+    pub const MAX_TOP_K: usize = 32;
+
     /// Attends to all cached rows from the newest position.
     pub fn attend(&mut self, query: &[f32]) -> Result<Vec<f32>, ComputeError> {
-        self.attend_selected(query, false)
+        self.attend_selected(query, 0)
     }
 
     /// Return the value of the highest scoring key in the causal window.
     pub fn attend_top_one(&mut self, query: &[f32]) -> Result<Vec<f32>, ComputeError> {
-        self.attend_selected(query, true)
+        self.attend_selected(query, 1)
     }
 
-    fn attend_selected(&mut self, query: &[f32], top_one: bool) -> Result<Vec<f32>, ComputeError> {
+    /// Attends to the highest scoring visible keys, up to MAX_TOP_K.
+    pub fn attend_top_k(
+        &mut self,
+        query: &[f32],
+        keys: NonZeroUsize,
+    ) -> Result<Vec<f32>, ComputeError> {
+        if keys.get() >= self.len as usize {
+            return self.attend(query);
+        }
+        if keys.get() > Self::MAX_TOP_K {
+            return Err(ComputeError::InvalidBatch {
+                reason: "sparse CUDA attention exceeds the supported selection size",
+            });
+        }
+        self.attend_selected(query, keys.get() as u32)
+    }
+
+    fn attend_selected(&mut self, query: &[f32], selection: u32) -> Result<Vec<f32>, ComputeError> {
         if query.len() != self.width as usize || self.len == 0 {
             return Err(ComputeError::InvalidBatch { reason: "attention window requires a query and cached rows" });
         }
@@ -403,7 +425,7 @@ impl CudaAttentionWindow {
         let bias = self.bias.as_ref().unwrap_or(&self.query);
         let scale = f64::from(self.width).sqrt().recip();
         // Short windows stay on the single-launch path.
-        let scores_ready = u32::from(self.len >= 128);
+        let scores_ready = u32::from(self.len >= 128 || selection > 1);
         if scores_ready != 0 {
             let mut launch = stream.launch_builder(&self.backend.attention_ring_scores);
             launch.arg(&self.query).arg(&self.keys).arg(&mut self.probabilities)
@@ -419,7 +441,7 @@ impl CudaAttentionWindow {
             unsafe { launch.launch(config) }
                 .map_err(|e| failure("attention ring scores launch", e))?;
         }
-        if top_one {
+        if selection == 1 {
             let mut launch = stream.launch_builder(&self.backend.attention_ring_top_one);
             launch.arg(&self.query).arg(&self.keys).arg(&self.values)
                 .arg(&self.probabilities).arg(&mut self.output)
@@ -430,6 +452,15 @@ impl CudaAttentionWindow {
             unsafe { launch.launch(LaunchConfig {
                 grid_dim: (1, 1, 1), block_dim: (32, 1, 1), shared_mem_bytes: 0,
             }) }.map_err(|e| failure("attention Top-1 launch", e))?;
+        } else if selection > 1 {
+            let mut launch = stream.launch_builder(&self.backend.attention_ring_top_k);
+            launch.arg(&self.values).arg(&mut self.probabilities).arg(&mut self.output)
+                .arg(&self.len).arg(&self.value_width).arg(&oldest).arg(&selection);
+            // SAFETY: scores are initialized above and selection is bounded
+            // by both the shared array capacity and the visible row count.
+            unsafe { launch.launch(LaunchConfig {
+                grid_dim: (1, 1, 1), block_dim: (32, 1, 1), shared_mem_bytes: 0,
+            }) }.map_err(|e| failure("attention Top-k launch", e))?;
         } else {
             self.backend.launch_attention_forward(
                 &self.query, &self.keys, &self.values, &mut self.probabilities, &mut self.output,

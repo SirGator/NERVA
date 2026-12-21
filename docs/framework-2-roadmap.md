@@ -489,7 +489,12 @@ dichte Pfad aktiv. Bei Top-1 wählt CUDA den besten Key direkt
 im geräteseitigen Ringpuffer und liest dessen Value. Bei Gleichstand
 gewinnt der älteste sichtbare Key. Tests prüfen CPU-Parität bei
 wachsenden und umlaufenden Puffern sowie die resultierenden Token-Logits.
-Größere aktive Top-k-Auswahlen laufen weiterhin auf der CPU.
+Der CUDA-Ringpuffer unterstützt außerdem aktive Top-k-Auswahlen bis
+32 Keys. Er berechnet die Scores einmal, wählt pro Runde den besten
+verbleibenden Key und wendet Softmax nur auf die ausgewählten Scores
+an. Die Wertsumme folgt der chronologischen Reihenfolge. Eine
+vollständige Auswahl nutzt den dichten Pfad, aktive Auswahlen über
+32 Keys laufen in NERVA Token auf der CPU.
 
 `train_batch_with_top_k_attention_on_suffix` verbindet die
 aufgezeichnete Top-k-Attention mit dem vorhandenen Sequenz-BPTT
@@ -527,4 +532,23 @@ der Messung.
 
 ```bash
 cargo run --locked --release --features tensor,cuda --example attention_profile -- cuda-top-one
+```
+
+Mit demselben Messaufbau ergab die größere Auswahl folgende Werte.
+Die dichte Referenz wurde für jedes k neu gemessen.
+
+| Fenster | Dicht für Top-4 (ms) | Top-4 (ms) | Dicht für Top-16 (ms) | Top-16 (ms) |
+| ---: | ---: | ---: | ---: | ---: |
+| 32 | 4,228 | 4,825 | 4,228 | 10,854 |
+| 128 | 7,648 | 6,654 | 6,598 | 12,945 |
+| 512 | 15,074 | 6,597 | 14,990 | 17,087 |
+
+Für Top-4 amortisierte sich die Auswahl ab Fenster 128. Für Top-16
+überwog in allen drei Messungen der Aufwand der wiederholten
+Auswahlrunden. Die Messung trifft keine Aussage über CUDA-Training
+oder die Laufzeit des gesamten Sprachmodells.
+
+```bash
+cargo run --locked --release --features tensor,cuda --example attention_profile -- cuda-top-k 24 4
+cargo run --locked --release --features tensor,cuda --example attention_profile -- cuda-top-k 24 16
 ```

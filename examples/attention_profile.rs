@@ -226,7 +226,7 @@ fn profile_top_k(width: usize) -> Result<()> {
 }
 
 #[cfg(feature = "cuda")]
-fn profile_cuda_top_one(width: usize) -> Result<()> {
+fn profile_cuda_top_k(width: usize, keys: NonZeroUsize) -> Result<()> {
     const QUERIES: usize = 256;
     let cuda = nerva::compute::CudaCompute::new(0)?;
     let data = |phase: usize| {
@@ -235,7 +235,7 @@ fn profile_cuda_top_one(width: usize) -> Result<()> {
             .collect::<Vec<_>>()
     };
     let queries: Vec<_> = (0..QUERIES).map(data).collect();
-    println!("queries,window,width,samples,dense_ms,top_one_ms");
+    println!("queries,window,k,width,samples,dense_ms,selected_ms");
     for capacity in [32, 128, 512] {
         let bias: Vec<_> = (0..capacity).map(|row| -(row as f32) / 64.0).collect();
         let mut dense = cuda.attention_window(capacity, width, width, &bias)?;
@@ -246,7 +246,7 @@ fn profile_cuda_top_one(width: usize) -> Result<()> {
             dense.push(&key, &value)?;
             selected.push(&key, &value)?;
         }
-        let (dense_ms, top_one_ms) = paired_medians(
+        let (dense_ms, selected_ms) = paired_medians(
             || {
                 for query in &queries {
                     black_box(dense.attend(query)?);
@@ -255,12 +255,12 @@ fn profile_cuda_top_one(width: usize) -> Result<()> {
             },
             || {
                 for query in &queries {
-                    black_box(selected.attend_top_one(query)?);
+                    black_box(selected.attend_top_k(query, keys)?);
                 }
                 Ok(())
             },
         )?;
-        println!("{QUERIES},{capacity},{width},{SAMPLES},{dense_ms:.6},{top_one_ms:.6}");
+        println!("{QUERIES},{capacity},{keys},{width},{SAMPLES},{dense_ms:.6},{selected_ms:.6}");
     }
     Ok(())
 }
@@ -278,7 +278,14 @@ fn main() -> Result<()> {
     }
     #[cfg(feature = "cuda")]
     if mode.as_deref() == Some("cuda-top-one") {
-        return profile_cuda_top_one(width.get());
+        return profile_cuda_top_k(width.get(), NonZeroUsize::MIN);
+    }
+    #[cfg(feature = "cuda")]
+    if mode.as_deref() == Some("cuda-top-k") {
+        let keys = std::env::args()
+            .nth(3)
+            .map_or(Ok(NonZeroUsize::new(4).unwrap()), |keys| keys.parse())?;
+        return profile_cuda_top_k(width.get(), keys);
     }
     let backend =
         match mode.as_deref() {
@@ -286,7 +293,7 @@ fn main() -> Result<()> {
             #[cfg(feature = "cuda")]
             Some("cuda") => Backend::Cuda(nerva::compute::CudaCompute::new(0)?),
             _ => return Err(
-                "select cpu, top-k or build with the cuda feature to select cuda or cuda-top-one"
+                "select cpu, top-k or build with the cuda feature to select cuda, cuda-top-one, or cuda-top-k"
                     .into(),
             ),
         };

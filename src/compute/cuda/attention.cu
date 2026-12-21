@@ -83,6 +83,59 @@ extern "C" __global__ void nerva_attention_ring_top_one(
     for (unsigned long long i = lane; i < value_width; i += 32) out[i] = v[start + i];
 }
 
+// The score buffer is scratch space: selected logits are removed in place.
+extern "C" __global__ void nerva_attention_ring_top_k(
+    const float *values, double *scores, float *out, unsigned rows,
+    unsigned value_width, unsigned oldest, unsigned count
+) {
+    unsigned lane = threadIdx.x;
+    __shared__ unsigned selected[32];
+    __shared__ double weights[32];
+    double maximum = 0.0;
+    for (unsigned rank = 0; rank < count; ++rank) {
+        unsigned winner = rows;
+        double best = -1.7976931348623157e308;
+        for (unsigned long long i = lane; i < rows; i += 32) {
+            double score = scores[i];
+            if (nerva_rank_score(score, (unsigned)i, best, winner)) {
+                best = score;
+                winner = (unsigned)i;
+            }
+        }
+        for (unsigned delta = 16; delta > 0; delta >>= 1) {
+            double score = __shfl_down_sync(0xffffffff, best, delta);
+            unsigned logical = __shfl_down_sync(0xffffffff, winner, delta);
+            if (nerva_rank_score(score, logical, best, winner)) {
+                best = score;
+                winner = logical;
+            }
+        }
+        if (lane == 0) {
+            if (rank == 0) maximum = best;
+            scores[winner] = -1.7976931348623157e308;
+            // Keep the accumulation in chronological order, as on the CPU.
+            unsigned position = rank;
+            while (position > 0 && selected[position - 1] > winner) {
+                selected[position] = selected[position - 1];
+                weights[position] = weights[position - 1];
+                --position;
+            }
+            selected[position] = winner;
+            weights[position] = exp(best - maximum);
+        }
+        __syncwarp();
+    }
+    double total = nerva_warp_sum(lane < count ? weights[lane] : 0.0);
+    for (unsigned long long i = lane; i < value_width; i += 32) {
+        double sum = 0.0;
+        for (unsigned j = 0; j < count; ++j) {
+            unsigned row = nerva_ring_row(selected[j], oldest, rows);
+            sum += (weights[j] / total) * (double)values[row * value_width + i];
+        }
+        out[i] = (float)sum;
+    }
+}
+
 extern "C" __global__ void nerva_attention(
     const float *q, const float *k, const float *v, double *prob, float *out,
     unsigned nq, unsigned nk, unsigned stride, unsigned d, unsigned dv, unsigned causal,
