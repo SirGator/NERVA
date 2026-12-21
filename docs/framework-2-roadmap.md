@@ -351,3 +351,13 @@ einem AdamW-Historieneintrag.
 Der Checkpoint beschreibt eine Batchgrenze. Mechanismusimplementierungen,
 Ausführungsbudget, Datencursor, Zufallszustand außerhalb des Plans und
 lebende Sitzungsaktivierungen werden vom aufrufenden Training bereitgestellt.
+
+## Pakete 5 und 9 – mehrskaliger Kontext in NERVA Token
+
+NERVA Token verwendet `MultiScaleMemory` in einer kausalen
+Inferenzsitzung für Auswertung und Greedy-Generierung. Das
+[gepaarte Experiment mit fünf Seeds](https://github.com/SirGator/Nerva-Token/blob/main/docs/benchmarks/multiscale-readout.md)
+verwendet denselben eingefrorenen Backbone und Vokabular-Kopf je Seed.
+Auf dem kleinen Testsplit stieg der Verlust mit den fest
+konfigurierten Skalen von 2,0321 auf 2,0766. Das gemeinsame Training
+des Readouts und Vergleiche auf längeren Texten bleiben offen.
