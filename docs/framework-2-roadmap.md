@@ -401,4 +401,11 @@ bewertet sechs Varianten auf Delayed Copy mit fünf Seeds. Die
 Pareto-Front verwendet Validierungsverlust, Parameterzahl und
 zusätzlichen Kontextzustand. Drei Kandidaten gelangen in die
 Testauswertung. Die beste Trefferquote liegt bei 28,0 Prozent.
-Gemessene Laufzeiten und weitere Mechanismusfamilien sind offen.
+Weitere Mechanismusfamilien sind offen.
+
+Das [CPU-Profil der sechs trainierten Readouts](https://github.com/SirGator/Nerva-Token/blob/main/docs/benchmarks/multiscale-copy-cpu.md)
+erfasst Trainingszeit, Inferenzdurchsatz und Token-Latenzen.
+Im ersten Release-Lauf erreichte der Standard-Readout rund
+262.000 Tokens/s. Die Varianten mit Speicher lagen bei
+255.000 bis 258.000 Tokens/s. CUDA und Gesamtspeicherbedarf
+stehen für diesen Vergleich aus.
