@@ -2796,3 +2796,18 @@ Bigramm. Der gemessene Vorteil betrifft den
 Vorhersageverlust. Reine NERVA-Trainingsläufe können
 zusätzliche Testbücher jetzt direkt bewerten.
 [Checkpoints, Verluste und Fortsetzungen](https://github.com/SirGator/Nerva-Token/blob/ceb251c/docs/benchmarks/text-pilot.md#fortsetzung-auf-10240-updates)
+
+Der Token-Prosapilot exportiert auf Wunsch jeden neuen
+Beststand der vollständigen Validierung als
+fortsetzbares Trainingsarchiv und festes Inferenzarchiv.
+Bei der Fortsetzung von 8.192 auf 10.240 Updates wählt
+das Validierungsbuch bei allen drei Seeds Update 9.728.
+Der mittlere Verlust beträgt 2,02421 Nats pro Zeichen
+bei der Validierung und 1,95758 auf den Testbüchern.
+Der Abschlussstand erreicht 2,04884 und 1,95651.
+Die ausgewählten Zwischenstände zeigen in der
+Stichprobe freier Fortsetzungen keinen Vorteil bei
+exakten Erstworttreffern oder wiederholten Vierergruppen.
+Die zusätzlichen Validierungen ändern die
+Abschlussarchive byteweise nicht.
+[Checkpoints, Verlauf und Generierungsprobe](https://github.com/SirGator/Nerva-Token/blob/7ac3efd/docs/benchmarks/text-pilot.md#export-nach-vollständigem-validierungsverlust)
