@@ -1623,3 +1623,15 @@ Neuronen und 4,82× bei 256. Die CPU blieb für diese sequenziell
 ausgeführten Fortsetzungen in allen zwölf Messkonfigurationen
 schneller als CUDA.
 [Messprotokoll und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/b6ba44c/docs/benchmarks/declarative-branches-cpu.md#cuda-vergleich)
+
+Der gepackte Generierungspfad übernimmt den Präfixzustand und
+verarbeitet gleich lange Fortsetzungen gemeinsam im vorhandenen
+Backbone. Jede Fortsetzung behält ihren eigenen Kontext- und
+Rauschzustand. Die Tests decken gemischte Suffixlängen, leere
+Suffixe und Rauschen ab. Pro Backend stimmen in 144 Benchmark-
+Messpaaren alle erzeugten Tokens zwischen den drei Pfaden überein.
+Bei 16 Fortsetzungen war die gepackte Ausführung auf der RTX 3060
+je nach Präfixlänge und Graphgröße 1,77× bis 6,15× schneller
+als der sequenzielle CUDA-Pfad mit gemeinsamem Präfix. Die gepackte
+CPU lag in diesen vier Konfigurationen weiterhin vorn.
+[Messprotokoll und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/156e288/docs/benchmarks/declarative-branches-cpu.md#gepackte-fortsetzungen)
