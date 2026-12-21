@@ -3353,3 +3353,13 @@ ab, der 5.000-Schritte-Checkpoint blieb erhalten.
 Der Anpassungsarm setzt für die nächste gepaarte
 Auswertung bis zu diesem Checkpoint fort.
 [Baby-1-Zieltextläufe und Wiederaufnahme](https://github.com/SirGator/NERVA_Modell/blob/62a037e/research/baby1_workbench/LONG_RUN.md)
+
+Der private Offline-Gast von Baby-1 startet mit
+deaktivierter Leerlaufabschaltung in Xorg und ohne
+die beiden zuvor geprüften Energie- und Sperrdienste.
+Die Aktionsfreigabe prüft weiterhin die aktive
+Gastoberfläche. Ein VM-Funktionstest mit Neustart
+bei Schritt 12 erreichte Schritt 24. Die neue
+Leerlaufprobe läuft über die bisher auffällige
+600-Sekunden-Marke hinaus.
+[Startkonfiguration und VM-Prüfung](https://github.com/SirGator/NERVA_Modell/blob/bdc778a/research/baby1_workbench/LONG_RUN.md)
