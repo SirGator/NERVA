@@ -3296,3 +3296,14 @@ bereits beobachteten Funktionen erneut. Die
 Einstundenläufe und der getrennte Versuch zur nativen
 Motoranpassung laufen weiter.
 [Baby-1-Vergleich bis Minute 19](https://github.com/SirGator/NERVA_Modell/blob/73bc940/research/baby1_workbench/LONG_RUN.md)
+
+Die gepaarte CPU-/CUDA-Inferenzmessung ist für alle
+drei Größen abgeschlossen. Bei 16 Spuren erzielte
+CUDA rund 2.530, 454 und 106 Tokens pro Sekunde
+für Small, Medium und Large. Alle Konfigurationen
+erzeugten dieselben Tokens wie die jeweilige
+serielle CPU-Referenz. Die höchste in der
+Prozessabtastung sichtbare GPU-Belegung lag bei
+138 MiB je Profil. Eine getrennte Messung der
+Backbone- und Projektionszeiten läuft.
+[CPU-/CUDA-Messwerte und Komponentenprofil](https://github.com/SirGator/Nerva-Token/blob/3c30710/docs/benchmarks/scale-training.md)
