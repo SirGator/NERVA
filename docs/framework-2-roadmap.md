@@ -2996,3 +2996,18 @@ in beiden Testbüchern um weniger als 0,001
 Nats pro Token. Die längeren Läufe und die
 Wiederholungen bleiben zur Bewertung offen.
 [Skalierung, Testverluste und Zustandsübernahme](https://github.com/SirGator/Nerva-Token/blob/a07c155/docs/benchmarks/scale-training.md)
+
+Die Transformer-Referenz kann ihre Gewichte und ihren
+AdamW-Zustand jetzt gemeinsam mit dem NERVA-Trainingslauf
+fortsetzen. Beide fortgesetzten Läufe erzeugten in einem
+CLI-Test byteidentische Checkpoints zum durchgehenden Lauf.
+[Fortsetzen von Transformer-Vergleichen](https://github.com/SirGator/Nerva-Token/blob/85ce4ce/docs/benchmarks/scale-training.md)
+
+Bei Baby-1 senkte lokale Motorrückmeldung nach zwei Minuten
+Modellzeit die blockierten Bewegungen von 4.951 auf 548.
+Die sichtbaren Aufrufe stiegen von eins auf 894 und betrafen
+durchgehend Schreiben. Im getrennten Dreiarmvergleich nach
+fünf Minuten lag der plastische Arm bei drei sichtbaren
+Funktionen und die Zufallsreferenz bei zwölf. Die Messpunkte
+liegen vor dem Test zielgerichteter Wiederverwendung.
+[Geprüfte Baby-1-Messpunkte](https://github.com/SirGator/NERVA_Modell/blob/bcff138/research/baby1_workbench/LONG_RUN.md)
