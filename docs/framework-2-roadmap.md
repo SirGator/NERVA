@@ -1526,3 +1526,16 @@ seriellen Sequenzen schneller. Die größte absolute
 Verlustabweichung beim CPU/GPU-Vergleich lag bei rund
 `1,19e-7`. Speichermechanismus und Plansteuerung liefen
 in diesem Profil auf dem Host.
+
+Die gepackte deklarative Token-Auswertung berechnet
+Backbone-Schritte mehrerer Sequenzen gemeinsam über die
+vorhandene iterative Laufzeit. Pro Sequenz bleibt eine eigene
+typisierte Kontext-Session erhalten. Der CPU-Test prüft exakte
+Parität bei unterschiedlich langen Sequenzen und Rauschen.
+Ein GPU-Test prüft den geladenen INT8-Graphen auf der RTX 3060.
+Im selben CPU/GPU-Profil beschleunigte die gepackte
+Ausführung den seriellen CUDA-Pfad bei 32 und 256 Neuronen
+um die Faktoren 5,9 und 2,2. Bei 256 Neuronen lag gepacktes
+CUDA vor serieller CPU-Ausführung. Die gepackte CPU blieb
+bei beiden getesteten Größen am schnellsten.
+[Token-Messprotokoll](https://github.com/SirGator/Nerva-Token/blob/9d6e133/docs/benchmarks/declarative-cuda.md#gepackte-deklarative-batch-auswertung)
