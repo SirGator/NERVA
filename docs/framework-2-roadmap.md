@@ -1229,3 +1229,19 @@ Plans änderte die mediane Testlaufzeit gegenüber dem Einzelplan
 um weniger als zwei Prozent und ergab keinen konsistenten
 Geschwindigkeitsgewinn.
 [Batch-Messung](https://github.com/SirGator/Nerva-Token/blob/ac55c07/docs/benchmarks/declarative-copy-cpu.md)
+
+Die kontinuierliche Graphvorlage kann eine CPU-Ausführung
+direkt an einem Replay-Punkt starten. Das spart die vorherige
+Initialisierung einer Nullzustands-Lane. Beim Neustart des
+internen Haltebudgets wird das vorhandene Aktivitätspufferpaar
+weiterverwendet. Der Kompatibilitätstest für Replay-Punkte
+gilt für direkte und nachträgliche Wiederherstellung.
+Der Regressionstest vergleicht den vollständigen Lauf eines
+stochastischen Graphen mit langsamem Zustand und weist
+inkompatible Parameter-Schnappschüsse zurück.
+
+Im erneuten CPU-Kopierprofil blieben alle 60 Qualitätszeilen
+über beide Framework-Stände gleich. Die deklarative
+Batch-Auswertung lag gegenüber der vorherigen Messung je
+Testgruppe median rund 2 bis 5 Prozent niedriger. Die
+Framework-Stände wurden in getrennten Release-Läufen gemessen.

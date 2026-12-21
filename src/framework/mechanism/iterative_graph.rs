@@ -57,9 +57,7 @@ impl ContinuousGraph {
     }
 
     fn restore(&self, state: &ContinuousReplayPoint) -> Result<IterativeExecution, IterativeError> {
-        let mut execution = self.template.spawn(self.noise_seed)?;
-        execution.restore_continuous_replay_point(state)?;
-        Ok(execution)
+        self.template.spawn_from_replay(state)
     }
 
     /// Register the input and state pullback for this frozen graph.

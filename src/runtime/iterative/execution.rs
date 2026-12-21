@@ -184,6 +184,34 @@ pub struct ContinuousReplayPoint {
     noise_rng: DeterministicRng,
 }
 
+impl ContinuousReplayPoint {
+    fn validate_for(
+        &self,
+        edges: &Arc<EdgeTable>,
+        config: &IterativeConfig,
+        params: Option<ContinuousParams>,
+        bias_offsets: &Arc<BTreeMap<NeuronId, f32>>,
+        memory_offsets: &Arc<BTreeMap<NeuronId, f32>>,
+    ) -> Result<(), IterativeError> {
+        if !Arc::ptr_eq(edges, &self.edges)
+            || *config != self.config
+            || params != Some(self.params)
+            || !Arc::ptr_eq(bias_offsets, &self.bias_offsets)
+            || !Arc::ptr_eq(memory_offsets, &self.memory_offsets)
+        {
+            return Err(IterativeError::Config(
+                "replay point does not match the continuous execution",
+            ));
+        }
+        Ok(())
+    }
+
+    fn run_start(&self) -> StepState {
+        let gates = self.edges.gates(&self.config.routing, &self.outputs);
+        StepState::at_run_start(self.time, self.outputs.clone(), gates)
+    }
+}
+
 /// Shared continuous topology and configuration for independent zero-state lanes.
 pub struct ContinuousExecutionTemplate {
     network: Arc<Network>,
@@ -199,21 +227,50 @@ pub struct ContinuousExecutionTemplate {
 impl ContinuousExecutionTemplate {
     /// Starts an independent lane. Mutating a lane's graph detaches its copy.
     pub fn spawn(&self, noise_seed: u64) -> Result<IterativeExecution, IterativeError> {
-        let config = self.config.clone();
-        let controller = HaltingController::new(config.halting)?;
-        let mut state = StepState::new(config.start_time, self.edges.rows(), self.edges.len());
-        state.reset(
-            config.start_time,
+        let state = StepState::at_run_start(
+            self.config.start_time,
             vec![0.0; self.edges.rows()],
             self.initial_gates.clone(),
         );
+        let slow = if self.params.slow.is_some() {
+            vec![0.0; self.edges.rows()]
+        } else {
+            Vec::new()
+        };
+        self.spawn_lane(state, slow, DeterministicRng::new(noise_seed))
+    }
+
+    /// Starts a CPU lane from a compatible boundary without allocating a
+    /// separate zero-state lane first.
+    pub fn spawn_from_replay(
+        &self,
+        point: &ContinuousReplayPoint,
+    ) -> Result<IterativeExecution, IterativeError> {
+        point.validate_for(
+            &self.edges,
+            &self.config,
+            Some(self.params),
+            &self.bias_offsets,
+            &self.memory_offsets,
+        )?;
+        self.spawn_lane(point.run_start(), point.slow.clone(), point.noise_rng)
+    }
+
+    fn spawn_lane(
+        &self,
+        state: StepState,
+        slow: Vec<f32>,
+        noise_rng: DeterministicRng,
+    ) -> Result<IterativeExecution, IterativeError> {
+        let config = self.config.clone();
+        let controller = HaltingController::new(config.halting)?;
         Ok(IterativeExecution {
             network: Arc::clone(&self.network),
             continuous: Some(self.params),
             bias_offsets: self.bias_offsets.clone(),
             memory_offsets: self.memory_offsets.clone(),
-            slow: if self.params.slow.is_some() { vec![0.0; self.edges.rows()] } else { Vec::new() },
-            noise_rng: DeterministicRng::new(noise_seed),
+            slow,
+            noise_rng,
             config,
             edges: Arc::clone(&self.edges),
             channels: self.channels.clone(),
@@ -321,16 +378,14 @@ impl IterativeExecution {
         &mut self,
         point: &ContinuousReplayPoint,
     ) -> Result<(), IterativeError> {
-        if !Arc::ptr_eq(&self.edges, &point.edges)
-            || self.config != point.config
-            || self.continuous != Some(point.params)
-            || !Arc::ptr_eq(&self.bias_offsets, &point.bias_offsets)
-            || !Arc::ptr_eq(&self.memory_offsets, &point.memory_offsets)
-        {
-            return Err(IterativeError::Config("replay point does not match the continuous execution"));
-        }
-        let gates = self.edges.gates(&self.config.routing, &point.outputs);
-        self.state.reset(point.time, point.outputs.clone(), gates);
+        point.validate_for(
+            &self.edges,
+            &self.config,
+            self.continuous,
+            &self.bias_offsets,
+            &self.memory_offsets,
+        )?;
+        self.state = point.run_start();
         self.slow.clone_from(&point.slow);
         self.noise_rng = point.noise_rng;
         Ok(())
@@ -1057,9 +1112,7 @@ impl IterativeExecution {
         }
         // Keep recurrent activity while starting a new halting budget.
         if self.continuous.is_some() {
-            let outputs = self.state.outputs().to_vec();
-            let gates = self.state.gates().to_vec();
-            self.state.reset(self.state.time(), outputs, gates);
+            self.state.restart_run();
         }
         Ok(())
     }

@@ -1463,11 +1463,16 @@ fn continuous_replay_points_restore_a_noisy_slow_state_run() {
     let input = [(NeuronId(2), -0.5)];
     let reference = execution.run(&input).unwrap();
     let rng = execution.noise_stream_state();
-    let mut replay = execution.continuous_template().unwrap().spawn(0).unwrap();
+    let template = execution.continuous_template().unwrap();
+    let mut direct = template.spawn_from_replay(&point).unwrap();
+    assert_eq!(reference, direct.run(&input).unwrap());
+    assert_eq!(rng, direct.noise_stream_state());
+    let mut replay = template.spawn(0).unwrap();
     replay.restore_continuous_replay_point(&point).unwrap();
     assert_eq!(reference, replay.run(&input).unwrap());
     assert_eq!(rng, replay.noise_stream_state());
     replay.set_continuous_memory_offsets(BTreeMap::from([(NeuronId(1), 0.1)])).unwrap();
+    assert!(replay.continuous_template().unwrap().spawn_from_replay(&point).is_err());
     let state = replay.state().clone();
     assert!(replay.restore_continuous_replay_point(&point).is_err());
     assert_eq!(replay.state(), &state);

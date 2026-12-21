@@ -51,12 +51,23 @@ pub struct StepState {
 impl StepState {
     /// An empty observation at `time`.
     pub fn new(time: SimTime, rows: usize, edges: usize) -> Self {
+        Self::at_run_start(time, vec![0.0; rows], vec![1.0; edges])
+    }
+
+    pub(super) fn at_run_start(time: SimTime, outputs: Vec<f32>, gates: Vec<f32>) -> Self {
         Self {
             time,
             step: 0,
-            outputs: vec![0.0; rows],
-            previous_outputs: vec![0.0; rows],
-            gates: vec![1.0; edges],
+            previous_outputs: outputs.clone(),
+            outputs,
+            gates,
+        }
+    }
+
+    pub(super) fn restart_run(&mut self) {
+        if self.step != 0 {
+            self.previous_outputs.copy_from_slice(&self.outputs);
+            self.step = 0;
         }
     }
 
