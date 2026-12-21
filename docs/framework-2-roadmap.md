@@ -365,5 +365,11 @@ Ein zweiter Lauf trainierte Vokabular-Kopf und Retentionen gemeinsam
 mit dem rekurrenten Framework-Tape bei eingefrorenem Backbone.
 Nach derselben Zahl zusätzlicher Head-Updates lag der Testverlust
 bei 1,7818 für den Standard-Readout und 1,8339 für den mehrskaligen
-Readout. Gemeinsames Training mit dem Backbone und Aufgaben mit
-längeren Abhängigkeiten bleiben offen.
+Readout.
+
+Beim gemeinsamen Training mit dem kontinuierlichen Backbone
+führt NERVA Token die Eingabegradienten des Speichers ins vorhandene
+Sequenz-BPTT zurück. Im gepaarten Vergleich sank der mittlere
+Testverlust von 0,6163 auf 0,6025. Vier der fünf Seeds verbesserten
+sich. Aufgaben mit längeren Abhängigkeiten und Skalierungsmessungen
+bleiben offen.
