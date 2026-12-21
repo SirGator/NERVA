@@ -2750,3 +2750,18 @@ Präfix. Freie Fortsetzungen enthalten mit warmem Präfix
 bei Attention weniger wiederholte Vierergruppen und
 beim Delta-Gedächtnis mehr.
 [Versuchsplan, Verluste und freie Fortsetzungen](https://github.com/SirGator/Nerva-Token/blob/e1a4721/docs/benchmarks/text-pilot.md#präfixtraining-mit-attention-und-delta-gedächtnis)
+
+Die Sensory-Wiedergabe prüft einen Gegentastentest
+nach vier erfolglosen Ausführungen derselben Taste.
+Er benötigt keine zuvor wirksame Taste. Auf allen
+sechs archivierten Netzstarts stimmen Vorschläge,
+Aktionen und Rückmeldungen exakt mit dem globalen
+Regler überein. In den gekreuzten Protokollen erzielen
+beide 61/72 wirksame eigene Vorschläge in den
+zweiten Phasenhälften, gegenüber 49/72 ohne Regler
+und dem Erwartungswert von 36/72 bei fairer A/B-Wahl.
+Die archivierten Tastenwirkungen bestätigen pro Phase
+genau eine wirksame Taste. Ein Kaltstart mit anhaltend
+falschem Vorschlag vor der ersten wirksamen Rückmeldung
+bleibt als eigener VM-Versuch offen.
+[Versuchsplan, Replays und Zufallsreferenz](https://github.com/SirGator/NERVA_Modell/blob/5cee371/research/action_effect/debian_goal_choice/adaptive_layout_miss_replay/README.md)
