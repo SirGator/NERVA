@@ -1283,3 +1283,15 @@ Mittel den geringsten Testverlust. Die Trefferquoten aller
 Varianten lagen bei rund 26 Prozent. Der Versuch misst
 Inferenz-Ablation auf einer synthetischen Kopieraufgabe.
 [Messprotokoll und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/0d7d381/docs/benchmarks/declarative-context-ablation.md)
+
+Der Folgeversuch trainiert Backbone und Kontext gemeinsam.
+Alle Varianten starten pro Seed aus demselben Checkpoint und
+erhalten dieselben Daten, Zielpositionen und 20 Batch-Updates.
+Die deklarative CPU-Auswertung nutzt erneut 32 Kontextwerte
+pro Zusatzspeicher. Die Parameterzahlen unterscheiden sich
+durch die trainierten Retentionen. Beide Release-Läufe
+reproduzierten die Qualitätsmetriken in allen 120 Zeilen.
+State-Space lag im Mittel bei der Trefferquote vorn, dichte
+Fenster-Attention beim Testverlust. Die absoluten Trefferquoten
+lagen zwischen 25,67 und 27,67 Prozent.
+[Messprotokoll und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/99eb1c8/docs/benchmarks/declarative-context-joint.md)
