@@ -2838,3 +2838,22 @@ Mischung von 1.602/2.579 auf 1.505/2.508.
 Alle Arme bleiben bei 0/216 Erstworttreffern.
 Die unbestrafte Probe ist bytegleich reproduziert.
 [Versuch und Einzelmessungen](https://github.com/SirGator/Nerva-Token/blob/f9f4cf3/docs/benchmarks/text-pilot.md#wiederholungsstrafe-auf-der-gemischten-verteilung)
+
+Der Token-Skalierungspfad trainiert erstmals ein
+Small-Modell mit 994.464 Koeffizienten, 4.096
+BPE-Tokens und 256 Tokens Kontext auf CUDA. Das
+erweiterte Korpus umfasst 1.181.065 Trainingstokens.
+Der Seed-17-Pilot erreicht 128 Updates und
+reproduzierbare Inferenz aus dem Export. Die
+Transformer-Referenz hat 994.384 Parameter. Beim
+gemeinsamen Budget liegt NERVA auf beiden
+Testbüchern knapp vor dem Transformer und hinter
+dem Bigramm. Freie Texte enthalten weiterhin
+Wortfragmente und unzusammenhängende Passagen.
+Der Vergleich von Update 8 bis 16 reproduziert
+die protokollierten CPU- und CUDA-Trainingsverluste.
+Bei zwei Fenstern pro Update erreicht CUDA rund
+561 Vorhersagen/s gegenüber 1.118 auf der CPU.
+In einer separaten Probe führt trunkiertes BPTT die Aktivität über
+zwei 256er-Abschnitte einer 512er-Sequenz fort.
+[Small-Pilot, Korpus und Archive](https://github.com/SirGator/Nerva-Token/blob/1930cad/docs/benchmarks/scale-training.md)
