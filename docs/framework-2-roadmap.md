@@ -13,7 +13,7 @@ gemeinsamen Stand fest.
 | 3 | Deklarative Grammatik, Komposition und validierte Ausführungspläne | Grammatik, Austauschformat und heterogene Portprüfung umgesetzt, gleichzeitige Ausführung offen |
 | 4 | Zell-, Synapsen-, Routing- und Topologievarianten | Bestehende Varianten erfasst |
 | 5 | Austauschbare Gedächtnisfamilien | Mehrskaliger State-Space-Speicher, gemeinsames KV-Fenster und lineares assoziatives Gedächtnis implementiert |
-| 6 | Attention, Selektion, Kompression, Rekonstruktion und Fusion | Differenzierbare Residual- und Produktfusion in Architekturplänen umgesetzt |
+| 6 | Attention, Selektion, Kompression, Rekonstruktion und Fusion | Differenzierbare Fusion, Blockkompression und Rekonstruktion |
 | 7 | Kombinierbare Lern-, Entwicklungs- und Phasenregeln | Registrierte Pullbacks und benannte Parameter für SGD und AdamW über zusammengesetzte Pläne |
 | 8 | Kompositionsalgebra, Kompatibilität, Stabilität, Terminierung, Gradientenfluss, Informationsverlust und Kosten in Lean | Vorhandene Beweisfamilien erfasst |
 | 9 | Wirkungen, Nebenwirkungen, Wechselwirkungen und Trade-offs | Bestehende Versuche als Referenz |
@@ -429,4 +429,21 @@ Differenzen und prüfen die Verkettung in einem Plan. Lean
 formalisiert die exakte Störung der Residualaddition und den
 bilinearen Restterm der Produktfusion im reellen Modell.
 Die Residualskalierung ist feste Konfiguration. Weitere
-Attention-, Selektions- und Kompressionsmechanismen bleiben offen.
+Attention- und Selektionsmechanismen bleiben offen.
+
+### Blockkompression und Rekonstruktion
+
+`BlockMean` speichert pro Block einen Mittelwert und die Form der
+ursprünglichen Zeile. `BlockReconstruct` wiederholt jeden Mittelwert
+über die ursprünglichen Positionen. Ein kürzerer Endblock erhält
+seine tatsächliche Länge. Der typisierte Plan verbindet beide
+Operationen und führt die Gradienten durch Mittelung und
+Wiederholung zurück. Die Blockbreite ist feste Konfiguration.
+
+Bei Breite `d` und Blockgröße `b` werden `ceil(d/b)`
+Werte gespeichert. Unterschiede innerhalb eines Blocks gehen
+verloren. Lean zeigt diesen Informationsverlust anhand zweier
+verschiedener reeller Eingaben mit gleichem Mittelwert. Rust-Tests
+prüfen auch Endblöcke und den Gradienten der zusammengesetzten
+Rekonstruktion. Auswertungen auf Sprachdaten und adaptive
+Kompressionsmechanismen bleiben offen.

@@ -242,3 +242,6 @@ pub use differentiation::{DifferentiableMechanism, RecurrentTape, TapeError};
 
 mod fusion;
 pub use fusion::{ElementwiseFusion, FusionError};
+
+mod compression;
+pub use compression::{BlockMean, BlockReconstruct, CompressedRow, CompressionError};
