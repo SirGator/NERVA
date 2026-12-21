@@ -3197,3 +3197,18 @@ drei Basis-Seeds auf denselben 24 Prompts ausgewertet.
 Im CLI-Test lieferten gleiche Seeds dieselben und
 ein anderer Seed andere Fortsetzungen.
 [Gepaartes Sampling auf vorhandenen Checkpoints](https://github.com/SirGator/Nerva-Token/blob/fdac2de/docs/benchmarks/scale-training.md)
+
+Die erste vollständige Medium-Sampling-Stichprobe auf 24
+Prompts ergab bei Basis-Seed 73 für NERVA 23 und für den
+Transformer 35 wiederholte Zeichen-Vierergruppen. Bei
+Greedy waren es 39 und 979. Die verbleibenden Sampling-
+Seeds laufen. Das Prüfwerkzeug verlangt identische
+Decoding-Einstellungen und vollständige Promptpaare.
+[Erste Medium-Sampling-Messung](https://github.com/SirGator/Nerva-Token/blob/b86b9d3/docs/benchmarks/scale-training.md)
+
+Bei der Baby-1-Zieltextaufgabe blieb nach dem ersten
+Positionswechsel die sichtbare Nutzung im Textarm auf
+Schreiben und im Arm mit Feldern auf Zeichnen und Folge
+beschränkt. Beide hatten nach fünf Modellminuten null
+Zielsendungen.
+[Baby-1-Messung nach fünf Minuten](https://github.com/SirGator/NERVA_Modell/blob/9be51f8/research/baby1_workbench/LONG_RUN.md)
