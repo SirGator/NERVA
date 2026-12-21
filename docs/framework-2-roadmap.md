@@ -737,3 +737,13 @@ Prüfungen auf fehlende Namen, Wertebereiche und veraltete
 Gradienten. Ein Test bindet dichte und adaptive Attention an
 denselben Bias, vergleicht seine gemeinsame Ableitung mit
 zentralen Differenzen und prüft das aggregierte Update.
+
+Die [deklarative KV-Plansuche](experiments/attention-architecture-search.md)
+kombiniert drei Cache-Kapazitäten mit vier Readouts. Alle zwölf
+Kandidaten laufen über denselben typisierten Join und den
+vorhandenen Attention-Adapter. Auf der Validierungsfront
+liegen dichte Attention bei Kapazität 8 und 32 sowie das
+Massenbudget bei Kapazität 64. Der synthetische Versuch
+berichtet MSE, Vorzeichengenauigkeit, Cache-Größe und Score-Anzahl
+über fünf Seeds. Er misst die Wirkung eines gegebenen
+Abfrageschlüssels ohne trainierbare Parameter.
