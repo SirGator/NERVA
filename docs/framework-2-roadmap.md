@@ -2423,3 +2423,14 @@ Export erreicht im gepackten Lauf bei 16 Prompts auf CPU
 und CUDA rund 20 % weniger Tokens pro Sekunde als FP32.
 CPU und CUDA erzeugen je Format dieselben Tokenfolgen.
 [Archivgrößen, Testverluste und Inferenzzeiten](https://github.com/SirGator/Nerva-Token/blob/11f3d86/docs/benchmarks/text-pilot.md#int8-exporte-des-kompakten-prosamodells)
+
+Kombinierte INT8-Archive können ihre gerundeten Synapsen
+beim Laden als FP32-Arbeitstabelle für gepackte Inferenz
+bereitstellen. Bei 16 parallelen Prompts steigt der
+mittlere Greedy-Durchsatz über drei Modellseeds um
+23,2 % auf CPU und 24,0 % auf CUDA. Alle getesteten
+Fortsetzungen stimmen mit der kompakten Referenz überein.
+Die Arbeitstabelle benötigt 125.376 statt 36.568 Bytes.
+Die Dateigröße des kombinierten INT8-Exports bleibt
+2.107.079 Bytes.
+[Ladepfad und Benchmark](https://github.com/SirGator/Nerva-Token/blob/c6353f9/docs/benchmarks/text-pilot.md#int8-archiv-mit-expandierten-arbeitsgewichten)
