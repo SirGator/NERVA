@@ -3157,3 +3157,19 @@ CPU und CUDA dieselben 260 Zielübergänge und erzielten
 bis auf weniger als 0,00000001 Nats pro Token denselben
 Verlust.
 [CUDA-Auswertung des Large-Exports](https://github.com/SirGator/Nerva-Token/blob/4b0d2ac/docs/benchmarks/scale-training.md)
+
+Large erzeugte auf denselben 72 Prompt-Seed-Kombinationen
+nach Update 1.024 ein exaktes Erstwort und 525 bekannte
+vollständige Wörter. Bei Update 128 waren es null und
+445. Wortentstellungen und Satzbrüche bleiben sichtbar.
+Der vollständige Large-Export ergab auf CPU und CUDA
+dieselben Zielmengen und höchstens 0,000000119 Nats pro
+Token Verlustabweichung.
+[Large-Textstichprobe und Backend-Prüfung](https://github.com/SirGator/Nerva-Token/blob/fc7e2dd/docs/benchmarks/scale-training.md)
+
+Bei der Baby-1-Zieltextaufgabe nutzte der plastische Arm
+mit farbigen Feldern nach drei Modellminuten Zeichnen
+und Folge, der Textarm Schreiben. Beide hatten null
+Zielsendungen. Die Kontrollarme für diese Aufgaben sind
+noch ausstehend.
+[Baby-1-Zieltextmessung](https://github.com/SirGator/NERVA_Modell/blob/cec7697/research/baby1_workbench/LONG_RUN.md)
