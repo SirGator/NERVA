@@ -2173,3 +2173,14 @@ auf 31 von 1.647, während der Anteil verschiedener
 bekannter Wörter von 25,1 % auf 23,9 % fällt.
 Die Fortsetzungen enthalten weiterhin Wortfragmente.
 [Budgetvergleich und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/e3a73ad/docs/benchmarks/text-pilot.md#doppelte-updatezahl-auf-dem-zwölf-dokumente-korpus)
+
+Baby-0 erreichte in der Offline-Debian-VM bei zwei Modellseeds
+und je drei Kontrollarmen 1.200 Schritte. Alle sechs Journale
+bestanden das Audit mit je elf Checkpoints und drei
+Wiederaufnahmen. Die lernenden Arme nutzten bei beiden Seeds
+mehr Gastaktionen als die jeweiligen Zufallskontrollen,
+verteilt auf weniger verschiedene Funktionen. Die Schwerpunkte
+waren Blättern beziehungsweise Farbe und Zählen. Die
+Versuchsumgebung enthält keine vorgegebene Aufgabe, daher
+bleibt gezielter Fähigkeitstransfer offen.
+[Versuch und Auditdaten](benchmarks/baby0-integration.md#zwei-modellseeds-bis-schritt-1200)

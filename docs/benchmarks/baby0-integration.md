@@ -74,3 +74,61 @@ Verhalten ohne vorgegebene Aufgabe. Der Test umfasst einen
 Seed und je 60 Sekunden Modellzeit. Ein erfolgreicher Transfer
 auf neue Ausgangssituationen wurde nicht geprüft.
 [Auditdaten der Fortsetzung](baby0-continuation.json)
+
+## Zwei Modellseeds bis Schritt 1.200
+
+Die drei Sitzungen von Seed 86000 wurden erneut kopiert und ab
+Schritt 600 fortgesetzt. Seed 86001 startete mit derselben
+Modellbinärdatei, derselben Offline-VM und demselben Sensorseed
+8600. Beide Modellseeds verwenden die Arme Lernen und Entwicklung
+(`joint`), eingefrorene Modellparameter (`frozen`) und native
+Zufallsaktionen (`random`). Der Ablauf pausiert nach den
+Schritten 30, 60 und 600. Die Arme liefen als getrennte Gäste
+teilweise gleichzeitig.
+
+Für Seed 86001 die Startanleitung mit `--seed 86001` verwenden,
+danach je Arm folgende Wiederaufnahmen ausführen. Für Seed
+86000 kann der vorhandene Checkpoint bei Schritt 600 aus einer
+Kopie fortgesetzt werden.
+
+```sh
+python3 -m baby0.run "$FORK" --resume --batch --steps 60 --every 15
+python3 -m baby0.run "$FORK" --resume --batch --steps 600 --every 180
+python3 -m baby0.run "$FORK" --resume --batch --steps 1200 --every 200
+python3 -m baby0.audit "$FORK"
+```
+
+Die Auswertung erfasst bestätigte Gast-Funktionsauslösungen und
+wertet die Schritte 1–600 und 601–1.200 getrennt aus. Die
+Testumgebung vergibt keine Aufgabe. Eine Auslösung kann deshalb
+auch durch zufällige Navigation oder wiederholte Betätigung
+derselben Funktion entstehen.
+
+| Modellseed | Arm | Auslösungen 1–600 | Auslösungen 601–1.200 | Verschiedene Funktionen gesamt | Gewichtsänderungen gesamt | Wachstum gesamt |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 86000 | Lernen und Entwicklung | 104 | 85 | 3 | 1.097.284 | 314 |
+| 86000 | Eingefroren | 96 | 95 | 5 | 0 | 0 |
+| 86000 | Zufall | 79 | 91 | 7 | 0 | 0 |
+| 86001 | Lernen und Entwicklung | 103 | 89 | 4 | 770.320 | 288 |
+| 86001 | Eingefroren | 65 | 77 | 5 | 0 | 0 |
+| 86001 | Zufall | 89 | 89 | 5 | 0 | 0 |
+
+Jeder Lauf deckt 120 Sekunden Modellzeit ab. Alle sechs Journale
+bestanden das Audit mit jeweils elf Checkpoints, drei
+Wiederaufnahmen und null unbestätigten Bytes. Die ersten
+600 Schritte der fortgesetzten Sitzungen von Seed 86000
+sind bytegenau erhalten. Die vier Python-Labortests,
+die technische Prüfung der archivierten Belege und sieben
+Rust-Sensory-Tests des Referenzstands bestanden.
+
+Die lernenden Arme lösten insgesamt mehr Gastfunktionen
+aus als der Zufallsarm desselben Seeds. Sie nutzten dabei
+weniger verschiedene Funktionen. Im zweiten Zeitfenster
+entfielen bei Seed 86000 alle 85 Auslösungen auf Blättern.
+Bei Seed 86001 verteilten sich 89 Auslösungen auf Farbe (68)
+und Zählen (21). Die Lernläufe zeigen damit wiederholte
+Nutzung weniger Funktionen, bei zwei Seeds mit
+unterschiedlichen Schwerpunkten. Ein Vergleich gezielter
+Fähigkeiten nach einem Wechsel der Ausgangssituation
+steht aus.
+[Audits und Funktionszähler](baby0-two-seeds.json)
