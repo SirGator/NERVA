@@ -922,3 +922,54 @@ fn materialized_rms_gate_trains_center_and_width_with_named_sgd() {
         .unwrap();
     assert!(evaluate(&updated).0 < before);
 }
+
+#[test]
+fn explicit_associative_retention_trains_through_materialized_plan() {
+    use nerva::framework::mechanism::{
+        AssociationEvent, AssociationEventError, AssociationEvents, AssociativeWriteRule,
+    };
+
+    let width = NonZeroUsize::MIN;
+    let mut factories = PlanFactories::<AssociationEventError>::default();
+    factories.add_setup(move |registry| {
+        AssociationEvents::new(width, width).register(registry, "events".into())
+    });
+    factories
+        .register_associative_memory("memory", width, width, AssociativeWriteRule::Delta)
+        .unwrap();
+    let document = PlanDocument::V1(PlanSpec::Sequence(vec![
+        PlanSpec::Call("events".into()),
+        PlanSpec::Call("memory".into()),
+    ]));
+    let parameters = |retention| {
+        let mut table = PlanParameters::default();
+        table.register("memory", "retention", retention, 0.0..=1.0).unwrap();
+        table
+    };
+    let measure = |table: &PlanParameters| {
+        use AssociationEvent::{Key, Query, Value};
+        let generation = factories.materialize(&document, table).unwrap();
+        let plan = generation.compile::<AssociationEvent, Vec<f32>>(ExecutionMode::Research, 2).unwrap();
+        let (output, tape) = plan.session().unwrap().record_checkpointed_sequence(
+            vec![Key(vec![0.4]), Value(vec![0.7]), Key(vec![-0.3]), Value(vec![0.2]), Query(vec![1.0])],
+            5,
+            NonZeroUsize::new(2).unwrap(),
+        ).unwrap();
+        let value = output[4][0];
+        let gradients = tape.backward(
+            vec![None, None, None, None, Some(PortCotangent::new(vec![1.0_f32]))],
+            BTreeMap::new(),
+        ).unwrap();
+        (value, gradients.steps)
+    };
+    let original = parameters(0.5);
+    let (before, steps) = measure(&original);
+    assert!(steps[4].parameters.is_empty());
+    let analytic: f32 = steps.iter().flat_map(|step| &step.parameters).map(|call| {
+        call.gradient.downcast_ref::<NamedGradients>().unwrap()["retention"].derivative
+    }).sum();
+    let numeric = (measure(&parameters(0.501)).0 - measure(&parameters(0.499)).0) / 0.002;
+    assert!((analytic - numeric).abs() < 0.0001);
+    let updated = Sgd::new(0.1).unwrap().update_plan_parameters(&original, &steps).unwrap();
+    assert!(measure(&updated).0 < before);
+}

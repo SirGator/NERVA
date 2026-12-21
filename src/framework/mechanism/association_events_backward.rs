@@ -71,10 +71,19 @@ impl LinearAssociativeMemory {
         registry: &mut PortRegistry<'a, E>,
         name: String,
     ) -> Result<(), RegistrationError> {
+        self.register_with_retention(registry, name, |_, derivative| Box::new(derivative))
+    }
+
+    pub(crate) fn register_with_retention<'a, E: From<MemoryError> + 'a>(
+        self,
+        registry: &mut PortRegistry<'a, E>,
+        name: String,
+        parameter: impl Fn(f32, f32) -> Box<dyn std::any::Any> + 'a,
+    ) -> Result<(), RegistrationError> {
         registry.register_with_pullback::<AssociativeInput, _>(
             name,
             MapMechanismError::new(self, E::from),
-            |mapped, call| {
+            move |mapped, call| {
                 let memory = mapped.inner();
                 let zeros = vec![0.0; memory.value_width().get()];
                 let state_zeros = vec![0.0; call.previous_state.as_ref().len()];
@@ -95,10 +104,10 @@ impl LinearAssociativeMemory {
                             error,
                         )))
                     })?;
-                let parameters = gradients.write.as_ref().map(|write| {
-                    let parameter: Box<dyn std::any::Any> = Box::new(write.retention);
-                    parameter
-                });
+                let parameters = gradients
+                    .write
+                    .as_ref()
+                    .map(|write| parameter(memory.retention(), write.retention));
                 Ok(CallCotangents {
                     input: Some(PortCotangent::new(AssociativeInputGradient {
                         query: gradients.query,

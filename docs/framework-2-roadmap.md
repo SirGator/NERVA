@@ -1807,3 +1807,14 @@ einen Retentionsgradienten pro Schreibzugriff. Für additive und
 Delta-Schreibregeln stimmen die Nutzwertgradienten mit zentrierten
 Differenzen überein. Segmentierte Wiederholung reproduziert die
 Gradienten des vollständigen Tapes exakt.
+
+Die Plan-Factories können den assoziativen Speicher mit einer
+benannten, durch die Parametertabelle begrenzten Retention erzeugen.
+Der Speicher verwendet denselben Pullback wie die direkte
+Registrierung. Schreibzugriffe tragen zum gemeinsamen Parameter
+bei, reine Abfragen erzeugen keinen Retentionsbeitrag. Der
+Integrationstest verfolgt den Gradient durch zwei Schreibereignisse
+und eine spätere Abfrage über Checkpoint-Grenzen hinweg, prüft
+ihn gegen zentrierte Differenzen und führt ein SGD-Update über
+die bestehende Parametertabelle aus. Der erneute Plan mit
+aktualisierter Retention senkt den Testzielfunktionswert.

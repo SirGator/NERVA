@@ -298,6 +298,33 @@ impl<'a, E: 'a> PlanFactories<'a, E> {
         )
     }
 
+    /// Materialize an associative memory with a named `retention` in [0, 1].
+    /// Reads leave retention unused and only writes contribute its gradient.
+    pub fn register_associative_memory(
+        &mut self,
+        slot: impl Into<String>,
+        key_width: std::num::NonZeroUsize,
+        value_width: std::num::NonZeroUsize,
+        rule: crate::framework::mechanism::AssociativeWriteRule,
+    ) -> Result<(), RegistrationError>
+    where
+        E: From<crate::framework::mechanism::MemoryError>,
+    {
+        use super::{NamedGradient, NamedGradients};
+        use crate::framework::mechanism::LinearAssociativeMemory;
+
+        self.insert(slot.into(), Box::new(move |registry, values| {
+            let memory = LinearAssociativeMemory::new(
+                key_width, value_width, values.require("retention")?,
+            )
+            .map_err(|error| PlanBuildError::Mechanism(E::from(error)))?
+            .with_write_rule(rule);
+            memory.register_with_retention(registry, values.slot.to_owned(), |value, derivative| {
+                Box::new(NamedGradients::from([("retention".into(), NamedGradient { value, derivative })]))
+            }).map_err(PlanBuildError::Registration)
+        }))
+    }
+
     /// Register immutable predicates, joins or fixed mechanisms on each build.
     pub fn add_setup(
         &mut self,
