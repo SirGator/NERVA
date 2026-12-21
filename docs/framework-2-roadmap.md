@@ -974,5 +974,60 @@ Fehler melden den Schrittindex in der Gesamtsequenz.
 Tests vergleichen die KV-Ausgaben und Zustandsgradienten über
 Ringpufferumläufe für mehrere Segmentgrößen mit der vollständigen
 Aufzeichnung. Ein weiterer Vergleich prüft das SGD-Update.
-Die tatsächliche Speicherersparnis und die Kosten des Replay
-sind noch zu messen.
+
+### CPU-Profil für Sequenz-Replay
+
+`sequence_replay_profile` führt denselben deklarativen Plan mit dichtem
+Attention-Readout und KV-Ringpuffer für alle Aufzeichnungsmodi aus. Der
+Eingabestrom ist deterministisch. Jede Ausgabe erhält einen
+Einsvektor als Kotangente. Die Ausgabesummen und die Summen der
+Eingabegradienten stimmten innerhalb jeder Sequenzlänge über alle Modi
+überein. Die Integrationstests prüfen die einzelnen Gradienten separat.
+
+Release-Build unter Linux auf einem Ryzen 9 7900X, Fensterkapazität 128
+und Schlüssel- sowie Wertbreite 32. Die Tabelle zeigt Mediane aus fünf
+einzeln gestarteten Prozessen pro Konfiguration mit rotierender
+Modusreihenfolge. Der Prozess-Spitzenspeicher stammt aus `wait4`
+(`ru_maxrss`) und enthält auch Laufzeit, Ein- und Ausgaben sowie
+Gradienten. Bei kleinen Werten kann die Startumgebung die
+Messuntergrenze bestimmen.
+
+| Schritte | Aufzeichnung | Vorwärts (ms) | Rückwärts (ms) | Spitzen-RSS (MiB) |
+| ---: | :--- | ---: | ---: | ---: |
+| 1.024 | vollständig | 15,16 | 23,43 | 36,08 |
+| 1.024 | Segment 16 | 6,10 | 28,42 | 13,07 |
+| 1.024 | Segment 64 | 5,62 | 28,84 | 13,07 |
+| 1.024 | Segment 256 | 5,54 | 30,32 | 13,07 |
+| 4.096 | vollständig | 60,57 | 100,78 | 138,26 |
+| 4.096 | Segment 16 | 25,34 | 118,06 | 16,40 |
+| 4.096 | Segment 64 | 23,52 | 119,37 | 13,07 |
+| 4.096 | Segment 256 | 23,63 | 122,77 | 16,36 |
+
+Die Rekonstruktion verlängerte in diesem Profil den Rückwärtslauf.
+Die fehlende Trace-Aufzeichnung im Vorwärtslauf verkürzte diesen so
+stark, dass die Summe der beiden gemessenen Phasen niedriger ausfiel.
+Die Segmentgröße beeinflusst die Zahl der gespeicherten
+Grenzzustände und der gleichzeitig rekonstruierten Schritt-Traces.
+Die Messung betrifft diesen KV-Plan auf der CPU. GPU-Ausführung und
+die Modellqualität trainierter Token-Architekturen waren außerhalb
+dieser Messung.
+
+Vom Framework-Repository aus reproduzierbar:
+
+```bash
+cargo build --release --locked --features tensor --example sequence_replay_profile
+for steps in 1024 4096; do
+  for trial in 0 1 2 3 4; do
+    modes=(full 16 64 256)
+    for ((offset = 0; offset < 4; offset++)); do
+      mode=${modes[(trial + offset) % 4]}
+      /usr/bin/time -f 'peak_rss_kib=%M' \
+        target/release/examples/sequence_replay_profile "$steps" 128 32 "$mode"
+    done
+  done
+done
+```
+
+Die CSV-Ausgabe enthält Modus, Schrittzahl, Fensterkapazität,
+Breite, Vorwärts- und Rückwärtszeit in Millisekunden sowie die
+beiden Kontrollsummen.

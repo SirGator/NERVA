@@ -54,3 +54,7 @@ required-features = ["tensor"]
 [[example]]
 name = "attention_architecture_search"
 required-features = ["tensor"]
+
+[[example]]
+name = "sequence_replay_profile"
+required-features = ["tensor"]
