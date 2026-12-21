@@ -3316,3 +3316,12 @@ entfielen 1.020 Aufrufe auf Farben. Die Messung
 liegt vor dem ersten Positionswechsel und prüft
 noch keine spätere Wiederverwendung.
 [Gepaarte Baby-1-Messung mit Motoranpassung](https://github.com/SirGator/NERVA_Modell/blob/e6916c1/research/baby1_workbench/LONG_RUN.md)
+
+Die profilierte Vokabularprojektion lief bei Large
+jetzt verteilt über mehrere CPU-Worker. Bei 16
+Spuren sank ihre gemessene Zeit von rund 3,2
+Sekunden auf 0,85 Sekunden pro Batch. Der
+End-to-End-Durchsatz stieg auf rund 186 Tokens
+pro Sekunde mit CPU- und 189 mit CUDA-Backbone.
+Die erzeugten Tokens blieben exakt gleich.
+[Large-Projektionsmessung](https://github.com/SirGator/Nerva-Token/blob/d5b4fd2/docs/benchmarks/scale-training.md)
