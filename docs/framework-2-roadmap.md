@@ -1675,3 +1675,13 @@ werden aus den Inferenzberichten berechnet. Der Regressionstest
 verifiziert exakte Zählwerte für gemischte Suffixlängen bei fester
 Tiefe. Ein Unit-Test prüft die Aggregation verschiedener Haltepunkte.
 [Implementierung und Tests](https://github.com/SirGator/Nerva-Token/commit/af28142)
+
+Der Halteregeln-Versuch vergleicht feste Tiefe vier mit zwei
+Konvergenztoleranzen auf CPU und CUDA. Bei Toleranz 0,01 liefen fast
+alle internen Schritte weiter, und die Wellenmaxima blieben gleich.
+Bei Toleranz 0,1 sank die mediane Summe interner Schritte pro Batch
+um rund ein Viertel. Die generierten Fortsetzungen änderten sich
+dabei im Median in 10 bis 11 von 16 Fällen. Die gepackte und
+sequenzielle Ausführung stimmten innerhalb jeder Halteregel überein.
+Der Versuch verwendet untrainierte Modelle und synthetische Prompts.
+[Benchmark und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/d9a9fa1/docs/benchmarks/declarative-halting.md)
