@@ -568,6 +568,11 @@ pub struct AttentionRow {
 }
 
 impl AttentionRow {
+    /// Number of contributing key rows in the most recent evaluated window.
+    pub fn selected_key_count(&self) -> usize {
+        self.weights.len()
+    }
+
     /// Evaluates a window stored in up to two chronological, row-aligned
     /// spans. The corresponding key and value spans must have equal row counts.
     pub fn forward(
