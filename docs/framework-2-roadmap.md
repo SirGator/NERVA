@@ -1563,3 +1563,16 @@ die Wiederholung der ersten Session nicht. Der Test prüft ebenfalls,
 dass die deklarative Ausführung Graph und Laufzeitzustand unangetastet
 lässt. Die Evidenz umfasst einen kleinen Graphen und CPU-Inferenz.
 [Integrationstest](https://github.com/SirGator/Nerva-Token/blob/2e34881/tests/declarative_sensory.rs)
+
+### Eingabestörungen im diagonalen Gedächtnis
+
+Lean beweist für eine diagonale Speicherkoordinate über den reellen
+Zahlen, dass eine Eingabeabweichung nach k identischen Folgeeingaben
+mit dem Faktor `r^k (1-r)` im Zustand verbleibt. Für `0 ≤ r ≤ 1`
+gilt zusätzlich eine gleichmäßige Fehlerschranke. Die maximale
+Abweichung des Anfangszustands und der paarweisen Eingaben begrenzt
+die Abweichung nach jeder gleich langen Folge. Damit lassen sich
+Retentionen hinsichtlich Impulsverhalten und Stabilität vergleichen.
+Gleitkommafehler und Modellqualität liegen außerhalb dieser Sätze.
+`lake build Token` war erfolgreich.
+[Lean-Beweise](https://github.com/SirGator/NERVA_Math/blob/c22e93d/Token/Memory/InputSensitivity.lean)
