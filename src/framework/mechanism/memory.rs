@@ -1,4 +1,4 @@
-use super::{Effects, Mechanism};
+use super::{DifferentiableMechanism, Effects, Mechanism};
 use std::{alloc::Layout, borrow::Borrow, error::Error, fmt, num::NonZeroUsize, rc::Rc};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -99,6 +99,17 @@ impl MultiScaleMemory {
     pub fn retentions(&self) -> &[f32] {
         &self.retentions
     }
+
+    fn validate_transition(&self, input: &[f32], state: &MemoryState) -> Result<(), MemoryError> {
+        validate_row(input, self.width.get())?;
+        if state.0.len() != self.state_width {
+            return Err(MemoryError::StateWidth {
+                expected: self.state_width,
+                actual: state.0.len(),
+            });
+        }
+        Ok(())
+    }
 }
 
 impl Mechanism for MultiScaleMemory {
@@ -120,13 +131,7 @@ impl Mechanism for MultiScaleMemory {
         input: &[f32],
         state: &MemoryState,
     ) -> Result<(MemoryState, MemoryState), MemoryError> {
-        validate_row(input, self.width.get())?;
-        if state.0.len() != self.state_width {
-            return Err(MemoryError::StateWidth {
-                expected: self.state_width,
-                actual: state.0.len(),
-            });
-        }
+        self.validate_transition(input, state)?;
         let mut next = Vec::with_capacity(self.state_width);
         for (&retention, row) in self
             .retentions
@@ -142,6 +147,58 @@ impl Mechanism for MultiScaleMemory {
         }
         let next = MemoryState(next.into());
         Ok((next.clone(), next))
+    }
+}
+
+/// Gradients for the input, previous bank and per-scale retention.
+#[derive(Debug, PartialEq)]
+pub struct MultiScaleGradients {
+    pub input: Vec<f32>,
+    pub previous_state: Vec<f32>,
+    pub retentions: Vec<f32>,
+}
+
+impl DifferentiableMechanism for MultiScaleMemory {
+    type OutputCotangent = [f32];
+    type StateCotangent = [f32];
+    type Gradients = MultiScaleGradients;
+
+    fn backward(
+        &self,
+        input: &[f32],
+        previous: &MemoryState,
+        output_cotangent: &[f32],
+        next_state_cotangent: &[f32],
+    ) -> Result<Self::Gradients, MemoryError> {
+        self.validate_transition(input, previous)?;
+        validate_row(output_cotangent, self.state_width)?;
+        validate_row(next_state_cotangent, self.state_width)?;
+        let mut input_gradient = vec![0.0; self.width.get()];
+        let mut previous_state = Vec::with_capacity(self.state_width);
+        let mut retentions = Vec::with_capacity(self.retentions.len());
+        for (scale, &retention) in self.retentions.iter().enumerate() {
+            let retention = f64::from(retention);
+            let mut retention_gradient = 0.0;
+            let start = scale * self.width.get();
+            for (column, accumulation) in input_gradient.iter_mut().enumerate() {
+                let index = start + column;
+                let gradient =
+                    f64::from(output_cotangent[index]) + f64::from(next_state_cotangent[index]);
+                *accumulation += (1.0 - retention) * gradient;
+                previous_state.push(finite_f32(retention * gradient)?);
+                retention_gradient +=
+                    (f64::from(previous.0[index]) - f64::from(input[column])) * gradient;
+            }
+            retentions.push(finite_f32(retention_gradient)?);
+        }
+        Ok(MultiScaleGradients {
+            input: input_gradient
+                .into_iter()
+                .map(finite_f32)
+                .collect::<Result<_, _>>()?,
+            previous_state,
+            retentions,
+        })
     }
 }
 
@@ -162,4 +219,13 @@ pub(super) fn validate_row(input: &[f32], expected: usize) -> Result<(), MemoryE
         return Err(MemoryError::NonFiniteInput { index });
     }
     Ok(())
+}
+
+pub(super) fn finite_f32(value: f64) -> Result<f32, MemoryError> {
+    let value = value as f32;
+    if value.is_finite() {
+        Ok(value)
+    } else {
+        Err(MemoryError::NumericalOverflow)
+    }
 }

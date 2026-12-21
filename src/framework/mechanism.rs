@@ -216,7 +216,7 @@ mod ports;
 pub use ports::{PortRegistry, PortRunError, TypedPlan, TypedSession};
 
 mod memory;
-pub use memory::{KeyValueRow, MemoryError, MemoryState, MultiScaleMemory};
+pub use memory::{KeyValueRow, MemoryError, MemoryState, MultiScaleGradients, MultiScaleMemory};
 
 #[cfg(feature = "tensor")]
 mod window_memory;
@@ -224,4 +224,10 @@ mod window_memory;
 pub use window_memory::WindowMemory;
 
 mod associative_memory;
-pub use associative_memory::{AssociativeInput, AssociativeState, LinearAssociativeMemory};
+pub use associative_memory::{
+    AssociationWriteGradients, AssociativeGradients, AssociativeInput, AssociativeState,
+    LinearAssociativeMemory,
+};
+
+mod differentiation;
+pub use differentiation::DifferentiableMechanism;

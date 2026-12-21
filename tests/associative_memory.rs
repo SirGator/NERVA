@@ -142,3 +142,55 @@ fn associative_local_derivatives_match_centered_differences() {
         );
     }
 }
+
+#[test]
+fn reverse_steps_propagate_later_reads_and_writes() {
+    use nerva::framework::mechanism::DifferentiableMechanism;
+
+    let width = NonZeroUsize::new(2).unwrap();
+    let first = |value| request(&[0.5, 1.0], Some((&[1.0, -0.5], &[value])));
+    let read = request(&[-1.0, 0.5], None);
+    let last = request(&[0.25, 1.0], Some((&[0.75, 0.5], &[2.0])));
+    let memory =
+        |retention| LinearAssociativeMemory::new(width, NonZeroUsize::MIN, retention).unwrap();
+    let retention = 0.625;
+    let value = 2.5;
+    let mechanism = memory(retention);
+    let initial = mechanism.initial_state().unwrap();
+    let (_, after_first) = mechanism.transition(&first(value), &initial).unwrap();
+    let (_, after_read) = mechanism.transition(&read, &after_first).unwrap();
+
+    let last_grad = mechanism
+        .backward(&last, &after_read, &[1.0], &[0.25, -0.5])
+        .unwrap();
+    let read_grad = mechanism
+        .backward(&read, &after_first, &[0.25], &last_grad.previous_state)
+        .unwrap();
+    assert!(read_grad.write.is_none());
+    let first_grad = mechanism
+        .backward(&first(value), &initial, &[-0.5], &read_grad.previous_state)
+        .unwrap();
+    assert!(
+        mechanism
+            .backward(&read, &after_first, &[0.1], &[])
+            .is_err()
+    );
+    let first_write = first_grad.write.unwrap();
+    let last_write = last_grad.write.unwrap();
+
+    let objective = |value, retention| {
+        let mechanism = memory(retention);
+        let (first_output, state) = mechanism.transition(&first(value), &initial).unwrap();
+        let (read_output, state) = mechanism.transition(&read, &state).unwrap();
+        let (last_output, state) = mechanism.transition(&last, &state).unwrap();
+        -0.5 * first_output[0] + 0.25 * read_output[0] + last_output[0] + 0.25 * state.as_ref()[0]
+            - 0.5 * state.as_ref()[1]
+    };
+    let delta = 0.001;
+    let value_gradient =
+        (objective(value + delta, retention) - objective(value - delta, retention)) / (2.0 * delta);
+    let retention_gradient =
+        (objective(value, retention + delta) - objective(value, retention - delta)) / (2.0 * delta);
+    assert!((value_gradient - first_write.value[0]).abs() < 0.0002);
+    assert!((retention_gradient - first_write.retention - last_write.retention).abs() < 0.0002);
+}

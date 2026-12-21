@@ -14,7 +14,7 @@ gemeinsamen Stand fest.
 | 4 | Zell-, Synapsen-, Routing- und Topologievarianten | Bestehende Varianten erfasst |
 | 5 | Austauschbare Gedächtnisfamilien | Mehrskaliger State-Space-Speicher, gemeinsames KV-Fenster und lineares assoziatives Gedächtnis implementiert |
 | 6 | Attention, Selektion, Kompression, Rekonstruktion und Fusion | Vorhandene Tensorpfade erfasst |
-| 7 | Kombinierbare Lern-, Entwicklungs- und Phasenregeln | Bestehende Übergaben erfasst |
+| 7 | Kombinierbare Lern-, Entwicklungs- und Phasenregeln | Rückwärtsschritte für zwei Speicher, globale Integration offen |
 | 8 | Kompositionsalgebra, Kompatibilität, Stabilität, Terminierung, Gradientenfluss, Informationsverlust und Kosten in Lean | Vorhandene Beweisfamilien erfasst |
 | 9 | Wirkungen, Nebenwirkungen, Wechselwirkungen und Trade-offs | Bestehende Versuche als Referenz |
 | 10 | Reproduzierbare Generierung, Ablationen und Pareto-Optimierung | Automatisierte Generierung und Auswertung offen |
@@ -206,8 +206,8 @@ Schreibvorgänge mit Retention unter eins abgeschwächt.
 Der CPU-Pfad verwendet einen privaten Sitzungszustand. Numerische
 Tests prüfen die lokalen Ableitungen nach Vorzustand, Retention,
 Schlüssel, Wert und Anfrage. Die Entscheidung, ob geschrieben wird,
-ist diskret. Ein gemeinsamer Gradientenpfad, GPU-Kerne und
-gepaarte Abrufvergleiche mit anderen Speichern bleiben offen.
+ist diskret. Planweites Gradiententraining, GPU-Kerne und gepaarte
+Abrufvergleiche mit anderen Speichern bleiben offen.
 
 ## Pakete 9 und 10 – gepaarter verzögerter Bitabruf
 
@@ -217,3 +217,21 @@ Nutzdatenbudget, fünf Seeds, getrennten Datensplits und gleichen
 Decoderbudgets. Rohdaten dokumentieren die Unterschiede innerhalb
 und außerhalb des Fensters. Sprachmodellvergleiche und
 Architektursuche bleiben offen.
+
+## Paket 7 – Reverse-Mode für Speicherübergänge
+
+`DifferentiableMechanism` nimmt getrennte Rückwärtssignale für
+Ausgabe und Folgezustand entgegen. Der mehrskalige und der lineare
+assoziative Speicher liefern Gradienten für ihre Eingaben, den
+Vorzustand und die jeweils verwendete Retention. Ein Rückwärtsaufruf
+ändert den Vorwärtszustand nicht. Der assoziative Speicher berechnet
+den benötigten Folgezustand erneut. Ein reiner Abruf hat keinen
+Schreibgradienten. Die Schreibentscheidung bleibt für die Ableitung
+fest. Beide Implementierungen differenzieren das reelle Modell und
+verwenden Fließkommaarithmetik zur numerischen Auswertung.
+
+Tests reichen Zustandsgradienten über mehrere Schritte zurück und
+vergleichen Eingabe- und gemeinsam genutzte Retentionsgradienten
+mit zentrierten Differenzen über die gesamte Folge. Für Training
+über deklarative Pläne fehlen ein gemeinsames Tape, die Aggregation
+der Parametergradienten und die Übergabe an vorhandene Optimierer.

@@ -199,3 +199,38 @@ fn kv_window_composes_with_exact_position_lookup() {
     session.reset().unwrap();
     assert_eq!(*session.run(row(4.0)).unwrap(), None);
 }
+
+#[test]
+fn multi_scale_reverse_steps_merge_direct_and_recurrent_cotangents() {
+    use nerva::framework::mechanism::DifferentiableMechanism;
+
+    let build = |retention| MultiScaleMemory::new(NonZeroUsize::MIN, vec![retention, 0.5]).unwrap();
+    let retention = 0.75;
+    let first = 2.0;
+    let memory = build(retention);
+    let initial = memory.initial_state().unwrap();
+    let (_, state) = memory.transition(&[first], &initial).unwrap();
+    let last_grad = memory
+        .backward(&[-1.0], &state, &[1.0, -1.0], &[0.5, 0.25])
+        .unwrap();
+    let first_grad = memory
+        .backward(&[first], &initial, &[0.25, 0.0], &last_grad.previous_state)
+        .unwrap();
+
+    let objective = |input, retention| {
+        let memory = build(retention);
+        let (first_output, state) = memory.transition(&[input], &initial).unwrap();
+        let (last_output, _) = memory.transition(&[-1.0], &state).unwrap();
+        0.25 * first_output.as_ref()[0] + 1.5 * last_output.as_ref()[0]
+            - 0.75 * last_output.as_ref()[1]
+    };
+    let delta = 0.001;
+    let input_gradient =
+        (objective(first + delta, retention) - objective(first - delta, retention)) / (2.0 * delta);
+    let retention_gradient =
+        (objective(first, retention + delta) - objective(first, retention - delta)) / (2.0 * delta);
+    assert!((input_gradient - first_grad.input[0]).abs() < 0.0002);
+    assert!(
+        (retention_gradient - first_grad.retentions[0] - last_grad.retentions[0]).abs() < 0.0002
+    );
+}

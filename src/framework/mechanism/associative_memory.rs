@@ -1,4 +1,7 @@
-use super::{Effects, KeyValueRow, Mechanism, MemoryError, memory::validate_row};
+use super::{
+    DifferentiableMechanism, Effects, KeyValueRow, Mechanism, MemoryError,
+    memory::{finite_f32, validate_row},
+};
 use std::{alloc::Layout, num::NonZeroUsize, rc::Rc};
 
 /// Read by query, optionally after storing a new association.
@@ -120,11 +123,95 @@ impl Mechanism for LinearAssociativeMemory {
     }
 }
 
-fn finite_f32(value: f64) -> Result<f32, MemoryError> {
-    let value = value as f32;
-    if value.is_finite() {
-        Ok(value)
-    } else {
-        Err(MemoryError::NumericalOverflow)
+/// Gradients for the projections written at this step.
+#[derive(Debug, PartialEq)]
+pub struct AssociationWriteGradients {
+    pub key: Vec<f32>,
+    pub value: Vec<f32>,
+    pub retention: f32,
+}
+
+/// Gradients of one read and optional write. The state gradient uses the
+/// same value-major layout as the forward association matrix.
+#[derive(Debug, PartialEq)]
+pub struct AssociativeGradients {
+    pub query: Vec<f32>,
+    pub previous_state: Vec<f32>,
+    pub write: Option<AssociationWriteGradients>,
+}
+
+impl DifferentiableMechanism for LinearAssociativeMemory {
+    type OutputCotangent = [f32];
+    type StateCotangent = [f32];
+    type Gradients = AssociativeGradients;
+
+    fn backward(
+        &self,
+        input: &AssociativeInput,
+        previous: &AssociativeState,
+        output_cotangent: &[f32],
+        next_state_cotangent: &[f32],
+    ) -> Result<Self::Gradients, MemoryError> {
+        validate_row(output_cotangent, self.value_width)?;
+        validate_row(next_state_cotangent, self.state_width)?;
+        let (_, next) = self.transition(input, previous)?;
+
+        let mut query = vec![0.0; self.key_width];
+        let mut state = Vec::with_capacity(self.state_width);
+        for (row, &output_seed) in output_cotangent.iter().enumerate() {
+            let start = row * self.key_width;
+            let seed = f64::from(output_seed);
+            for (column, accumulation) in query.iter_mut().enumerate() {
+                let index = start + column;
+                *accumulation += seed * f64::from(next.0[index]);
+                state.push(
+                    seed * f64::from(input.query[column]) + f64::from(next_state_cotangent[index]),
+                );
+            }
+        }
+
+        let write = if let Some(association) = &input.write {
+            let mut key = vec![0.0; self.key_width];
+            let mut value = vec![0.0; self.value_width];
+            let mut retention = 0.0;
+            for (row, (gradient, &written_value)) in
+                value.iter_mut().zip(&association.value).enumerate()
+            {
+                let start = row * self.key_width;
+                for (column, accumulation) in key.iter_mut().enumerate() {
+                    let index = start + column;
+                    let coefficient = state[index];
+                    *accumulation += coefficient * f64::from(written_value);
+                    *gradient += coefficient * f64::from(association.key[column]);
+                    retention += coefficient * f64::from(previous.0[index]);
+                }
+            }
+            // Convert only after all terms have been accumulated.
+            for coefficient in &mut state {
+                *coefficient *= f64::from(self.retention);
+            }
+            Some(AssociationWriteGradients {
+                key: key.into_iter().map(finite_f32).collect::<Result<_, _>>()?,
+                value: value
+                    .into_iter()
+                    .map(finite_f32)
+                    .collect::<Result<_, _>>()?,
+                retention: finite_f32(retention)?,
+            })
+        } else {
+            None
+        };
+
+        Ok(AssociativeGradients {
+            query: query
+                .into_iter()
+                .map(finite_f32)
+                .collect::<Result<_, _>>()?,
+            previous_state: state
+                .into_iter()
+                .map(finite_f32)
+                .collect::<Result<_, _>>()?,
+            write,
+        })
     }
 }
