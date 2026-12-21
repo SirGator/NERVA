@@ -140,7 +140,7 @@ extern "C" __global__ void nerva_attention_ring_top_k(
 // valid scores, so non-power-of-two windows use the same sorting network.
 extern "C" __global__ void nerva_attention_ring_top_k_sorted(
     const float *values, const double *scores, float *out, unsigned rows,
-    unsigned value_width, unsigned oldest, unsigned count, unsigned padded
+    unsigned value_width, unsigned oldest, unsigned count, unsigned padded, double mass_budget
 ) {
     unsigned lane = threadIdx.x;
     extern __shared__ double scratch[];
@@ -171,6 +171,41 @@ extern "C" __global__ void nerva_attention_ring_top_k_sorted(
             }
             __syncthreads();
         }
+    }
+    if (mass_budget >= 0.0) {
+        __shared__ unsigned kept;
+        __shared__ double retained_total;
+        double maximum = logits[0];
+        __syncthreads();
+        for (unsigned i = lane; i < rows; i += blockDim.x) {
+            logits[i] = exp(logits[i] - maximum);
+        }
+        __syncthreads();
+        if (lane == 0) {
+            double total = 0.0;
+            for (unsigned i = 0; i < rows; ++i) total += logits[i];
+            double limit = mass_budget * total;
+            double omitted = 0.0;
+            kept = rows;
+            while (kept > 1 && omitted + logits[kept - 1] <= limit) {
+                omitted += logits[--kept];
+            }
+            retained_total = total - omitted;
+        }
+        __syncthreads();
+        for (unsigned i = lane; i < kept; i += blockDim.x) {
+            logits[i] /= retained_total;
+        }
+        __syncthreads();
+        for (unsigned long long i = lane; i < value_width; i += blockDim.x) {
+            double sum = 0.0;
+            for (unsigned j = 0; j < kept; ++j) {
+                unsigned row = nerva_ring_row(indices[j], oldest, rows);
+                sum += logits[j] * (double)values[row * value_width + i];
+            }
+            out[i] = (float)sum;
+        }
+        return;
     }
     if (lane >= 32) return;
     double weight = lane < count ? exp(logits[lane] - logits[0]) : 0.0;

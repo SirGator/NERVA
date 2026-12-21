@@ -630,11 +630,39 @@ verwendet dasselbe Budget in `mass_attention_session` und
 Backbone-Zustand wird beim Start zurückgesetzt. Der Integrationstest
 vergleicht den Readout mit dem Framework-Tape über Ringpufferumläufe
 und prüft wiederholte Generierung mit unveränderter Topologie.
-Mit CUDA-Backbone läuft diese Auswahl weiterhin im CPU-KV-Ring.
 [Das Token-Suffixtraining](https://github.com/SirGator/Nerva-Token/commit/e12c000)
 verwendet das variable Budget ebenfalls. Die Auswahl wird für jede
 Abfrage im Vorwärtslauf festgelegt und im Rückwärtslauf gehalten.
 Präfix-Keys bleiben für spätere beaufsichtigte Abfragen sichtbar.
 Tests prüfen den Verlust gegen die Streaming-Inferenz und die
-Übereinstimmung mit dichtem CPU-Training bei Budget 0. Ein eigener
-CUDA-Kern für die massenbasierte Auswahl bleibt offen.
+Übereinstimmung mit dichtem CPU-Training bei Budget 0. Die
+massenbasierte Attention im Training läuft auf der CPU.
+
+Für die Inferenz unterstützt der CUDA-KV-Ring jetzt Massenbudgets
+bei bis zu 512 sichtbaren Keys. Der Kern nutzt das vorhandene
+Sortiernetz, ermittelt danach die größte verwerfbare Restmenge
+und summiert die Werte der behaltenen Keys. CPU und CUDA können
+Gleitkommawerte in unterschiedlicher Reihenfolge summieren. Die
+Tests prüfen Readout-Parität unter Toleranz, Gleichstände und die
+Fenstergrenze.
+
+Die folgende Messung auf einer RTX 3060 umfasst je Durchlauf 256
+Abfragen der Breite 24 auf einem bereits befüllten KV-Ring.
+Die Tabelle zeigt Mediane aus sieben gepaarten Durchläufen.
+Die dichte Referenz wurde für jedes Budget neu gemessen.
+
+| Fenster | Dicht bei 0,1 (ms) | Budget 0,1 (ms) | Dicht bei 0,9 (ms) | Budget 0,9 (ms) |
+| ---: | ---: | ---: | ---: | ---: |
+| 32 | 4,245 | 6,205 | 4,241 | 6,261 |
+| 128 | 7,355 | 10,846 | 7,680 | 10,831 |
+| 512 | 14,989 | 23,006 | 14,990 | 23,283 |
+
+In allen sechs Fällen lag die Latenz der massenbasierten Auswahl
+über der dichten Referenz. Die Messung umfasst Query-Upload und
+Ergebnis-Download. KV-Schreibkosten und Modelllaufzeit liegen
+außerhalb der Messung.
+
+```bash
+cargo run --locked --release --features tensor,cuda --example attention_profile -- cuda-mass 24 0.1
+cargo run --locked --release --features tensor,cuda --example attention_profile -- cuda-mass 24 0.9
+```

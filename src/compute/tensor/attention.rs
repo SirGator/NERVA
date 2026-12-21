@@ -87,6 +87,11 @@ impl DiscardedMassBudget {
             .contains(&max_discarded)
             .then_some(Self(max_discarded))
     }
+
+    /// Maximum allowed discarded fraction.
+    pub fn max_discarded(self) -> f64 {
+        self.0
+    }
 }
 
 /// Select the smallest nonempty score-ranked prefix meeting a mass budget.

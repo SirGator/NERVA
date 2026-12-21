@@ -304,7 +304,14 @@ fn profile_top_k_error(width: usize) -> Result<()> {
 }
 
 #[cfg(feature = "cuda")]
-fn profile_cuda_top_k(width: usize, keys: NonZeroUsize) -> Result<()> {
+fn profile_cuda_selection(
+    width: usize,
+    (column, selection): (&str, String),
+    attend: impl Fn(
+        &mut nerva::compute::cuda::CudaAttentionWindow,
+        &[f32],
+    ) -> std::result::Result<Vec<f32>, nerva::compute::ComputeError>,
+) -> Result<()> {
     const QUERIES: usize = 256;
     let cuda = nerva::compute::CudaCompute::new(0)?;
     let data = |phase: usize| {
@@ -313,7 +320,7 @@ fn profile_cuda_top_k(width: usize, keys: NonZeroUsize) -> Result<()> {
             .collect::<Vec<_>>()
     };
     let queries: Vec<_> = (0..QUERIES).map(data).collect();
-    println!("queries,window,k,width,samples,dense_ms,selected_ms");
+    println!("queries,window,{column},width,samples,dense_ms,selected_ms");
     for capacity in [32, 128, 512] {
         let bias: Vec<_> = (0..capacity).map(|row| -(row as f32) / 64.0).collect();
         let mut dense = cuda.attention_window(capacity, width, width, &bias)?;
@@ -333,12 +340,14 @@ fn profile_cuda_top_k(width: usize, keys: NonZeroUsize) -> Result<()> {
             },
             || {
                 for query in &queries {
-                    black_box(selected.attend_top_k(query, keys)?);
+                    black_box(attend(&mut selected, query)?);
                 }
                 Ok(())
             },
         )?;
-        println!("{QUERIES},{capacity},{keys},{width},{SAMPLES},{dense_ms:.6},{selected_ms:.6}");
+        println!(
+            "{QUERIES},{capacity},{selection},{width},{SAMPLES},{dense_ms:.6},{selected_ms:.6}"
+        );
     }
     Ok(())
 }
@@ -359,14 +368,32 @@ fn main() -> Result<()> {
     }
     #[cfg(feature = "cuda")]
     if mode.as_deref() == Some("cuda-top-one") {
-        return profile_cuda_top_k(width.get(), NonZeroUsize::MIN);
+        return profile_cuda_selection(width.get(), ("k", "1".into()), |window, query| {
+            window.attend_top_one(query)
+        });
     }
     #[cfg(feature = "cuda")]
     if mode.as_deref() == Some("cuda-top-k") {
         let keys = std::env::args()
             .nth(3)
             .map_or(Ok(NonZeroUsize::new(4).unwrap()), |keys| keys.parse())?;
-        return profile_cuda_top_k(width.get(), keys);
+        return profile_cuda_selection(width.get(), ("k", keys.to_string()), |window, query| {
+            window.attend_top_k(query, keys)
+        });
+    }
+    #[cfg(feature = "cuda")]
+    if mode.as_deref() == Some("cuda-mass") {
+        use nerva::compute::tensor::attention::DiscardedMassBudget;
+
+        let limit = std::env::args()
+            .nth(3)
+            .map_or(Ok(0.1), |limit| limit.parse())?;
+        let budget = DiscardedMassBudget::new(limit).ok_or("select a discarded mass in [0, 1]")?;
+        return profile_cuda_selection(
+            width.get(),
+            ("mass_budget", limit.to_string()),
+            |window, query| window.attend_with_mass_budget(query, budget),
+        );
     }
     let backend =
         match mode.as_deref() {
@@ -374,7 +401,7 @@ fn main() -> Result<()> {
             #[cfg(feature = "cuda")]
             Some("cuda") => Backend::Cuda(nerva::compute::CudaCompute::new(0)?),
             _ => return Err(
-                "select cpu, top-k, top-k-error, or build with the cuda feature to select cuda, cuda-top-one, or cuda-top-k"
+                "select cpu, top-k, top-k-error, or build with the cuda feature to select cuda, cuda-top-one, cuda-top-k, or cuda-mass"
                     .into(),
             ),
         };

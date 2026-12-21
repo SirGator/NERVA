@@ -3,7 +3,7 @@ use std::num::NonZeroUsize;
 use cudarc::driver::{CudaSlice, LaunchConfig, PushKernelArg};
 
 use super::{ComputeError, CudaCompute, failure};
-use crate::compute::tensor::attention::{AttentionGradients, AttentionMask, finite, validate};
+use crate::compute::tensor::attention::{AttentionGradients, AttentionMask, DiscardedMassBudget, finite, validate};
 
 fn warp_rows(rows: u32) -> LaunchConfig {
     const WARPS_PER_BLOCK: u32 = 4;
@@ -386,14 +386,17 @@ impl CudaAttentionWindow {
     /// Largest sparse selection supported by the device kernel.
     pub const MAX_TOP_K: usize = 32;
 
+    /// Largest visible window for device-side mass-budget selection.
+    pub const MAX_MASS_WINDOW: usize = 512;
+
     /// Attends to all cached rows from the newest position.
     pub fn attend(&mut self, query: &[f32]) -> Result<Vec<f32>, ComputeError> {
-        self.attend_selected(query, 0)
+        self.attend_selected(query, 0, None)
     }
 
     /// Return the value of the highest scoring key in the causal window.
     pub fn attend_top_one(&mut self, query: &[f32]) -> Result<Vec<f32>, ComputeError> {
-        self.attend_selected(query, 1)
+        self.attend_selected(query, 1, None)
     }
 
     /// Attends to the highest scoring visible keys, up to MAX_TOP_K.
@@ -410,10 +413,36 @@ impl CudaAttentionWindow {
                 reason: "sparse CUDA attention exceeds the supported selection size",
             });
         }
-        self.attend_selected(query, keys.get() as u32)
+        self.attend_selected(query, keys.get() as u32, None)
     }
 
-    fn attend_selected(&mut self, query: &[f32], selection: u32) -> Result<Vec<f32>, ComputeError> {
+    /// Selects the smallest nonempty score-ranked prefix meeting the budget.
+    pub fn attend_with_mass_budget(
+        &mut self,
+        query: &[f32],
+        budget: DiscardedMassBudget,
+    ) -> Result<Vec<f32>, ComputeError> {
+        let limit = budget.max_discarded();
+        if limit == 0.0 {
+            return self.attend(query);
+        }
+        if limit == 1.0 {
+            return self.attend_top_one(query);
+        }
+        if self.len as usize > Self::MAX_MASS_WINDOW {
+            return Err(ComputeError::InvalidBatch {
+                reason: "CUDA mass-budget attention exceeds the supported window size",
+            });
+        }
+        self.attend_selected(query, 0, Some(limit))
+    }
+
+    fn attend_selected(
+        &mut self,
+        query: &[f32],
+        selection: u32,
+        mass_budget: Option<f64>,
+    ) -> Result<Vec<f32>, ComputeError> {
         if query.len() != self.width as usize || self.len == 0 {
             return Err(ComputeError::InvalidBatch { reason: "attention window requires a query and cached rows" });
         }
@@ -425,7 +454,7 @@ impl CudaAttentionWindow {
         let bias = self.bias.as_ref().unwrap_or(&self.query);
         let scale = f64::from(self.width).sqrt().recip();
         // Short windows stay on the single-launch path.
-        let scores_ready = u32::from(self.len >= 128 || selection > 1);
+        let scores_ready = u32::from(self.len >= 128 || selection > 1 || mass_budget.is_some());
         if scores_ready != 0 {
             let mut launch = stream.launch_builder(&self.backend.attention_ring_scores);
             launch.arg(&self.query).arg(&self.keys).arg(&mut self.probabilities)
@@ -452,12 +481,13 @@ impl CudaAttentionWindow {
             unsafe { launch.launch(LaunchConfig {
                 grid_dim: (1, 1, 1), block_dim: (32, 1, 1), shared_mem_bytes: 0,
             }) }.map_err(|e| failure("attention Top-1 launch", e))?;
-        } else if selection >= 8 && self.len <= 512 {
+        } else if mass_budget.is_some() || (selection >= 8 && self.len <= 512) {
             let padded = self.len.next_power_of_two().max(32);
+            let budget = mass_budget.unwrap_or(-1.0);
             let mut launch = stream.launch_builder(&self.backend.attention_ring_top_k_sorted);
             launch.arg(&self.values).arg(&self.probabilities).arg(&mut self.output)
                 .arg(&self.len).arg(&self.value_width).arg(&oldest).arg(&selection)
-                .arg(&padded);
+                .arg(&padded).arg(&budget);
             // SAFETY: scores cover len and shared storage fits padded
             // doubles and indices. The block contains a complete warp.
             unsafe { launch.launch(LaunchConfig {

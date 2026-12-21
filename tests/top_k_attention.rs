@@ -134,7 +134,7 @@ fn streaming_top_k_matches_tape_for_every_window_split() {
 fn cuda_ring_sparse_selection_matches_cpu_through_growth_and_wrap() {
     use nerva::compute::{
         CudaCompute,
-        tensor::attention::{AttentionRow, KeyValueWindow},
+        tensor::attention::{AttentionRow, DiscardedMassBudget, KeyValueWindow},
     };
 
     let gpu = CudaCompute::new(0).expect("CUDA device for Top-1 comparison");
@@ -182,6 +182,23 @@ fn cuda_ring_sparse_selection_matches_cpu_through_growth_and_wrap() {
                     .is_err()
             );
         }
+        for limit in [0.0, 0.00001, 0.28, 0.81, 1.0] {
+            let budget = DiscardedMassBudget::new(limit).unwrap();
+            let result = device.attend_with_mass_budget(&query, budget);
+            if capacity > 512 && limit != 0.0 && limit != 1.0 {
+                assert!(result.is_err());
+                continue;
+            }
+            let expected = scratch
+                .forward_with_mass_budget(&query, segments.keys, segments.values, 2, &bias, budget)
+                .unwrap();
+            for (cpu, cuda) in expected.iter().zip(result.unwrap()) {
+                assert!(
+                    (cpu - cuda).abs() < 1e-5,
+                    "capacity {capacity}, budget {limit}"
+                );
+            }
+        }
         let mut tie = gpu.attention_window(capacity, 1, 1, &[]).unwrap();
         for pos in 0..(capacity + 2) {
             tie.push(&[1.0], &[pos as f32]).unwrap();
@@ -192,6 +209,13 @@ fn cuda_ring_sparse_selection_matches_cpu_through_growth_and_wrap() {
                 .unwrap(),
             &[3.5]
         );
+        if capacity <= 512 {
+            let result = tie
+                .attend_with_mass_budget(&[1.0], DiscardedMassBudget::new(0.5).unwrap())
+                .unwrap();
+            let kept = capacity.div_ceil(2);
+            assert_eq!(result, &[2.0 + (kept - 1) as f32 / 2.0]);
+        }
         if capacity > 16 {
             assert_eq!(
                 tie.attend_top_k(&[1.0], NonZeroUsize::new(16).unwrap())
