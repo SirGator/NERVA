@@ -3189,3 +3189,11 @@ unter der höchsten Stufe der Skala. Die Bewertung
 bezieht sich auf die Greedy-Stichprobe und stammt
 von einer einzelnen Bewertungsinstanz.
 [Medium-Bewertungsbogen und Ergebnisse](https://github.com/SirGator/Nerva-Token/blob/dfc54d5/docs/benchmarks/scale-training.md)
+
+Der direkte Textvergleich unterstützt jetzt denselben
+reproduzierbaren Sampler für NERVA und Transformer.
+Die Medium-Archive werden mit Temperatur 0,8 und
+drei Basis-Seeds auf denselben 24 Prompts ausgewertet.
+Im CLI-Test lieferten gleiche Seeds dieselben und
+ein anderer Seed andere Fortsetzungen.
+[Gepaartes Sampling auf vorhandenen Checkpoints](https://github.com/SirGator/Nerva-Token/blob/fdac2de/docs/benchmarks/scale-training.md)
