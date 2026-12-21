@@ -3251,3 +3251,13 @@ Ein gepaarter VM-Lauf vergleicht den Modus mit
 unveränderter Aktionswahl nach 2.500 und 25.000
 Schritten. Der Verhaltenseffekt steht noch aus.
 [Native Motoranpassung und Versuchsaufbau](https://github.com/SirGator/NERVA_Modell/blob/03afded/research/baby1_workbench/LONG_RUN.md)
+
+Die Readout-Folgeprobe auf Small ist abgeschlossen.
+Fenster-Attention und Mehrskalen-Gedächtnis
+verbesserten den Verlust gegenüber der Nullmix-
+Kontrolle. Attention profitierte an den geprüften
+Grenzen messbar von 256 statt 16 Historientokens.
+Der Small-Export vor dem gemeinsamen Nachtraining
+erreichte dennoch auf beiden Testbüchern den
+geringsten Verlust.
+[Small-Readout-Ergebnisse](https://github.com/SirGator/Nerva-Token/blob/0a72b1f/docs/benchmarks/scale-training.md)
