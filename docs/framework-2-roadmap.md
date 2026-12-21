@@ -502,5 +502,10 @@ beiden Verzögerungen anhand der Validierungsdaten. Top-1 erreichte
 39,0 Prozent Testgenauigkeit. Dichte Attention erreichte rund
 28 Prozent. In der [Ablation ohne Positionshinweis](https://github.com/SirGator/Nerva-Token/blob/main/docs/benchmarks/top-k-delayed-copy-no-prior.md)
 sank Top-1 bei beiden Verzögerungen auf 27,3 Prozent. Keine Variante
-erreichte die Zufallsreferenz von 33,3 Prozent. Gemessene
-Laufzeitkosten für Top-k bleiben offen.
+erreichte die Zufallsreferenz von 33,3 Prozent.
+
+Das [CPU-Kernprofil](experiments/top-k-attention-cpu.md) vergleicht
+Streaming und gebündelte Vorwärts- und Rückwärtsläufe. Bei Fenster
+512 benötigte Top-1 1,727 ms für einen kombinierten Lauf gegenüber
+5,505 ms für dichte Attention. Beim Streaming mit Fenster 32
+und Top-16 war die Auswahl langsamer. Ein CUDA-Kern bleibt offen.
