@@ -2161,3 +2161,15 @@ bekannter Wörter beim Sampling von 37/244 auf 46/183.
 Wiederholte Vierergruppen nehmen von 39 auf 109 von 1.647 zu.
 Zusammenhängende freie Generierung bleibt offen.
 [Trainingsvergleich und Fortsetzungen](https://github.com/SirGator/Nerva-Token/blob/e9056fd/docs/benchmarks/text-pilot.md#zwölf-trainingsdokumente-bei-festem-updatebudget)
+
+Auf denselben zwölf Trainingsdokumenten sinkt der mittlere
+NERVA-Testverlust bei 2.048 statt 1.024 Updates von 2,5323
+auf 2,4833 Nats pro Zeichen. Bei gleichem Updatebudget
+erreichen Transformer und Bigramm 2,6022 und 2,5326.
+Die Trainings- und Validierungsprotokolle der ersten 1.024
+Updates wurden je Seed exakt reproduziert. Auf den neun
+festen Prompts sinken wiederholte Vierergruppen von 109
+auf 31 von 1.647, während der Anteil verschiedener
+bekannter Wörter von 25,1 % auf 23,9 % fällt.
+Die Fortsetzungen enthalten weiterhin Wortfragmente.
+[Budgetvergleich und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/e3a73ad/docs/benchmarks/text-pilot.md#doppelte-updatezahl-auf-dem-zwölf-dokumente-korpus)
