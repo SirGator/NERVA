@@ -2252,3 +2252,16 @@ Der Anteil verschiedener bekannter Wörter fällt von
 alle Fortsetzungen und Kennzahlen bytegenau. Lesbare,
 zusammenhängende Generierung bleibt offen.
 [Implementierung und Fortsetzungen](https://github.com/SirGator/Nerva-Token/blob/171285c/docs/benchmarks/text-pilot.md#freies-sampling-mit-mehrskalen-gedächtnis)
+
+Der Token-Pilot trainiert über `--fit-memory` Backbone und
+Mehrskalen-Readout gemeinsam nach und lädt den gespeicherten
+Readout für freies Sampling. Nach 256 zusätzlichen Updates
+liegt der mittlere Testverlust bei 2,500654 gegenüber
+2,506544 Nats pro Zeichen im gleich lange nachtrainierten
+Backbone. Beide liegen über ihren eingefrorenen Ausgangswerten.
+Bei zwei Seeds erreicht die langsame Skala Retention 1 und
+nimmt aus dem frischen Nullzustand kein neues Signal auf.
+Die Wiederholungszahl in freien Fortsetzungen steigt beim
+nachtrainierten Mehrskalen-Arm gegenüber der nachtrainierten
+Kontrolle von 193 auf 347 von 4.941.
+[Nachtraining, Export und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/df27a6e/docs/benchmarks/text-pilot.md#gemeinsames-nachtraining-mit-mehrskalen-gedächtnis)
