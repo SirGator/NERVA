@@ -2288,3 +2288,17 @@ Das Ziel diente der Auswertung und wurde dem Modell nicht
 als Input übergeben. Die Proben zeigen keinen Vorteil für
 die lernenden Checkpoints bei dieser Positionsänderung.
 [Versuch, Kontrollen und Prüfsummen](benchmarks/baby0-integration.md#zielauslösung-nach-kontrollierter-cursorverschiebung)
+
+Der Token-Prosapilot trainiert auf 861.851 Zeichen aus
+drei Gutenberg-Büchern und prüft auf zwei Ausschnitten
+aus Büchern anderer Autoren. Bei 2.048 Updates und drei
+Seeds erreicht NERVA im Mittel 2,2451 Nats pro Zeichen,
+der angepasste Transformer 2,3955 und das Bigramm 2,3283.
+Die vorhandenen NERVA-Modelle aus dem Fachdokumente-Lauf
+liegen auf demselben Prosatest bei 2,5406. Auf zehn
+unbekannten Prompts steigt der Anteil verschiedener
+bekannter Wörter beim Prosatraining von 220/874 auf
+361/1.123. Wiederholte Zeichen-Vierergruppen nehmen von
+171 auf 313 von 5.490 zu. Der Pilot trennt Bücher nach
+Split und enthält Prüfsummen der Aufbereitung.
+[Prosaversuch, Korpusmanifest und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/13d9152/docs/benchmarks/text-pilot.md#englischer-prosapilot-mit-getrennten-büchern)
