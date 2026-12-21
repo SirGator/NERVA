@@ -1695,3 +1695,13 @@ Verzögerung 16 von 1.591 auf 649 µs. Die Trefferzahl blieb jeweils
 gleichverteiltes Raten unter den drei Nutzsymbolen. Die Versuche
 belegen daher keine Erhaltung erlernter Kopierfähigkeit.
 [Benchmark und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/977cbc1/docs/benchmarks/declarative-halting.md#auswertung-nach-training-auf-einer-kopieraufgabe)
+
+Der gepaarte Top-1-Attention-Versuch mit einem Positionshinweis
+für den bekannten Kopierabstand erreicht bei fester Tiefe 176 von
+180 Testtreffern und mit der auf der Validierung gewählten
+Konvergenzregel 180 von 180. Die mediane CPU-Testzeit sinkt je nach
+Verzögerung von 780 auf 496 µs beziehungsweise von 1.574 auf
+805 µs. Ohne Positionshinweis bleiben beide Regeln unter der
+Zufallsreferenz. Das Ergebnis gilt für den positionsgestützten
+Abruf und die geprüften Verzögerungen.
+[Versuch und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/f0005ff/docs/benchmarks/declarative-halting.md#top-1-attention-mit-und-ohne-positionshinweis)
