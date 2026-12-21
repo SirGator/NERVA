@@ -2390,3 +2390,15 @@ verschiedener bekannter Wörter mit längeren
 Trainingsfenstern von 59,7 % auf 63,5 %. Beide Varianten
 erreichen 1/216 exakte erste Buchwörter.
 [Kontextvergleich und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/0eb21a4/docs/benchmarks/text-pilot.md#doppelte-kontextlänge-im-subword-training)
+
+Die trainierten Prosamodelle wurden auf dem gepackten
+CPU- und CUDA-Inferenzpfad mit bis zu 64 Fenstern je
+Aufruf verglichen. Über beide Archive und alle
+Packbreiten stimmen die Trefferzahlen überein. Die
+maximale Fensterverlust-Abweichung liegt bei
+0,000000954. Bei Packbreite 16 erreicht die RTX 3060
+für das Subword-Modell 3.322 Tokens/s gegenüber
+3.243 auf der CPU. Bei Packbreite eins ist die CPU bei
+beiden Archiven schneller. Der Benchmark umfasst
+vorgegebenen Kontext.
+[Benchmark und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/9c8d3fa/docs/benchmarks/text-pilot.md#cpu--und-cuda-inferenz-auf-trainierter-prosa)
