@@ -3212,3 +3212,12 @@ Schreiben und im Arm mit Feldern auf Zeichnen und Folge
 beschränkt. Beide hatten nach fünf Modellminuten null
 Zielsendungen.
 [Baby-1-Messung nach fünf Minuten](https://github.com/SirGator/NERVA_Modell/blob/9be51f8/research/baby1_workbench/LONG_RUN.md)
+
+Die Small-Folgeprobe trainiert mit denselben
+dokumentinternen Abschnitten zu 1.024 Zielübergängen.
+Bei einem Arm bleibt der Zustand alle 256 Übergänge
+erhalten, beim anderen wird er zurückgesetzt. Die
+Gradienten enden an denselben Grenzen. Beide
+Arme setzen den Checkpoint aus Update 8.192 für
+262.144 zusätzliche Zielübergänge fort.
+[Trainingsvergleich zur Zustandsübernahme](https://github.com/SirGator/Nerva-Token/blob/616e540/docs/benchmarks/scale-training.md)
