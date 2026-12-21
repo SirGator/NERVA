@@ -2205,3 +2205,15 @@ den früheren Dokumentverlust. Der Vorteil für die
 Textqualität bleibt experimentell zu prüfen, mit vergleichbaren
 Budgets und gemeinsamem Maßstab auf Zeichenebene.
 [Implementierung und Pilot](https://github.com/SirGator/Nerva-Token/blob/64995ed/docs/benchmarks/text-pilot.md#subword-pilot)
+
+Der Zeichen- und Subword-Pilot mit 32 Merge-Regeln wurden
+bei 2.048 Updates und drei Seeds auf denselben 15.015
+vorhergesagten Testzeichen verglichen. NERVA erreicht mit
+Subwords 2,3423 statt 2,4833 Nats pro Zeichen. Das
+Subword-Bigramm liegt bei 2,2787. Das NERVA-Vokabular
+und die Modellgröße steigen im selben Versuch. Auf neun
+Testprompts fallen bei gleicher dekodierter Länge die
+Wortschatztreffer von 65/272 auf 46/220. Wiederholte
+Zeichen-Vierergruppen steigen von 31 auf 86 von 1.647.
+Zusammenhängende freie Textgenerierung bleibt offen.
+[Subword-Vergleich und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/0fbe979/docs/benchmarks/text-pilot.md#zeichenmodell-und-32-subword-regeln-bei-2048-updates)
