@@ -1205,3 +1205,15 @@ vollständigen Verlustberichte ohne Zusatzspeicher und die
 Suffix-Berichte mit Mehrskalenspeicher mit den nativen Pfaden
 überein. Das prüft Ausführungsparität auf Testsequenzen.
 [Token-Auswertung](https://github.com/SirGator/Nerva-Token/commit/b06aeab)
+
+Der Token-Kopierbenchmark misst native und deklarative Auswertung
+paarweise auf denselben trainierten Modellen. Fünf Seeds, drei
+Verzögerungen und getrennte Daten für Training, Validierung und
+Test liefern 60 gepaarte Validierungs- und Testmessungen.
+Die Auswertungsmetriken stimmten in allen Paaren überein.
+Die deklarative Auswertung benötigte auf der CPU in den
+Testgruppen median rund 18 bis 24 Prozent mehr Zeit,
+einschließlich eines neuen Planaufbaus pro Sequenz. Der
+Mehrskalenspeicher zeigte bei 20 Updates keinen konsistenten
+Testverlustvorteil auf diesem synthetischen Datensatz.
+[Messprotokoll und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/84aeb6b/docs/benchmarks/declarative-copy-cpu.md)
