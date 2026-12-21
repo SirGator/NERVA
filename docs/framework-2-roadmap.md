@@ -842,3 +842,14 @@ auf der CPU und 2.806 Token/s mit CUDA-Backbone. Seine
 Kontextmatrix wächst von 64 auf 65.536 Skalare. Die maximale
 Logit-Abweichung liegt bei 4,768 × 10⁻⁶. Das Profil misst
 initialisierte Modelle einschließlich des CPU-Kontextpfads.
+
+[Komprimierte assoziative Token-Schlüssel](https://github.com/SirGator/Nerva-Token/blob/ebe447a/docs/benchmarks/projected-associative-inference.md)
+verwenden den bestehenden `BlockMean`-Mechanismus auf Query
+und Key. Die Value-Breite bleibt erhalten. Bei Blockbreite 16
+und 1.024 Neuronen sinkt die Kontextmatrix von 65.536 auf
+4.096 Skalare. Der Durchsatz im gepaarten Inferenzprofil
+steigt auf der CPU von 3.305 auf 7.871 Token/s und mit
+CUDA-Backbone von 2.802 auf 5.494 Token/s. Die Tests prüfen
+das verkürzte letzte Blocksegment, Reset und die Gleichheit
+bei Blockbreite eins. Die Wirkung komprimierter Schlüssel
+auf trainierte Readouts bleibt offen.
