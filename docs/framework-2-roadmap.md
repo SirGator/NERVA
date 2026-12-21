@@ -1318,3 +1318,16 @@ umgekehrte Reihenfolge. Der einzelne State-Space-Speicher mit
 32 Werten erzielt in diesem Versuch einen niedrigeren Verlust
 und eine kürzere CPU-Laufzeit als beide Kaskaden.
 [Messprotokoll und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/bc9f052/docs/benchmarks/declarative-context-cascade.md)
+
+`DeclarativeReadout::Parallel` setzt zwei Kontextzweige über
+demselben Feature-Vektor zusammen und mischt ihre Ausgaben mit
+einem Gewicht in [0, 1]. Beide Zweige aktualisieren eigene
+Session-Zustände, auch bei einem Mischgewicht am Rand des
+Intervalls. Kaskaden und parallele Zweige lassen sich
+verschachteln. Der Plan prüft die Porttypen, getrennte Slots,
+Aufrufbudget und Knotenbudget vor der Ausführung. Die
+CPU-Ausführung verarbeitet die Fork-Arme in Reihenfolge.
+Die Integrationstests prüfen identische Zweige, vertauschte
+Zweige mit komplementären Gewichten, den Randfall einer
+einseitigen Mischung und die Isolation mehrerer Sequenzen.
+[Token-Implementierung](https://github.com/SirGator/Nerva-Token/commit/b67e34b)
