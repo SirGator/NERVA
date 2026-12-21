@@ -853,3 +853,20 @@ CUDA-Backbone von 2.802 auf 5.494 Token/s. Die Tests prüfen
 das verkürzte letzte Blocksegment, Reset und die Gleichheit
 bei Blockbreite eins. Die Wirkung komprimierter Schlüssel
 auf trainierte Readouts bleibt offen.
+
+[Komprimiertes assoziatives Token-Training](https://github.com/SirGator/Nerva-Token/commit/ea83658)
+unterstützt jetzt feste Blockbreiten im Readout- und gemeinsamen
+Suffixtraining für beide Schreibregeln. Inferenz und Training
+verwenden dieselbe Projektion. Der Rückwärtslauf addiert zuerst
+die Gradienten von Query und Key, differenziert die
+L2-Normalisierung und verteilt den resultierenden Gradienten mit
+`BlockMean::backward` über die ursprünglichen Feature-Koordinaten.
+Ein kürzerer Endblock erhält den passenden Divisor. Bei einem
+Nullvektor wird der Normalisierungspfad festgehalten. Der direkte
+Value-Gradient fließt auch dann zurück.
+
+Zentrale Differenzen prüfen Blockbreiten eins, zwei und vier.
+Ein Suffixvergleich prüft beide Schreibregeln mit komprimierten
+Schlüsseln gegen die Streaming-Auswertung, stabile Synapsen-IDs
+und die Gewichtsupdates bei gemeinsamem Training. Die bestehende
+CPU-Studie mit Blockbreite eins reproduziert ihre CSV exakt.
