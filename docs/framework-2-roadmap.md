@@ -3019,3 +3019,11 @@ Wiederholungen und Wortstatistik werden für dieselbe
 Zeichenlänge ausgewertet. Das Prüfwerkzeug wurde mit der
 Ausgabe eines einzelnen realen Promptvergleichs validiert.
 [Auswertung der Greedy-Fortsetzungen](https://github.com/SirGator/Nerva-Token/blob/7a0e6c5/docs/benchmarks/scale-training.md)
+
+Für Verständlichkeit und Zusammenhang gibt es eine feste
+Bewertungsskala und einen verblindeten Bogen mit gemischter
+Fallreihenfolge und ausgeglichener Seitenzuordnung.
+Die Auswertung prüft die Vollständigkeit und ordnet die
+Bewertungen den Modellen erst am Ende zu. Die Bewertung
+des laufenden Small-Vergleichs steht aus.
+[Bewertungsprotokoll](https://github.com/SirGator/Nerva-Token/blob/84e1698/docs/benchmarks/scale-training.md)
