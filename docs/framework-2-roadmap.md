@@ -3042,3 +3042,12 @@ Small-CPU-Probe mit 192 Prompt- und 64 erzeugten Tokens
 sank die Generierungszeit im Median von 4,134 auf 0,173
 Sekunden. Die Fortsetzungen waren tokenidentisch.
 [CPU-Messung der Transformer-Referenz](https://github.com/SirGator/Nerva-Token/blob/ae475c5/docs/benchmarks/scale-training.md)
+
+Der vollständige Vergleich von NERVA Small und Transformer
+auf 24 Testprompts ist veröffentlicht. Beide trafen ein
+vorgegebenes Erstwort. NERVA wiederholte 121 von 1.464
+Zeichen-Vierergruppen, die Referenz 335. Bei Seed 17
+erzielte NERVA zudem auf beiden Testbüchern den
+niedrigeren Verlust. Die verblindete Textbewertung
+steht aus.
+[Small-Fortsetzungen und Messwerte](https://github.com/SirGator/Nerva-Token/blob/4599d37/docs/benchmarks/scale-training.md)
