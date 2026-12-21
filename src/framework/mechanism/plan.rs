@@ -9,6 +9,17 @@ use std::{
     num::NonZeroUsize,
 };
 
+mod trace;
+use trace::Recorder;
+pub use trace::{PlanTrace, TraceEvent, ValueSource};
+
+type TraceRecorder<M> = Option<Recorder<<M as Mechanism>::Output, <M as Mechanism>::State>>;
+type Recording<M> = (
+    <M as Mechanism>::Output,
+    PlanTrace<<M as Mechanism>::Output, <M as Mechanism>::State>,
+);
+type Signal<M> = (<M as Mechanism>::Output, ValueSource);
+
 /// A call name also names its state slot. Repeated calls to the same name
 /// share that slot. Register different names for independent slots.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -148,8 +159,8 @@ enum Node {
     Call(usize),
     Sequence(Vec<Self>),
     Repeat(NonZeroUsize, Box<Self>),
-    Branch(usize, Box<Self>, Box<Self>),
-    Parallel(usize, Vec<Self>),
+    Branch(usize, String, Box<Self>, Box<Self>),
+    Parallel(usize, String, Vec<Self>),
 }
 
 impl Node {
@@ -158,12 +169,12 @@ impl Node {
             Self::Call(slot) => {
                 slots.insert(*slot);
             }
-            Self::Sequence(nodes) | Self::Parallel(_, nodes) => {
+            Self::Sequence(nodes) | Self::Parallel(_, _, nodes) => {
                 for node in nodes {
                     node.collect_slots(slots);
                 }
             }
-            Self::Branch(_, yes, no) => {
+            Self::Branch(_, _, yes, no) => {
                 yes.collect_slots(slots);
                 no.collect_slots(slots);
             }
@@ -182,6 +193,7 @@ struct ParallelPlan<'a, M: Mechanism> {
 pub struct Plan<'a, M: Mechanism> {
     root: Node,
     slots: Vec<&'a M>,
+    slot_names: Vec<String>,
     predicates: Vec<&'a Predicate<'a, M>>,
     parallel: Option<ParallelPlan<'a, M>>,
     mode: ExecutionMode,
@@ -254,11 +266,13 @@ where
             call_budget,
             names: BTreeMap::new(),
             slots: Vec::new(),
+            slot_names: Vec::new(),
         };
         let (root, calls) = compiler.node(spec, 1)?;
         Ok(Self {
             root,
             slots: compiler.slots,
+            slot_names: compiler.slot_names,
             predicates: compiler.resolved_predicates,
             parallel: parallel.map(|support| ParallelPlan {
                 joins: compiler.resolved_joins,
@@ -302,6 +316,7 @@ struct Compiler<'a, 's, M: Mechanism> {
     call_budget: usize,
     names: BTreeMap<&'s str, usize>,
     slots: Vec<&'a M>,
+    slot_names: Vec<String>,
 }
 
 impl<'s, M: Mechanism> Compiler<'_, 's, M> {
@@ -325,6 +340,7 @@ impl<'s, M: Mechanism> Compiler<'_, 's, M> {
                 let slot = *self.names.entry(name).or_insert_with(|| {
                     let slot = self.slots.len();
                     self.slots.push(mechanism);
+                    self.slot_names.push(name.clone());
                     slot
                 });
                 (Node::Call(slot), 1)
@@ -361,7 +377,10 @@ impl<'s, M: Mechanism> Compiler<'_, 's, M> {
                     .max(no_calls)
                     .checked_add(1)
                     .ok_or(PlanError::CallBudgetExceeded)?;
-                (Node::Branch(index, Box::new(yes), Box::new(no)), calls)
+                (
+                    Node::Branch(index, predicate.clone(), Box::new(yes), Box::new(no)),
+                    calls,
+                )
             }
             PlanSpec::Parallel { branches, join } => {
                 if branches.is_empty() {
@@ -385,17 +404,14 @@ impl<'s, M: Mechanism> Compiler<'_, 's, M> {
                     let mut slots = BTreeSet::new();
                     node.collect_slots(&mut slots);
                     if let Some(shared) = slots.intersection(&all_slots).next() {
-                        let name = self
-                            .names
-                            .iter()
-                            .find_map(|(&name, slot)| (slot == shared).then_some(name))
-                            .expect("every slot has a name");
-                        return Err(PlanError::SharedParallelSlot(name.to_owned()));
+                        return Err(PlanError::SharedParallelSlot(
+                            self.slot_names[*shared].clone(),
+                        ));
                     }
                     all_slots.append(&mut slots);
                     nodes.push(node);
                 }
-                (Node::Parallel(index, nodes), calls)
+                (Node::Parallel(index, join.clone(), nodes), calls)
             }
             PlanSpec::Repeat { count, body } => {
                 let (node, calls) = self.node(body, depth + 1)?;
@@ -429,9 +445,50 @@ where
     M::Output: Borrow<M::Input>,
 {
     pub fn run(&mut self, input: M::Output) -> Result<M::Output, InstanceError<M::Error>> {
+        self.run_with_recorder(input, &mut None)
+            .map(|(output, _)| output)
+    }
+
+    /// Record the path actually executed, with cloned snapshots of input,
+    /// produced values and predecessor states. Publication remains atomic
+    /// with respect to the session's state.
+    pub fn run_recorded(
+        &mut self,
+        input: M::Output,
+    ) -> Result<Recording<M>, InstanceError<M::Error>>
+    where
+        M::Output: Clone,
+        M::State: Clone,
+    {
+        let mut recorder = Some(Recorder {
+            trace: PlanTrace {
+                input: input.clone(),
+                events: Vec::new(),
+                output: ValueSource::Input,
+            },
+            previous_calls: vec![None; self.states.len()],
+            copy_value: M::Output::clone,
+            copy_state: M::State::clone,
+        });
+        let (output, source) = self.run_with_recorder(input, &mut recorder)?;
+        let mut trace = recorder.expect("recording enabled").trace;
+        trace.output = source;
+        Ok((output, trace))
+    }
+
+    fn run_with_recorder(
+        &mut self,
+        input: M::Output,
+        recorder: &mut TraceRecorder<M>,
+    ) -> Result<Signal<M>, InstanceError<M::Error>> {
         let mut pending = Vec::with_capacity(self.states.len());
         pending.resize_with(self.states.len(), || None);
-        let output = self.evaluate(&self.plan.root, input, &mut pending)?;
+        let output = self.evaluate(
+            &self.plan.root,
+            (input, ValueSource::Input),
+            &mut pending,
+            recorder,
+        )?;
         for (state, replacement) in self.states.iter_mut().zip(pending) {
             if let Some(replacement) = replacement {
                 *state = replacement;
@@ -448,44 +505,87 @@ where
     fn evaluate(
         &self,
         node: &Node,
-        mut input: M::Output,
+        mut input: Signal<M>,
         pending: &mut [Option<M::State>],
-    ) -> Result<M::Output, InstanceError<M::Error>> {
+        recorder: &mut TraceRecorder<M>,
+    ) -> Result<Signal<M>, InstanceError<M::Error>> {
         match node {
             Node::Call(index) => {
                 let mechanism = self.plan.slots[*index];
                 check_effects(mechanism, self.plan.mode)?;
                 let state = pending[*index].as_ref().unwrap_or(&self.states[*index]);
                 let (output, next) = mechanism
-                    .transition(input.borrow(), state)
+                    .transition(input.0.borrow(), state)
                     .map_err(InstanceError::Mechanism)?;
+                let source = if let Some(recorder) = recorder {
+                    let previous_call =
+                        recorder.previous_calls[*index].replace(recorder.trace.events.len());
+                    recorder.push(TraceEvent::Call {
+                        name: self.plan.slot_names[*index].clone(),
+                        input: input.1,
+                        previous_call,
+                        previous_state: (recorder.copy_state)(state),
+                        output: (recorder.copy_value)(&output),
+                    })
+                } else {
+                    ValueSource::Input
+                };
                 pending[*index] = Some(next);
-                Ok(output)
+                Ok((output, source))
             }
             Node::Sequence(nodes) => {
                 for node in nodes {
-                    input = self.evaluate(node, input, pending)?;
+                    input = self.evaluate(node, input, pending, recorder)?;
                 }
                 Ok(input)
             }
-            Node::Branch(predicate, yes, no) => {
-                let select = self.plan.predicates[*predicate](input.borrow())
+            Node::Branch(predicate, name, yes, no) => {
+                let select = self.plan.predicates[*predicate](input.0.borrow())
                     .map_err(InstanceError::Mechanism)?;
-                self.evaluate(if select { yes } else { no }, input, pending)
+                if let Some(recorder) = recorder {
+                    recorder.push(TraceEvent::Decision {
+                        predicate: name.clone(),
+                        input: input.1,
+                        selected: select,
+                    });
+                }
+                self.evaluate(if select { yes } else { no }, input, pending, recorder)
             }
-            Node::Parallel(join, nodes) => {
+            Node::Parallel(join, name, nodes) => {
                 let parallel = self.plan.parallel.as_ref().expect("compiled with joins");
                 let (last, prefix) = nodes.split_last().expect("validated nonempty branches");
                 let mut outputs = Vec::with_capacity(nodes.len());
+                let mut sources = Vec::new();
                 for node in prefix {
-                    outputs.push(self.evaluate(node, (parallel.duplicate)(&input), pending)?);
+                    let (value, source) = self.evaluate(
+                        node,
+                        ((parallel.duplicate)(&input.0), input.1),
+                        pending,
+                        recorder,
+                    )?;
+                    outputs.push(value);
+                    if recorder.is_some() {
+                        sources.push(source);
+                    }
                 }
-                outputs.push(self.evaluate(last, input, pending)?);
-                parallel.joins[*join](outputs).map_err(InstanceError::Mechanism)
+                let (value, source) = self.evaluate(last, input, pending, recorder)?;
+                outputs.push(value);
+                let output = parallel.joins[*join](outputs).map_err(InstanceError::Mechanism)?;
+                let source = if let Some(recorder) = recorder {
+                    sources.push(source);
+                    recorder.push(TraceEvent::Join {
+                        name: name.clone(),
+                        inputs: sources,
+                        output: (recorder.copy_value)(&output),
+                    })
+                } else {
+                    ValueSource::Input
+                };
+                Ok((output, source))
             }
             Node::Repeat(count, body) => {
                 for _ in 0..count.get() {
-                    input = self.evaluate(body, input, pending)?;
+                    input = self.evaluate(body, input, pending, recorder)?;
                 }
                 Ok(input)
             }

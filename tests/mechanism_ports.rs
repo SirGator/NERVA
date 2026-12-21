@@ -67,7 +67,20 @@ fn different_branch_outputs_feed_a_typed_join_and_keep_transactional_state() {
             "join failed"
         )))
     );
-    assert_eq!(&*session.run(5).unwrap(), "5:0/5");
+    let (output, trace) = session.run_recorded(5).unwrap();
+    assert_eq!(&*output, "5:0/5");
+    assert_eq!(
+        trace
+            .value(trace.output_source())
+            .unwrap()
+            .downcast_ref::<String>(),
+        Some(output.as_ref())
+    );
+    let nerva::framework::mechanism::TraceEvent::Call { previous_state, .. } = &trace.events()[1]
+    else {
+        panic!("branch call missing from trace");
+    };
+    assert_eq!(previous_state.downcast_ref::<u32>(), Some(&0));
     assert_eq!(&*session.run(6).unwrap(), "6:1/6");
     assert_eq!(&*plan.session().unwrap().run(7).unwrap(), "7:0/7");
     session.reset().unwrap();

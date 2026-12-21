@@ -2,7 +2,7 @@
 
 use super::{
     Effects, ExecutionMode, InstanceError, Join, Mechanism, Plan, PlanError, PlanSession, PlanSpec,
-    Predicate, RegistrationError, Registry,
+    PlanTrace, Predicate, RegistrationError, Registry,
 };
 use std::{
     any::{Any, TypeId, type_name},
@@ -15,7 +15,10 @@ use std::{
 };
 
 type Value = Rc<dyn Any>;
-type State = Box<dyn Any>;
+type State = Rc<dyn Any>;
+
+/// Heterogeneous snapshots retain concrete Rust types for checked downcasts.
+pub type TypedPlanTrace = PlanTrace<Rc<dyn Any>, Rc<dyn Any>>;
 
 /// Execution errors from mechanisms, predicates and joins in a typed plan.
 #[derive(Debug, PartialEq, Eq)]
@@ -93,7 +96,7 @@ where
 
     fn initial_state(&self) -> Result<State, Self::Error> {
         let state = self.0.initial_state().map_err(PortRunError::Operation)?;
-        Ok(Box::new(state))
+        Ok(Rc::new(state))
     }
 
     fn transition(&self, input: &Value, state: &State) -> Result<(Value, State), Self::Error> {
@@ -103,7 +106,7 @@ where
             .0
             .transition(input.borrow(), state)
             .map_err(PortRunError::Operation)?;
-        Ok((Rc::new(output), Box::new(next)))
+        Ok((Rc::new(output), Rc::new(next)))
     }
 }
 
@@ -305,6 +308,17 @@ impl<I: 'static, O: 'static, E> TypedSession<'_, '_, '_, I, O, E> {
             .run(Rc::new(input))?
             .downcast()
             .map_err(|_| InstanceError::Mechanism(PortRunError::InvalidType))
+    }
+
+    pub fn run_recorded(
+        &mut self,
+        input: I,
+    ) -> Result<(Rc<O>, TypedPlanTrace), InstanceError<PortRunError<E>>> {
+        let (output, trace) = self.session.run_recorded(Rc::new(input))?;
+        let output = output
+            .downcast()
+            .map_err(|_| InstanceError::Mechanism(PortRunError::InvalidType))?;
+        Ok((output, trace))
     }
 
     pub fn reset(&mut self) -> Result<(), InstanceError<PortRunError<E>>> {

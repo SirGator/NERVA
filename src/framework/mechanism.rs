@@ -210,10 +210,13 @@ mod normalization;
 pub use normalization::AffineNormalization;
 
 mod plan;
-pub use plan::{Join, Plan, PlanDocument, PlanError, PlanSession, PlanSpec, Predicate};
+pub use plan::{
+    Join, Plan, PlanDocument, PlanError, PlanSession, PlanSpec, PlanTrace, Predicate, TraceEvent,
+    ValueSource,
+};
 
 mod ports;
-pub use ports::{PortRegistry, PortRunError, TypedPlan, TypedSession};
+pub use ports::{PortRegistry, PortRunError, TypedPlan, TypedPlanTrace, TypedSession};
 
 mod memory;
 pub use memory::{KeyValueRow, MemoryError, MemoryState, MultiScaleGradients, MultiScaleMemory};

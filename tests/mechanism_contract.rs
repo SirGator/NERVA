@@ -423,3 +423,101 @@ fn versioned_plan_round_trip_requires_local_validation() {
     let plan = Plan::compile(spec, &registry, mode, 2).unwrap();
     assert_eq!(plan.session().unwrap().run(4), Ok(8));
 }
+
+#[test]
+fn recorded_plan_links_the_chosen_path_repeat_state_and_join_inputs() {
+    use nerva::framework::mechanism::{Join, Plan, PlanSpec, Predicate, TraceEvent, ValueSource};
+    use std::num::NonZeroUsize;
+
+    let mut registry = Registry::default();
+    for name in ["a", "b", "skipped"] {
+        registry
+            .register(name.into(), Accumulator(Effects::default()))
+            .unwrap();
+    }
+    let mut predicates: Registry<Box<Predicate<'_, Accumulator>>> = Registry::default();
+    predicates
+        .register("odd".into(), Box::new(|value| Ok(value % 2 == 1)))
+        .unwrap();
+    let mut joins: Registry<Box<Join<'_, Accumulator>>> = Registry::default();
+    joins
+        .register(
+            "sum".into(),
+            Box::new(|values| {
+                values.into_iter().try_fold(0u8, |sum, value| {
+                    sum.checked_add(value).ok_or("sum overflow")
+                })
+            }),
+        )
+        .unwrap();
+    let spec = PlanSpec::Parallel {
+        branches: vec![
+            PlanSpec::Branch {
+                predicate: "odd".into(),
+                when_true: Box::new(PlanSpec::Repeat {
+                    count: NonZeroUsize::new(2).unwrap(),
+                    body: Box::new(PlanSpec::Call("a".into())),
+                }),
+                when_false: Box::new(PlanSpec::Call("skipped".into())),
+            },
+            PlanSpec::Call("b".into()),
+        ],
+        join: "sum".into(),
+    };
+    let mode = ExecutionMode::TokenInference;
+    let plan =
+        Plan::compile_with_joins(&spec, &registry, Some(&predicates), &joins, mode, 5).unwrap();
+    let mut session = plan.session().unwrap();
+    let (output, trace) = session.run_recorded(3).unwrap();
+    assert_eq!(output, 9);
+    use TraceEvent::{Call, Decision, Join as JoinEvent};
+    use ValueSource::{Event, Input};
+    assert_eq!(
+        trace.events(),
+        &[
+            Decision {
+                predicate: "odd".into(),
+                input: Input,
+                selected: true
+            },
+            Call {
+                name: "a".into(),
+                input: Input,
+                previous_call: None,
+                previous_state: 0,
+                output: 3
+            },
+            Call {
+                name: "a".into(),
+                input: Event(1),
+                previous_call: Some(1),
+                previous_state: 3,
+                output: 6
+            },
+            Call {
+                name: "b".into(),
+                input: Input,
+                previous_call: None,
+                previous_state: 0,
+                output: 3
+            },
+            JoinEvent {
+                name: "sum".into(),
+                inputs: vec![Event(2), Event(3)],
+                output: 9
+            },
+        ]
+    );
+    assert_eq!(trace.output_source(), Event(4));
+    assert_eq!(trace.value(Input), Some(&3));
+    assert_eq!(trace.value(Event(0)), None);
+    assert_eq!(trace.value(trace.output_source()), Some(&output));
+
+    assert_eq!(
+        session.run_recorded(128),
+        Err(InstanceError::Mechanism("sum overflow"))
+    );
+    let mut reference = plan.session().unwrap();
+    assert_eq!(reference.run(3), Ok(9));
+    assert_eq!(session.run(2), reference.run(2));
+}

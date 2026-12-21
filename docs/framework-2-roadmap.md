@@ -14,7 +14,7 @@ gemeinsamen Stand fest.
 | 4 | Zell-, Synapsen-, Routing- und Topologievarianten | Bestehende Varianten erfasst |
 | 5 | Austauschbare Gedächtnisfamilien | Mehrskaliger State-Space-Speicher, gemeinsames KV-Fenster und lineares assoziatives Gedächtnis implementiert |
 | 6 | Attention, Selektion, Kompression, Rekonstruktion und Fusion | Vorhandene Tensorpfade erfasst |
-| 7 | Kombinierbare Lern-, Entwicklungs- und Phasenregeln | Begrenzte Rückwärtsausführung und SGD für zwei Speicher, planweite Integration offen |
+| 7 | Kombinierbare Lern-, Entwicklungs- und Phasenregeln | Rückwärtsausführung und SGD für zwei Speicher, Vorwärtsprotokoll für Pläne umgesetzt |
 | 8 | Kompositionsalgebra, Kompatibilität, Stabilität, Terminierung, Gradientenfluss, Informationsverlust und Kosten in Lean | Vorhandene Beweisfamilien erfasst |
 | 9 | Wirkungen, Nebenwirkungen, Wechselwirkungen und Trade-offs | Bestehende Versuche als Referenz |
 | 10 | Reproduzierbare Generierung, Ablationen und Pareto-Optimierung | Automatisierte Generierung und Auswertung offen |
@@ -252,5 +252,20 @@ Ein synthetischer Lerntest prüft, dass der Fehler eines verzögerten
 Zielwerts sinkt. Weitere Tests prüfen beide Projektionsgrenzen und den
 Umgang mit ungültigen Gradienten.
 
-Für deklarative Pläne bleiben die Aufzeichnung mehrerer Mechanismen
-und die automatische Zuordnung der Gradienten zu ihren Parametern offen.
+`run_recorded` protokolliert den Vorwärtslauf eines deklarativen
+Plans über denselben Executor. Das Protokoll enthält Eingabequellen,
+ausgewählte Zweige, registrierte Aufrufe mit Vorgängerzuständen und
+die geordneten Eingaben jedes Joins. Wiederholte Aufrufe desselben
+Zustandsplatzes sind verknüpft. Die erste Verwendung eines Platzes
+verweist auf den Sitzungszustand am Beginn dieses Laufs.
+Ein fehlgeschlagener Lauf liefert kein Protokoll und veröffentlicht
+keinen der vorgemerkten Zustände.
+
+Für heterogene Pläne bleiben die konkreten Rust-Typen über
+geprüfte Downcasts zugänglich. Die Aufzeichnung ist optional.
+Sie klont Werte und Zustände des homogenen Plans, während die
+heterogene Referenz ihre unveränderlichen Snapshots über `Rc`
+teilt. Der Plancompiler begrenzt die Anzahl der Ereignisse bereits
+über das Aufrufbudget. Das automatische Rückwärtsrouting über
+diese Abhängigkeiten und die Zuordnung zu gemeinsam genutzten
+Parametern bleiben offen.
