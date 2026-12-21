@@ -1258,3 +1258,16 @@ beiden Ausführungsbudgets. Der native Pfad und der deklarative
 Plan lieferten im Integrationstest dieselben Sequenzberichte
 und generierten Token für alle sechs getesteten Kombinationen.
 [Token-Implementierung](https://github.com/SirGator/Nerva-Token/commit/76b7d4b)
+
+Die deklarative Token-Auswertung und Generierung unterstützen
+jetzt auch kausale Fenster-Attention. Der Plan nutzt
+`WindowMemory` und `WindowAttention` aus dem Framework.
+Ein eigener Token-Schritt wendet die vorhandenen Q/K/V-Skalen
+und optional RoPE an. Position und KV-Fenster sind Sessionzustand.
+Dichte Attention, Top-k und Auswahl per Restmassenbudget
+stehen mit demselben Backbone und denselben relativen
+Positionsbiases zur Verfügung. Der CPU-Integrationstest
+vergleicht Verlust und Trefferzahl mit der nativen Ausführung
+über mehrere Ringpufferumläufe, mit und ohne aktivierte
+Q/K/V-Skalen.
+[Token-Implementierung](https://github.com/SirGator/Nerva-Token/commit/c7ac178)
