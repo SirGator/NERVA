@@ -3035,3 +3035,10 @@ der Wiederherstellung aus einer gespeicherten Notiz. Ein
 gepaarter Vergleich von plastischem, eingefrorenem und
 zufälligem Arm unter dieser Aufgabe steht aus.
 [Zieltext-Aufgabe und Erfolgskriterien](https://github.com/SirGator/NERVA_Modell/blob/dc2b0cb/research/baby1_workbench/LONG_RUN.md)
+
+Die Transformer-Referenz berechnet bei Greedy-Generierung
+pro Token nur die letzte kausale Abfrage. In einer
+Small-CPU-Probe mit 192 Prompt- und 64 erzeugten Tokens
+sank die Generierungszeit im Median von 4,134 auf 0,173
+Sekunden. Die Fortsetzungen waren tokenidentisch.
+[CPU-Messung der Transformer-Referenz](https://github.com/SirGator/Nerva-Token/blob/ae475c5/docs/benchmarks/scale-training.md)
