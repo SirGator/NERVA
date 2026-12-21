@@ -1614,3 +1614,12 @@ Beschleunigungen bei 4,77× für 32 Neuronen und 4,80× für 256
 Neuronen. Bei nur einer Fortsetzung lagen die Faktoren über alle
 getesteten Größen zwischen 1,00× und 1,02×.
 [Benchmark und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/3e9a23d/docs/benchmarks/declarative-branches-cpu.md)
+
+Der gleiche Präfix-Vergleich auf einer GeForce RTX 3060 liefert in
+allen 144 GPU-Messpaaren identische Fortsetzungen für getrennte
+Ausführung und Präfix-Wiederverwendung. Bei 64 Präfix-Tokens und
+16 Fortsetzungen war die Wiederverwendung 4,86× schneller bei 32
+Neuronen und 4,82× bei 256. Die CPU blieb für diese sequenziell
+ausgeführten Fortsetzungen in allen zwölf Messkonfigurationen
+schneller als CUDA.
+[Messprotokoll und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/b6ba44c/docs/benchmarks/declarative-branches-cpu.md#cuda-vergleich)
