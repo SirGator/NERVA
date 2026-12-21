@@ -3101,3 +3101,13 @@ Verluste bis zur ausgegebenen Genauigkeit. Längere
 Zustandsführung allein lieferte in dieser Probe keinen
 zusätzlichen Qualitätsgewinn.
 [Small-Kontextmessung](https://github.com/SirGator/Nerva-Token/blob/2262905/docs/benchmarks/scale-training.md)
+
+Baby-1 erreichte für Seed 90602 unter der stabilisierten
+Gastkonfiguration den gepaarten Zehn-Minuten-Checkpoint.
+Der plastische Arm nutzte drei Funktionen, der Zufallsarm
+zwölf. In der anschließenden Modellminute wählte der
+plastische Arm ausschließlich Auf- und Abwärtsbewegungen.
+Der Zufallsarm nutzte zehn zuvor beobachtete Funktionen
+erneut und vollendete eine Notizfolge. Die Einstundenläufe
+sind weiterhin in Arbeit.
+[Geprüfte Baby-1-Messpunkte für Exploration und Wiederverwendung](https://github.com/SirGator/NERVA_Modell/blob/73277ea/research/baby1_workbench/LONG_RUN.md)
