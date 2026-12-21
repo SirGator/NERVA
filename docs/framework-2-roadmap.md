@@ -1923,3 +1923,18 @@ prüft die verbleibenden Paare für drei Startwerte über 32 Schritte.
 `lake build Token` und die drei Tests der Architektursuche bestanden.
 Die Aussage gilt für das skalare Modell ohne Eingabe.
 [Lean-Beweis](https://github.com/SirGator/NERVA_Math/commit/63ad1fe)
+
+Für gekoppelte lineare Zustände prüft Rust ganze
+Koeffizientenintervalle. Pro Matrixzeile summiert es die jeweils
+größeren Beträge der Intervallgrenzen. Liegt das Zeilenmaximum
+unter eins, zertifiziert es die gesamte Familie. Lean beweist
+aus dieser Schranke den geometrischen Zustandsabfall, auch wenn
+die Matrix innerhalb derselben Intervalle zwischen Schritten
+wechselt. Der Rust-Test wechselt durch alle 16 Eckmatrizen eines
+gekoppelten Beispiels und prüft das Zertifikat mit Faktor 0,75.
+Eine stabile nilpotente Matrix erhält bewusst das Ergebnis
+`Inconclusive`, da die Schranke nur hinreichend ist. Leere
+Intervalle werden als ungültig gemeldet. Die Aussage gilt für
+homogene lineare Zustandsübergänge. `lake build Token` und die
+vier Tests der Architektursuche bestanden.
+[Lean-Beweis](https://github.com/SirGator/NERVA_Math/commit/ed2f13d)

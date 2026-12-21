@@ -90,3 +90,46 @@ fn scalar_stability_interval_matches_exact_multiplier_and_excludes_boundaries() 
         Some(i64::MIN + 1..=i64::MIN + 1)
     );
 }
+
+#[test]
+fn interval_certificate_bounds_every_corner_and_preserves_inconclusive_cases() {
+    use nerva::experiment::architecture_search::{
+        IntervalContraction, interval_matrix_contraction,
+    };
+    use std::{num::NonZeroU32, ops::RangeInclusive};
+
+    let scale = NonZeroU32::new(8).unwrap();
+    let bounds = [[2..=4, -2..=1], [-1..=0, 3..=4]];
+    assert_eq!(
+        interval_matrix_contraction(&bounds, scale),
+        IntervalContraction::Certified { factor_ticks: 6 },
+    );
+    let mut state = [1.0_f64, -1.0];
+    for step in 0..32_u32 {
+        // Cycle through every endpoint combination, changing matrices in place.
+        let coefficients: [[f64; 2]; 2] = std::array::from_fn(|i| {
+            std::array::from_fn(|j| {
+                let interval = &bounds[i][j];
+                let tick = if step & (1 << (i * 2 + j)) == 0 {
+                    *interval.start()
+                } else {
+                    *interval.end()
+                };
+                tick as f64 / f64::from(scale.get())
+            })
+        });
+        state = coefficients.map(|row| row[0] * state[0] + row[1] * state[1]);
+        assert!(state.into_iter().all(|value| value.abs() <= 0.75_f64.powi(step as i32 + 1)));
+    }
+    // This matrix squares to zero even though the row bound is two.
+    let nilpotent = [[8..=8, 8..=8], [-8..=-8, -8..=-8]];
+    assert_eq!(interval_matrix_contraction(&nilpotent, scale), IntervalContraction::Inconclusive);
+    assert_eq!(
+        interval_matrix_contraction(&[[RangeInclusive::new(2, 1)]], scale),
+        IntervalContraction::InvalidInterval,
+    );
+    assert_eq!(
+        interval_matrix_contraction(&[[i64::MIN..=0]], scale),
+        IntervalContraction::Inconclusive,
+    );
+}

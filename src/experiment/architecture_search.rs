@@ -188,3 +188,36 @@ pub fn scalar_stable_inhibition(
     }
     Some(i64::try_from(lower).ok()?..=i64::try_from(upper).ok()?)
 }
+
+/// Result of checking a square interval matrix for strict contraction.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IntervalContraction {
+    InvalidInterval,
+    /// The row bound is at least one. Stability remains undecided.
+    Inconclusive,
+    /// The infinity-norm bound is this numerator divided by the tick scale.
+    Certified { factor_ticks: u32 },
+}
+
+/// Certify an entire family of linear state transitions. Each coefficient
+/// interval contains integer ticks on the same positive scale. The bound
+/// also applies when a different matrix in the family is used at each step.
+pub fn interval_matrix_contraction<const N: usize>(
+    matrix: &[[std::ops::RangeInclusive<i64>; N]; N],
+    ticks_per_unit: std::num::NonZeroU32,
+) -> IntervalContraction {
+    if matrix.iter().flatten().any(std::ops::RangeInclusive::is_empty) {
+        return IntervalContraction::InvalidInterval;
+    }
+    let factor = matrix.iter()
+        .map(|row| row.iter().map(|interval| {
+            u128::from(interval.start().unsigned_abs().max(interval.end().unsigned_abs()))
+        }).sum::<u128>())
+        .max()
+        .unwrap_or(0);
+    if factor < u128::from(ticks_per_unit.get()) {
+        IntervalContraction::Certified { factor_ticks: factor as u32 }
+    } else {
+        IntervalContraction::Inconclusive
+    }
+}
