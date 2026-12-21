@@ -780,3 +780,20 @@ ursprünglichen quadrierten euklidischen Distanz. Die Aussage
 gilt auch bei wechselnden Schlüsseln und Values, solange beide
 Speicher dieselben Eingaben erhalten. Ein Rust-Regressionstest
 prüft die Schranke mit drei aufeinanderfolgenden Schreibvorgängen.
+
+[NERVA Token](https://github.com/SirGator/Nerva-Token/commit/83a0471)
+unterstützt beide assoziativen Schreibregeln in
+`associative_memory_session`, `greedy_with_associative_memory`
+und der Suffixauswertung. Der Readout schreibt zuerst die
+aktuellen Features als Value. Query und Key sind dieselben
+L2-normalisierten Features. Ein Nullvektor liefert einen
+Nullschlüssel. Anschließend interpoliert die Sitzung das
+assoziative Ergebnis mit dem bisherigen Readout vor dem
+vorhandenen Vokabular-Head. Bei Breite d hält der
+Sitzungsspeicher d² Skalare unabhängig von der Sequenzlänge.
+
+Tests vergleichen beide Regeln mit dem Framework-Übergang,
+prüfen Reset, reproduzierbare Generierung und stabile
+Backbone-Topologie und -Gewichte. Der Token-Pfad führt diesen
+Speicher auf der CPU aus. Das assoziative Token-Training
+und Qualitätsvergleiche mit trainierten Readouts stehen aus.
