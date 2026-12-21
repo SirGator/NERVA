@@ -1476,3 +1476,15 @@ bestätigt einen fallenden Testzielwert nach einem SGD-Schritt.
 Die live gehaltene Modellaktivität und der Zufallsstrom
 bleiben beim Fit unverändert.
 [Token-Implementierung](https://github.com/SirGator/Nerva-Token/commit/f2cfb9f)
+
+Der Gate-Fit wurde auf fünf Seeds und drei Kopierverzögerungen
+mit getrennten Trainings-, Validierungs- und Testsequenzen
+gemessen. Zwanzig zusätzliche SGD-Updates an Zentrum und
+Breite senkten den Trainingsverlust in allen 15 Läufen.
+Der mittlere Testverlust verbesserte sich gegenüber der
+kalibrierten Initialisierung nur bei Verzögerung 64 geringfügig.
+Die durchschnittliche Trefferquote blieb gleich. Feste
+Mischung und ständig aktiver Speicher erzielten weiterhin
+den geringeren mittleren Testverlust. Zwei Release-Läufe
+reproduzierten die Qualitätsmetriken aller 180 Ergebniszeilen.
+[Messprotokoll und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/0bcbd34/docs/benchmarks/declarative-context-routed.md#trainiertes-weiches-gate)
