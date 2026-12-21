@@ -1780,3 +1780,19 @@ beide in 100 von 744 Paaren, das Delta-Gedächtnis in 85 und der
 Backbone in 60. Bei umgekehrter Paarreihenfolge bleibt der
 Attention-Wert bei 100. Die Mehrheit der Paare bleibt ungelöst.
 [Versuch, Unit-Test und Rohdaten](https://github.com/SirGator/Nerva-Token/commit/1ea8e64)
+
+Der typisierte Adapter `AssociationEvents` hält einen Schlüssel
+bis zum passenden Wertereignis und erzeugt erst dann einen
+Schreibzugriff auf den bestehenden assoziativen Speicher.
+Abfragen lesen aus dem Speicher und lassen den wartenden Schlüssel
+unverändert. Der Kompositionstest prüft fehlerhafte Ereignisse,
+Session-Verzweigung und Reset im Token-Inferenzmodus. Für die
+diskrete Ereigniswahl ist kein Pullback registriert.
+[Framework-Adapter und Tests](https://github.com/SirGator/NERVA/commit/d0d65f8)
+
+Die deterministische Abrufkontrolle nutzt explizite Ereignisrollen
+und One-Hot-Schlüssel. Beide Schreibregeln lösen jeweils sämtliche
+240 Einzelabfragen und 248 Abfragepaare auf beiden Testsplits.
+Das isoliert den Speicherzugriff von der Aufgabe, Ereignisrollen
+und geeignete Projektionen aus Daten zu lernen.
+[Experiment und Rohdaten](https://github.com/SirGator/Nerva-Token/commit/f392498)
