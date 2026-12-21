@@ -3180,3 +3180,12 @@ Intervall veröffentlichen. Ein CLI-Test setzte bei
 Update 2 fort und erzeugte nach Update 4 dasselbe
 Archiv wie der durchgehende Lauf.
 [Zwischencheckpoints der Referenz](https://github.com/SirGator/Nerva-Token/blob/ad7b8b1/docs/benchmarks/scale-training.md)
+
+Die modellgestützte Beurteilung der Medium-Fortsetzungen
+bei Seed 17 ergab für NERVA und Transformer im Mittel
+0,958 und 0,042 Punkte für Verständlichkeit sowie
+0,292 und 0,000 für Zusammenhang. Beide blieben
+unter der höchsten Stufe der Skala. Die Bewertung
+bezieht sich auf die Greedy-Stichprobe und stammt
+von einer einzelnen Bewertungsinstanz.
+[Medium-Bewertungsbogen und Ergebnisse](https://github.com/SirGator/Nerva-Token/blob/dfc54d5/docs/benchmarks/scale-training.md)
