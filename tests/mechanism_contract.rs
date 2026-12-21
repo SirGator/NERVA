@@ -284,6 +284,19 @@ fn branch_resolves_both_paths_and_advances_only_the_selected_state() {
     assert_eq!(session.run(5), Ok(8));
     assert_eq!(session.run(4), Ok(6));
 
+    let repeated = PlanSpec::Repeat {
+        count: std::num::NonZeroUsize::new(3).unwrap(),
+        body: Box::new(spec),
+    };
+    let repeated = Plan::compile_with_predicates(&repeated, &registry, &predicates, mode, 6)
+        .unwrap();
+    let (output, stats) = repeated.session().unwrap().run_profiled(3).unwrap();
+    assert_eq!(output, repeated.session().unwrap().run(3).unwrap());
+    assert_eq!(stats.calls, 6);
+    assert_eq!(stats.node_visits, 7);
+    assert_eq!(stats.decisions["odd"].when_true, 2);
+    assert_eq!(stats.decisions["odd"].when_false, 1);
+
     let invalid = PlanSpec::Branch {
         predicate: "odd".into(),
         when_true: Box::new(PlanSpec::Call("odd".into())),
@@ -370,8 +383,12 @@ fn parallel_branches_share_input_and_publish_state_after_join() {
     let plan = compile(&spec, 4).unwrap();
     assert_eq!(plan.calls_per_run(), 4);
     let mut session = plan.session().unwrap();
-    assert_eq!(session.run(3), Err(InstanceError::Mechanism("join failed")));
-    assert_eq!(session.run(2), Ok(8));
+    assert_eq!(session.run_profiled(3), Err(InstanceError::Mechanism("join failed")));
+    let (output, stats) = session.run_profiled(2).unwrap();
+    assert_eq!(output, 8);
+    assert_eq!(stats.calls, 4);
+    assert_eq!(stats.node_visits, 5);
+    assert!(stats.decisions.is_empty());
     assert_eq!(session.run(2), Ok(20));
     session.reset().unwrap();
     assert_eq!(session.run(2), Ok(8));

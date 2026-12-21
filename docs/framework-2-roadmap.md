@@ -1355,3 +1355,13 @@ Test prüft die Parität mit direkten Kontexten, wenn die
 Schwelle durchgehend denselben Zweig auswählt. Die diskrete
 Entscheidung ist in diesem Inferenzadapter nicht trainierbar.
 [Token-Implementierung](https://github.com/SirGator/Nerva-Token/commit/313851c)
+
+Homogene und typisierte Sessions bieten mit `run_profiled`
+eine Ausführung mit Zählern für tatsächliche Callback-Aufrufe,
+Interpreter-Knotenbesuche und Wahr/Falsch-Entscheidungen je
+registriertem Prädikat. Der Bericht hält keine Vorwärtswerte
+oder Zustandskopien. Er entsteht nur bei einem erfolgreichen
+Lauf. Damit lassen sich statische Obergrenzen mit den
+tatsächlich gewählten Routen vergleichen. Tests decken
+wiederholte Prädikate, Fork/Join, einen heterogenen
+Attention-Plan und Rollback bei einem Join-Fehler ab.

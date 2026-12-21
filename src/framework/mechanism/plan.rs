@@ -519,6 +519,38 @@ impl<'s, M: Mechanism> Compiler<'_, 's, M> {
     }
 }
 
+/// Counts from one successful plan run, excluding work inside callbacks.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PlanRunStats {
+    /// Completed mechanism, predicate and join calls.
+    pub calls: usize,
+    /// Interpreter node visits, saturating at `usize::MAX`.
+    pub node_visits: usize,
+    /// Branch decisions aggregated by the registered predicate name.
+    pub decisions: BTreeMap<String, BranchDecisions>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BranchDecisions {
+    pub when_true: usize,
+    pub when_false: usize,
+}
+
+impl PlanRunStats {
+    fn record_decision(&mut self, predicate: &str, selected: bool) {
+        let counts = if let Some(counts) = self.decisions.get_mut(predicate) {
+            counts
+        } else {
+            self.decisions.entry(predicate.to_owned()).or_default()
+        };
+        if selected {
+            counts.when_true += 1;
+        } else {
+            counts.when_false += 1;
+        }
+    }
+}
+
 /// Isolated state for one validated plan. A failed run discards its pending
 /// state transitions. External side effects remain the implementation's
 /// responsibility, as in the underlying mechanism contract.
@@ -539,8 +571,19 @@ where
     }
 
     pub fn run(&mut self, input: M::Output) -> Result<M::Output, InstanceError<M::Error>> {
-        self.run_with_recorder(input, &mut None)
+        self.run_inner(input, &mut None, &mut None)
             .map(|(output, _)| output)
+    }
+
+    /// Execute while counting callbacks, node visits and branch decisions.
+    /// The report retains no forward values or state snapshots.
+    pub fn run_profiled(
+        &mut self,
+        input: M::Output,
+    ) -> Result<(M::Output, PlanRunStats), InstanceError<M::Error>> {
+        let mut stats = Some(PlanRunStats::default());
+        let (output, _) = self.run_inner(input, &mut None, &mut stats)?;
+        Ok((output, stats.expect("profiling enabled")))
     }
 
     /// Record the path actually executed, with cloned snapshots of input,
@@ -564,16 +607,17 @@ where
             copy_value: M::Output::clone,
             copy_state: M::State::clone,
         });
-        let (output, source) = self.run_with_recorder(input, &mut recorder)?;
+        let (output, source) = self.run_inner(input, &mut recorder, &mut None)?;
         let mut trace = recorder.expect("recording enabled").trace;
         trace.output = source;
         Ok((output, trace))
     }
 
-    fn run_with_recorder(
+    fn run_inner(
         &mut self,
         input: M::Output,
         recorder: &mut TraceRecorder<M>,
+        stats: &mut Option<PlanRunStats>,
     ) -> Result<Signal<M>, InstanceError<M::Error>> {
         let mut pending = Vec::with_capacity(self.states.len());
         pending.resize_with(self.states.len(), || None);
@@ -582,6 +626,7 @@ where
             (input, ValueSource::Input),
             &mut pending,
             recorder,
+            stats,
         )?;
         for (state, replacement) in self.states.iter_mut().zip(pending) {
             if let Some(replacement) = replacement {
@@ -602,7 +647,14 @@ where
         mut input: Signal<M>,
         pending: &mut [Option<M::State>],
         recorder: &mut TraceRecorder<M>,
+        stats: &mut Option<PlanRunStats>,
     ) -> Result<Signal<M>, InstanceError<M::Error>> {
+        if let Some(stats) = stats {
+            stats.node_visits = stats.node_visits.saturating_add(1);
+            if matches!(node, Node::Call(_) | Node::Branch(..) | Node::Parallel(..)) {
+                stats.calls += 1;
+            }
+        }
         match node {
             Node::Call(index) => {
                 let mechanism = self.plan.slots[*index];
@@ -629,13 +681,16 @@ where
             }
             Node::Sequence(nodes) => {
                 for node in nodes {
-                    input = self.evaluate(node, input, pending, recorder)?;
+                    input = self.evaluate(node, input, pending, recorder, stats)?;
                 }
                 Ok(input)
             }
             Node::Branch(predicate, name, yes, no) => {
                 let select = self.plan.predicates[*predicate](input.0.borrow())
                     .map_err(InstanceError::Mechanism)?;
+                if let Some(stats) = stats {
+                    stats.record_decision(name, select);
+                }
                 if let Some(recorder) = recorder {
                     recorder.push(TraceEvent::Decision {
                         predicate: name.clone(),
@@ -643,7 +698,7 @@ where
                         selected: select,
                     });
                 }
-                self.evaluate(if select { yes } else { no }, input, pending, recorder)
+                self.evaluate(if select { yes } else { no }, input, pending, recorder, stats)
             }
             Node::Parallel(join, name, nodes) => {
                 let parallel = self.plan.parallel.as_ref().expect("compiled with joins");
@@ -656,13 +711,14 @@ where
                         ((parallel.duplicate)(&input.0), input.1),
                         pending,
                         recorder,
+                        stats,
                     )?;
                     outputs.push(value);
                     if recorder.is_some() {
                         sources.push(source);
                     }
                 }
-                let (value, source) = self.evaluate(last, input, pending, recorder)?;
+                let (value, source) = self.evaluate(last, input, pending, recorder, stats)?;
                 outputs.push(value);
                 let output = parallel.joins[*join](outputs).map_err(InstanceError::Mechanism)?;
                 let source = if let Some(recorder) = recorder {
@@ -679,7 +735,7 @@ where
             }
             Node::Repeat(count, body) => {
                 for _ in 0..count.get() {
-                    input = self.evaluate(body, input, pending, recorder)?;
+                    input = self.evaluate(body, input, pending, recorder, stats)?;
                 }
                 Ok(input)
             }

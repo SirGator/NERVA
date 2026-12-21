@@ -1,7 +1,7 @@
 //! Type-checked declarative composition over owned Rust port values.
 
 use super::{
-    Effects, ExecutionMode, InstanceError, Join, Mechanism, Plan, PlanBudget, PlanError, PlanSession, PlanSpec,
+    Effects, ExecutionMode, InstanceError, Join, Mechanism, Plan, PlanBudget, PlanError, PlanRunStats, PlanSession, PlanSpec,
     PlanTrace, Predicate, RegistrationError, Registry,
 };
 use std::{
@@ -437,6 +437,18 @@ impl<'p, 'r, 'a, I: 'static, O: 'static, E> TypedSession<'p, 'r, 'a, I, O, E> {
             .run(Rc::new(input))?
             .downcast()
             .map_err(|_| InstanceError::Mechanism(PortRunError::InvalidType))
+    }
+
+    /// Execute and return callback and branch counters without recording a tape.
+    pub fn run_profiled(
+        &mut self,
+        input: I,
+    ) -> Result<(Rc<O>, PlanRunStats), InstanceError<PortRunError<E>>> {
+        let (output, stats) = self.session.run_profiled(Rc::new(input))?;
+        let output = output
+            .downcast()
+            .map_err(|_| InstanceError::Mechanism(PortRunError::InvalidType))?;
+        Ok((output, stats))
     }
 
     pub fn run_recorded(

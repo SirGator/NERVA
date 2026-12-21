@@ -124,7 +124,11 @@ fn declarative_attention_branches_share_one_transactional_window() {
         key: vec![key],
         value: vec![value],
     };
-    assert_eq!(&*session.run(row(0.0, 2.0)).unwrap(), &[2.0]);
+    let (output, stats) = session.run_profiled(row(0.0, 2.0)).unwrap();
+    assert_eq!(output.as_slice(), [2.0]);
+    assert_eq!(stats.calls, 4);
+    assert_eq!(stats.node_visits, 6);
+    assert_eq!(stats.decisions["fixed"].when_false, 1);
     assert!(matches!(
         session.run(row(0.0, f32::NAN)),
         Err(InstanceError::Mechanism(PortRunError::Operation(
