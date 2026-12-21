@@ -2734,3 +2734,19 @@ Auswertungen liefern bytegleiche Rohdaten. Die
 Erstwortprobe misst die Übereinstimmung mit der
 Buchfortsetzung.
 [Versuchsplan und Fortsetzungen](https://github.com/SirGator/Nerva-Token/blob/d4afcee/docs/benchmarks/text-pilot.md#freie-fortsetzungen-mit-längerem-buchprompt)
+
+Die Readout-Fits unterstützen Präfixablation für
+Attention, projiziertes Delta- und Mehrskalen-Gedächtnis.
+Warme und kalte Arme bewerten dieselben Zieltokens.
+Im Prosalauf mit drei Seeds, je 256 Zusatzupdates und
+24 Präfixübergängen steigt die Trainingszeit bei Attention
+und Delta-Gedächtnis um rund 77 bis 80 Prozent. Der mittlere
+Testverlust steigt bei 24, 48 und 192 Vorhersagen zwischen
+Resets für beide Readouts. Bei 192 Vorhersagen erreicht
+Attention 1,94177 Nats pro Zeichen im kalten und 1,94584 im
+warmen Arm. Beim Delta-Gedächtnis sind es 1,95208 und
+1,95306. Seed 91 profitiert beim Delta-Gedächtnis vom
+Präfix. Freie Fortsetzungen enthalten mit warmem Präfix
+bei Attention weniger wiederholte Vierergruppen und
+beim Delta-Gedächtnis mehr.
+[Versuchsplan, Verluste und freie Fortsetzungen](https://github.com/SirGator/Nerva-Token/blob/e1a4721/docs/benchmarks/text-pilot.md#präfixtraining-mit-attention-und-delta-gedächtnis)
