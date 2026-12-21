@@ -3230,3 +3230,14 @@ die Sampling-Raten bei 1,32 und 2,30 Prozent.
 Beide Modelle trafen null von 72 erwarteten
 Erstwörtern.
 [Alle Medium-Sampling-Fortsetzungen](https://github.com/SirGator/Nerva-Token/blob/c7bb18d/docs/benchmarks/scale-training.md)
+
+Die gepaarte Small-Probe mit und ohne Zustandsreset
+ist abgeschlossen. Der Testverlust unterschied sich
+je Buch um weniger als 0,0001 Nats pro Token. Beide
+Arme zeigten an den geprüften Grenzen ab 16
+Historientokens dieselben Verluste bis zur
+ausgegebenen Genauigkeit. Die Folgeprobe vergleicht
+jetzt Mehrskalen-Gedächtnis und Fenster-Attention
+mit einer Nullmix-Kontrolle unter dem 256er-
+Trainingsbudget des Sprachmodells.
+[Small-Ergebnis und Readout-Versuchsplan](https://github.com/SirGator/Nerva-Token/blob/ef2f9f9/docs/benchmarks/scale-training.md)
