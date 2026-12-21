@@ -722,7 +722,26 @@ fn recorded_sequence_gradients_feed_the_existing_batch_optimizer() {
             BTreeMap::new(),
         )
         .unwrap();
+    let (replayed_outputs, checkpointed) = plan
+        .session()
+        .unwrap()
+        .record_checkpointed_sequence(vec![vec![2.0], vec![4.0]], 2, std::num::NonZeroUsize::MIN)
+        .unwrap();
+    assert_eq!(outputs, replayed_outputs);
+    let replayed = checkpointed
+        .backward(
+            vec![
+                Some(PortCotangent::new(vec![1.0_f32])),
+                Some(PortCotangent::new(vec![0.5_f32])),
+            ],
+            BTreeMap::new(),
+        )
+        .unwrap();
     let optimizer = Sgd::new(0.025).unwrap();
+    assert_eq!(
+        optimizer.update_plan_parameters(&parameters, &gradients.steps).unwrap(),
+        optimizer.update_plan_parameters(&parameters, &replayed.steps).unwrap(),
+    );
     let (_, reference) = run_batch(&parameters);
     assert_eq!(
         optimizer

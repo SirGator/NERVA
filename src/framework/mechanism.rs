@@ -218,7 +218,7 @@ pub use plan::{
 
 mod ports;
 pub use ports::{
-    CotangentError, PortCotangent, PortGradient, PortRegistry, PortRunError,
+    CheckpointedSequence, CotangentError, PlanReplayError, PortCotangent, PortGradient, PortRegistry, PortRunError,
     PlanSequenceError, RegisteredBackwardError, RegisteredCall, RegisteredCallGradients, RegisteredPlanGradients,
     RegisteredRecording, RegisteredSequence, RegisteredSequenceGradients, TypedPlan, TypedPlanTrace, TypedSession,
 };

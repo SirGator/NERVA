@@ -409,7 +409,7 @@ pub struct TypedSession<'p, 'r, 'a, I, O, E> {
     ports: PhantomData<fn(I) -> O>,
 }
 
-impl<'r, 'a, I: 'static, O: 'static, E> TypedSession<'_, 'r, 'a, I, O, E> {
+impl<'p, 'r, 'a, I: 'static, O: 'static, E> TypedSession<'p, 'r, 'a, I, O, E> {
     pub fn run(&mut self, input: I) -> Result<Rc<O>, InstanceError<PortRunError<E>>> {
         self.session
             .run(Rc::new(input))?
@@ -470,7 +470,162 @@ impl<'r, 'a, I: 'static, O: 'static, E> TypedSession<'_, 'r, 'a, I, O, E> {
         Ok((outputs, RegisteredSequence { recordings }))
     }
 
+    /// Record inputs and segment boundaries for deterministic replay.
+    /// Each segment retains its starting state. Intermediate values
+    /// are reconstructed during backward, one segment at a time.
+    /// Mechanisms must replay deterministically from the supplied
+    /// input and state, including any random generator state.
+    pub fn record_checkpointed_sequence(
+        &mut self,
+        inputs: Vec<I>,
+        step_limit: usize,
+        segment_size: std::num::NonZeroUsize,
+    ) -> CheckpointedSequenceRun<'p, 'r, 'a, O, E> {
+        if inputs.len() > step_limit {
+            return Err(PlanSequenceError::Limit {
+                requested: inputs.len(),
+                limit: step_limit,
+            });
+        }
+        let inputs: Vec<Value> = inputs
+            .into_iter()
+            .map(|input| Rc::new(input) as Value)
+            .collect();
+        let mut pending = self.session.fork();
+        let mut boundaries = Vec::new();
+        let mut outputs = Vec::with_capacity(inputs.len());
+        for (index, input) in inputs.iter().enumerate() {
+            if index.is_multiple_of(segment_size.get()) {
+                boundaries.push(pending.fork());
+            }
+            let output = pending
+                .run(Rc::clone(input))
+                .and_then(|output| {
+                    output
+                        .downcast()
+                        .map_err(|_| InstanceError::Mechanism(PortRunError::InvalidType))
+                })
+                .map_err(|error| PlanSequenceError::Step { index, error })?;
+            outputs.push(output);
+        }
+        self.session = pending;
+        Ok((
+            outputs,
+            CheckpointedSequence {
+                inputs,
+                boundaries,
+                segment_size,
+                pullbacks: self.pullbacks,
+            },
+        ))
+    }
+
     pub fn reset(&mut self) -> Result<(), InstanceError<PortRunError<E>>> {
         self.session.reset()
+    }
+}
+
+type CheckpointedSequenceRun<'p, 'r, 'a, O, E> = Result<
+    (Vec<Rc<O>>, CheckpointedSequence<'p, 'r, 'a, E>),
+    PlanSequenceError<InstanceError<PortRunError<E>>>,
+>;
+
+/// An input sequence plus snapshots of the state at segment boundaries.
+pub struct CheckpointedSequence<'p, 'r, 'a, E> {
+    inputs: Vec<Value>,
+    boundaries: Vec<PlanSession<'p, 'r, Erased<'a, E>>>,
+    segment_size: std::num::NonZeroUsize,
+    pullbacks: &'r Pullbacks<'a, E>,
+}
+
+#[derive(Debug)]
+pub enum PlanReplayError<E> {
+    Forward(InstanceError<PortRunError<E>>),
+    Backward(super::PlanBackwardError<RegisteredBackwardError<E>>),
+}
+
+impl<E: fmt::Display> fmt::Display for PlanReplayError<E> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Forward(error) => write!(formatter, "replay transition failed: {error}"),
+            Self::Backward(error) => write!(formatter, "replayed pullback failed: {error}"),
+        }
+    }
+}
+
+impl<E: Error + 'static> Error for PlanReplayError<E> {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Forward(error) => Some(error),
+            Self::Backward(error) => Some(error),
+        }
+    }
+}
+
+impl<E> CheckpointedSequence<'_, '_, '_, E> {
+    /// Number of saved starting states, excluding the live session state.
+    pub fn checkpoint_count(&self) -> usize {
+        self.boundaries.len()
+    }
+
+    /// Replay and differentiate segments from last to first. This does
+    /// not advance or reset the live session.
+    pub fn backward(
+        &self,
+        mut output_seeds: Vec<Option<PortCotangent>>,
+        mut final_states: BTreeMap<String, PortCotangent>,
+    ) -> Result<RegisteredSequenceGradients, PlanSequenceError<PlanReplayError<E>>> {
+        if output_seeds.len() != self.inputs.len() {
+            return Err(PlanSequenceError::SeedCount {
+                expected: self.inputs.len(),
+                actual: output_seeds.len(),
+            });
+        }
+        let mut steps = Vec::with_capacity(self.inputs.len());
+        let size = self.segment_size.get();
+        for (segment, (boundary, inputs)) in self
+            .boundaries
+            .iter()
+            .zip(self.inputs.chunks(size))
+            .enumerate()
+            .rev()
+        {
+            let start = segment * size;
+            let mut session = boundary.fork();
+            let mut recordings = Vec::with_capacity(inputs.len());
+            for (offset, input) in inputs.iter().enumerate() {
+                let (_, trace) = session.run_recorded(Rc::clone(input)).map_err(|error| {
+                    PlanSequenceError::Step {
+                        index: start + offset,
+                        error: PlanReplayError::Forward(error),
+                    }
+                })?;
+                recordings.push(RegisteredRecording {
+                    trace,
+                    pullbacks: self.pullbacks,
+                });
+            }
+            let gradients = RegisteredSequence { recordings }
+                .backward(output_seeds.split_off(start), final_states)
+                .map_err(|error| match error {
+                    PlanSequenceError::Step { index, error } => PlanSequenceError::Step {
+                        index: start + index,
+                        error: PlanReplayError::Backward(error),
+                    },
+                    PlanSequenceError::SeedCount { expected, actual } => {
+                        PlanSequenceError::SeedCount { expected, actual }
+                    }
+                    PlanSequenceError::Limit { requested, limit } => {
+                        PlanSequenceError::Limit { requested, limit }
+                    }
+                })?;
+            final_states = gradients.initial_states;
+            steps.extend(gradients.steps.into_iter().rev());
+        }
+        steps.reverse();
+        Ok(RegisteredSequenceGradients {
+            steps,
+            initial_states: final_states,
+        })
     }
 }

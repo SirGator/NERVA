@@ -960,3 +960,19 @@ den KV-Rückfluss über Ringpufferumläufe gegen zentrale
 Differenzen und die Gleichheit des SGD-Updates mit einzelnen
 Planaufzeichnungen. Die Aufzeichnung hält alle Schritt-Traces
 bis zum Rückwärtslauf im Speicher.
+
+`TypedSession::record_checkpointed_sequence` speichert Eingaben
+und Zustände an Segmentgrenzen. Im Rückwärtslauf rekonstruiert
+sie die Schritt-Traces jeweils eines Segments und reicht die
+Zustandsgradienten an das vorherige Segment weiter. Das Replay
+setzt voraus, dass Eingabe und gespeicherter Zustand die
+Ausführung eindeutig bestimmen, einschließlich des Zustands
+verwendeter Zufallsgeneratoren. Der Vorwärtslauf veröffentlicht
+seinen Zustand erst nach erfolgreichem Abschluss der Sequenz.
+Fehler melden den Schrittindex in der Gesamtsequenz.
+
+Tests vergleichen die KV-Ausgaben und Zustandsgradienten über
+Ringpufferumläufe für mehrere Segmentgrößen mit der vollständigen
+Aufzeichnung. Ein weiterer Vergleich prüft das SGD-Update.
+Die tatsächliche Speicherersparnis und die Kosten des Replay
+sind noch zu messen.

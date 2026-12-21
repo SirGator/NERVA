@@ -140,6 +140,14 @@ fn declarative_attention_branches_share_one_transactional_window() {
             limit: 0
         })
     ));
+    assert!(matches!(
+        session.record_checkpointed_sequence(
+            vec![row(0.0, 40.0), row(0.0, f32::NAN)],
+            2,
+            NonZeroUsize::MIN,
+        ),
+        Err(PlanSequenceError::Step { index: 1, .. })
+    ));
     assert_eq!(&*session.run(row(0.0, 4.0)).unwrap(), &[3.0]);
     assert_eq!(&*session.run(row(0.0, 8.0)).unwrap(), &[2.0]);
     assert_eq!(&*session.run(row(0.0, 16.0)).unwrap(), &[6.0]);
@@ -230,7 +238,7 @@ fn registered_attention_gradients_follow_surviving_cache_rows_across_runs() {
         let mut session = plan.session().unwrap();
         let make_inputs =
             |start: usize, end: usize| (start..end).map(|i| row(keys[i], values[i])).collect();
-        let (_, sequence) = session.record_sequence(make_inputs(0, 4), 4).unwrap();
+        let (outputs, sequence) = session.record_sequence(make_inputs(0, 4), 4).unwrap();
         assert!(matches!(
             sequence.backward(vec![], BTreeMap::new()),
             Err(PlanSequenceError::SeedCount {
@@ -238,15 +246,13 @@ fn registered_attention_gradients_follow_surviving_cache_rows_across_runs() {
                 actual: 0
             })
         ));
-        let gradients = sequence
-            .backward(
-                seeds
-                    .into_iter()
-                    .map(|seed| Some(PortCotangent::new(vec![seed])))
-                    .collect(),
-                BTreeMap::new(),
-            )
-            .unwrap();
+        let make_seeds = || {
+            seeds
+                .into_iter()
+                .map(|seed| Some(PortCotangent::new(vec![seed])))
+                .collect()
+        };
+        let gradients = sequence.backward(make_seeds(), BTreeMap::new()).unwrap();
         let analytical: Vec<_> = gradients
             .steps
             .iter()
@@ -258,6 +264,45 @@ fn registered_attention_gradients_follow_surviving_cache_rows_across_runs() {
                     .unwrap()
             })
             .collect();
+        for segment in [1, 2, 3, 5] {
+            let mut session = plan.session().unwrap();
+            let (replayed_output, replay) = session
+                .record_checkpointed_sequence(
+                    make_inputs(0, 4),
+                    4,
+                    NonZeroUsize::new(segment).unwrap(),
+                )
+                .unwrap();
+            assert_eq!(replayed_output, outputs);
+            assert_eq!(replay.checkpoint_count(), 4_usize.div_ceil(segment));
+            let replayed = replay.backward(make_seeds(), BTreeMap::new()).unwrap();
+            for (step, &expected) in replayed.steps.iter().zip(&analytical) {
+                assert_eq!(
+                    step.input
+                        .as_ref()
+                        .unwrap()
+                        .get::<WindowMemoryGradient>()
+                        .unwrap(),
+                    expected,
+                );
+            }
+            assert_eq!(
+                replayed.initial_states["cache"]
+                    .get::<WindowMemoryGradient>()
+                    .unwrap(),
+                gradients.initial_states["cache"]
+                    .get::<WindowMemoryGradient>()
+                    .unwrap(),
+            );
+            let failure = replay.backward(
+                vec![None, None, Some(PortCotangent::new(vec![1.0_f32; 2])), None],
+                BTreeMap::new(),
+            );
+            assert!(matches!(
+                failure,
+                Err(PlanSequenceError::Step { index: 2, .. })
+            ));
+        }
         let state = gradients.initial_states;
         assert_eq!(
             analytical[0],
