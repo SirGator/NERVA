@@ -3307,3 +3307,12 @@ Prozessabtastung sichtbare GPU-Belegung lag bei
 138 MiB je Profil. Eine getrennte Messung der
 Backbone- und Projektionszeiten läuft.
 [CPU-/CUDA-Messwerte und Komponentenprofil](https://github.com/SirGator/Nerva-Token/blob/3c30710/docs/benchmarks/scale-training.md)
+
+Die erste Minute mit nativer Baby-1-Motoranpassung ist
+geprüft. Blockierte Bewegungen sanken von 2.451 auf
+fünf, sichtbare Aufrufe stiegen von eins auf 1.036.
+Vier Funktionen wurden sichtbar genutzt, davon
+entfielen 1.020 Aufrufe auf Farben. Die Messung
+liegt vor dem ersten Positionswechsel und prüft
+noch keine spätere Wiederverwendung.
+[Gepaarte Baby-1-Messung mit Motoranpassung](https://github.com/SirGator/NERVA_Modell/blob/e6916c1/research/baby1_workbench/LONG_RUN.md)
