@@ -2824,3 +2824,17 @@ der Mischung beim Verlust auf vorgegebenen Testtokens
 überträgt sich in dieser Stichprobe weder auf die
 Erstworttreffer noch auf die Wiederholungsrate.
 [Versuchsplan und freie Fortsetzungen](https://github.com/SirGator/Nerva-Token/blob/2fcf848/docs/benchmarks/text-pilot.md#freie-generierung-mit-der-kalibrierten-mischung)
+
+Die Prosa-Probe wendet eine Wiederholungsstrafe
+auf die fertige Tokenverteilung an. Die Masse
+vor kurzem verwendeter Tokens wird einmal
+durch 1,4 geteilt und neu normiert. Bei 10.240
+Updates sinkt die Zahl wiederholter Zeichen-
+Vierergruppen in der Mischung von 253 auf 200
+je 13.176. NERVA erreicht mit demselben Faktor
+243/13.176, das Bigramm 261/13.176. Der Anteil
+bekannter vollständiger Wörter sinkt in der
+Mischung von 1.602/2.579 auf 1.505/2.508.
+Alle Arme bleiben bei 0/216 Erstworttreffern.
+Die unbestrafte Probe ist bytegleich reproduziert.
+[Versuch und Einzelmessungen](https://github.com/SirGator/Nerva-Token/blob/f9f4cf3/docs/benchmarks/text-pilot.md#wiederholungsstrafe-auf-der-gemischten-verteilung)
