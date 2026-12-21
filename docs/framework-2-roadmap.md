@@ -2000,3 +2000,14 @@ Audit. Nur der lernende Arm meldete Gewichtsänderungen und
 Wachstum. Die ausgelösten Funktionen zeigen in dieser kurzen
 Sitzung keinen Vorteil des lernenden Arms gegenüber den Kontrollen.
 [Versuch und Auditdaten](benchmarks/baby0-integration.md)
+
+Der längere gepaarte Textlauf mit Seed 17 vergleicht 1.024
+Updates und 98.304 Vorhersagen je Modell. NERVA erreicht am
+Ende 2,4759 Nats pro Validierungszeichen gegenüber 2,5779 beim
+Transformer. Auf dem getrennten Testdokument liegt NERVA bei
+2,7480, der Transformer bei 2,6506 und das Bigramm bei 2,5552.
+Bei beiden Testprompts fallen beide Modelle mit Greedy-Decoding
+in kurze Wiederholungen. Die Verbesserung des
+Validierungswerts reicht damit in diesem Lauf weder für einen
+Testvorteil noch für lesbare freie Fortsetzungen.
+[Messwerte und Generierungsproben](https://github.com/SirGator/Nerva-Token/blob/c95b1e9/docs/benchmarks/text-pilot.md#längerer-gepaarter-lauf-und-freie-fortsetzungen)
