@@ -2052,3 +2052,14 @@ Auslösungen auf Blättern. Diese Konzentration zeigt eine
 Verhaltensdifferenz, während gezielter Fähigkeitstransfer
 weiterhin offen ist.
 [Versuch und Auditdaten](benchmarks/baby0-integration.md#fortsetzung-bis-schritt-600)
+
+Der Fünf-Dokumente-Lauf wurde mit zwei weiteren Seeds repliziert.
+Bei denselben 1.024 Updates liegt NERVA in allen drei Seeds auf
+dem Testpräfix vor dem kleinen Transformer. Die Mittelwerte
+betragen 2,5591 gegenüber 2,5984 Nats pro Zeichen. Das Bigramm
+liegt bei 2,4964. Die vollständige Dokumentauswertung umfasst
+15.015 Vorhersagen je Seed für die exportierten NERVA-Modelle.
+Die freien Greedy-Proben der replizierten Läufe bleiben
+repetitiv. Der Vorteil beim Testpräfix belegt damit keine
+lesbare Textgenerierung.
+[Protokoll und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/9747ac6/docs/benchmarks/text-pilot.md#wiederholung-des-fünf-dokumente-laufs)
