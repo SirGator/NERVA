@@ -3130,3 +3130,13 @@ dieselben 24 Testprompts. Seed 37 ist gestartet, Seed 91
 folgt im selben Ablauf. Beide Referenzarchive werden
 gespeichert.
 [Medium-Replikationsprotokoll](https://github.com/SirGator/Nerva-Token/blob/2c81a71/docs/benchmarks/scale-training.md)
+
+Der Large-Vergleich auf dem Neun-Bücher-Korpus ist bei
+262.144 Trainingsübergängen abgeschlossen. NERVA
+erreichte 6,8787 und 6,8570 Nats pro Token, die
+parametergleiche Transformer-Referenz 6,4794 und
+6,4914. Der NERVA-Endexport und das Trainingsarchiv
+stimmen mit dem Validierungscheckpoint aus Update
+1.024 überein. Die Untersuchung auf dem erweiterten
+Korpus läuft getrennt.
+[Large-Testergebnisse und Archivprüfsummen](https://github.com/SirGator/Nerva-Token/blob/ad6613f/docs/benchmarks/scale-training.md)
