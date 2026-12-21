@@ -2437,3 +2437,16 @@ Die Arbeitstabelle benötigt 125.376 statt 36.568 Bytes.
 Die Dateigröße des kombinierten INT8-Exports bleibt
 2.107.079 Bytes.
 [Ladepfad und Benchmark](https://github.com/SirGator/Nerva-Token/blob/c6353f9/docs/benchmarks/text-pilot.md#int8-archiv-mit-expandierten-arbeitsgewichten)
+
+Das kompakte Subword-Prosamodell wurde mit drei Seeds
+von 4.096 auf 8.192 Updates fortgesetzt. Bei 8.192
+Updates erreicht es 1,9589 Nats pro Testzeichen, nach
+1,9799 bei 4.096. Die Referenzen erreichen am Ende
+1,9819 für den Transformer und 1,8981 für das Bigramm.
+In freier Generierung steigen die verschiedenen
+bekannten Wortformen von 660 auf 699 und wiederholte
+Zeichen-Vierergruppen von 120 auf 151. Beide
+Trainingsbudgets ergeben 0/216 exakte nächste Wörter.
+Der niedrigere Testverlust allein zeigt hier keinen
+verlässlichen Fortschritt bei freier Textgenerierung.
+[Versuch, Rohdaten und Auswertung](https://github.com/SirGator/Nerva-Token/blob/c3c09ce/docs/benchmarks/text-pilot.md#kompaktes-subword-modell-nach-8192-updates)
