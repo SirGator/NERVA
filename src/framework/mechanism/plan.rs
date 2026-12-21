@@ -160,6 +160,7 @@ pub enum PlanError {
         effects: Effects,
     },
     CallBudgetExceeded,
+    NodeBudgetExceeded,
     NestingTooDeep,
 }
 
@@ -197,6 +198,7 @@ impl fmt::Display for PlanError {
                 write!(formatter, "forbidden effects for {name}: {effects:?}")
             }
             Self::CallBudgetExceeded => formatter.write_str("mechanism call budget exceeded"),
+            Self::NodeBudgetExceeded => formatter.write_str("plan node visit budget exceeded"),
             Self::NestingTooDeep => formatter.write_str("mechanism plan nesting exceeds 64 levels"),
         }
     }
@@ -213,6 +215,20 @@ enum Node {
 }
 
 impl Node {
+    fn node_visits(&self) -> Option<usize> {
+        match self {
+            Self::Call(_) => Some(1),
+            Self::Sequence(nodes) | Self::Parallel(_, _, nodes) => nodes
+                .iter()
+                .try_fold(1usize, |total, node| total.checked_add(node.node_visits()?)),
+            Self::Branch(_, _, yes, no) => yes.node_visits()?.max(no.node_visits()?).checked_add(1),
+            Self::Repeat(count, body) => body
+                .node_visits()?
+                .checked_mul(count.get())?
+                .checked_add(1),
+        }
+    }
+
     fn collect_slots(&self, slots: &mut BTreeSet<usize>) {
         match self {
             Self::Call(slot) => {
@@ -335,6 +351,21 @@ where
     /// Upper bound including branch decisions and joins.
     pub fn calls_per_run(&self) -> usize {
         self.calls
+    }
+
+    /// Upper bound on interpreter node visits per run, including empty
+    /// fork arms and composition nodes. Returns `None` if it overflows.
+    /// This bound excludes work internal to registered callbacks and clones.
+    pub fn node_visits_per_run(&self) -> Option<usize> {
+        self.root.node_visits()
+    }
+
+    /// Check a structural execution budget in addition to the callback budget.
+    pub fn validate_node_budget(&self, budget: usize) -> Result<(), PlanError> {
+        self.node_visits_per_run()
+            .filter(|&visits| visits <= budget)
+            .map(|_| ())
+            .ok_or(PlanError::NodeBudgetExceeded)
     }
 
     pub fn session(&self) -> Result<PlanSession<'_, 'a, M>, InstanceError<M::Error>> {

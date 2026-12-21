@@ -345,6 +345,28 @@ fn parallel_branches_share_input_and_publish_state_after_join() {
     );
     assert_eq!(compile(&spec, 3).err(), Some(PlanError::CallBudgetExceeded));
 
+    let fork = || parallel(vec![PlanSpec::Sequence(vec![]), PlanSpec::Sequence(vec![])]);
+    let repeated = |count| PlanSpec::Repeat {
+        count: NonZeroUsize::new(count).unwrap(),
+        body: Box::new(fork()),
+    };
+    let wide = compile(&repeated(100), 100).unwrap();
+    assert_eq!(wide.calls_per_run(), 100);
+    assert_eq!(wide.node_visits_per_run(), Some(301));
+    assert_eq!(wide.validate_node_budget(301), Ok(()));
+    assert_eq!(
+        wide.validate_node_budget(300),
+        Err(PlanError::NodeBudgetExceeded)
+    );
+
+    let overflowing = compile(&repeated(usize::MAX), usize::MAX).unwrap();
+    assert_eq!(overflowing.calls_per_run(), usize::MAX);
+    assert_eq!(overflowing.node_visits_per_run(), None);
+    assert_eq!(
+        overflowing.validate_node_budget(usize::MAX),
+        Err(PlanError::NodeBudgetExceeded)
+    );
+
     let plan = compile(&spec, 4).unwrap();
     assert_eq!(plan.calls_per_run(), 4);
     let mut session = plan.session().unwrap();

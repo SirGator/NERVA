@@ -384,6 +384,16 @@ impl<'r, 'a, I: 'static, O: 'static, E> TypedPlan<'r, 'a, I, O, E> {
         self.plan.calls_per_run()
     }
 
+    /// Upper bound on interpreter node visits, or `None` on overflow.
+    pub fn node_visits_per_run(&self) -> Option<usize> {
+        self.plan.node_visits_per_run()
+    }
+
+    /// Check the structural execution budget for one run.
+    pub fn validate_node_budget(&self, budget: usize) -> Result<(), PlanError> {
+        self.plan.validate_node_budget(budget)
+    }
+
     pub fn session(
         &self,
     ) -> Result<TypedSession<'_, 'r, 'a, I, O, E>, InstanceError<PortRunError<E>>> {

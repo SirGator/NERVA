@@ -1044,3 +1044,20 @@ done
 Die CSV-Ausgabe enthält Modus, Schrittzahl, Fensterkapazität,
 Breite, Vorwärts- und Rückwärtszeit in Millisekunden sowie die
 beiden Kontrollsummen.
+
+### Strukturelles Ausführungsbudget
+
+Homogene und typisierte Pläne stellen neben dem Aufrufbudget eine
+Obergrenze für Interpreter-Knotenbesuche bereit. Sie zählt auch
+Kompositionsknoten und Identitätsarme in Fork/Join. Bedingungen
+verwenden den größeren Zweig, Wiederholungen multiplizieren die
+Kosten ihres Körpers. Die Prüfung bezieht sich auf den kompilierten
+Plan, in dem wirkungslose Sequenzschritte entfernt sind.
+
+Aufrufer können `validate_node_budget` vor dem Öffnen einer Session
+verwenden. Ein Überlauf gilt für jedes darstellbare Budget als
+Überschreitung. Die bestehende Kompilierung prüft weiterhin das
+Callback-Budget. Beide Budgets erfassen weder die Laufzeit in
+registrierten Callbacks noch die Kosten pro Ein- oder Ausgabekopie.
+Regressionstests decken das Budget an der Grenze, arithmetischen
+Überlauf und einen typisierten bedingten Fork/Join-Plan ab.

@@ -117,6 +117,8 @@ fn declarative_attention_branches_share_one_transactional_window() {
         )
         .unwrap();
     assert_eq!(plan.calls_per_run(), 4);
+    assert_eq!(plan.node_visits_per_run(), Some(6));
+    assert!(plan.validate_node_budget(6).is_ok());
     let mut session = plan.session().unwrap();
     let row = |key, value| KeyValueRow {
         key: vec![key],
