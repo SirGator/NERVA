@@ -2575,3 +2575,17 @@ statt 4.907 wiederholte Vierergruppen. Die exakten
 Erstworttreffer bleiben selten, mit 4/216 beim
 Speicherarm und 5/216 beim Nullmix-Arm.
 [Validierungsauswahl und freies Test-Sampling](https://github.com/SirGator/Nerva-Token/blob/93654d9/docs/benchmarks/text-pilot.md#wiederholungsstrafe-für-freie-fortsetzungen)
+
+Die Prosa-Kontextprobe vertauscht Vorgeschichten aus
+denselben Testausschnitten bei identischen letzten
+zwei BPE-Tokens und identischer Zielpassage. Der
+Speicherarm bevorzugt den Originalprompt bei 48
+Prompt- und 16 Zieltokens in 260 von 516
+Messungen. Die mittlere Marge beträgt +0,000830
+Nats pro Zieltoken, davon +0,000386 im Mittel
+über die letzten zwölf Zieltokens. Die Arme
+ohne aktive Speicherbahn liefern für 24 und 48
+Prompt-Tokens exakt gleiche Verluste. Damit ist
+der gemessene Vorteil des längeren Kontexts
+in diesem Prosamodell sehr klein.
+[Kontexttausch, Paarauswahl und Einzelverluste](https://github.com/SirGator/Nerva-Token/blob/2ba2bc8/docs/benchmarks/text-pilot.md#gleiche-wortgrenze-vertauschter-prosakontext)
