@@ -2217,3 +2217,15 @@ Wortschatztreffer von 65/272 auf 46/220. Wiederholte
 Zeichen-Vierergruppen steigen von 31 auf 86 von 1.647.
 Zusammenhängende freie Textgenerierung bleibt offen.
 [Subword-Vergleich und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/0fbe979/docs/benchmarks/text-pilot.md#zeichenmodell-und-32-subword-regeln-bei-2048-updates)
+
+Der Token-Textpilot trainiert optional individuelle
+Zustandsfaktoren für 3.072 kontinuierliche Neuronen.
+Über drei Seeds sinkt der mittlere Validierungsverlust
+von 2,4674 auf 2,4134 Nats pro Zeichen. Der vollständige
+Testverlust ändert sich von 2,5323 auf 2,5312 und
+verbessert sich nur bei einem Seed. Auf neun festen
+Testprompts fallen wiederholte Vierergruppen von 109
+auf 62 von 1.647 und verschiedene bekannte Wörter
+von 46/183 auf 28/181. Der Export lädt die gelernten
+Offsets und reproduziert den Präfixverlust exakt.
+[Versuch und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/03b22a7/docs/benchmarks/text-pilot.md#lernbare-zustandsfaktoren-auf-dem-zwölf-dokumente-korpus)
