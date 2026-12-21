@@ -4,6 +4,9 @@ use super::{AdamW, GradientError, OptimizerError, Sgd, optimizer::AdamMoments};
 use crate::framework::mechanism::RegisteredPlanGradients;
 use std::{collections::BTreeMap, error::Error, fmt, ops::RangeInclusive};
 
+mod checkpoint;
+pub use checkpoint::{PlanCheckpointError, PlanTrainingCheckpoint, RestoredPlanTraining};
+
 /// One scalar gradient and the value used by its recorded forward call.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct NamedGradient {

@@ -19,7 +19,7 @@ gemeinsamen Stand fest.
 | 9 | Wirkungen, Nebenwirkungen, Wechselwirkungen und Trade-offs | Bestehende Versuche als Referenz |
 | 10 | Reproduzierbare Generierung, Ablationen und Pareto-Optimierung | Automatisierte Generierung und Auswertung offen |
 | 11 | CPU-, CUDA-, Sparse-, Dense- und Tensor-Ausführung | Erst ausgewählte validierte Architekturen optimieren |
-| 12 | Archive, Quantisierung, Export, Diagnostik und Skalierung | Vorhandene Formate und Messungen als Basis |
+| 12 | Archive, Quantisierung, Export, Diagnostik und Skalierung | Versionierter Checkpoint für deklaratives Plantraining umgesetzt |
 
 Die Kompositionsgrundlagen kommen vor neuen Mechanismenfamilien. Sie
 müssen sequenzielle, parallele, bedingte, hierarchische und verschachtelte
@@ -315,5 +315,21 @@ oder numerisch überlaufende Momente lassen sowohl die eingereichte
 Parametertabelle als auch die Optimiererhistorie unverändert.
 
 Automatische Neuinstanziierung aus der Parametertabelle, Bindung
-desselben Parameters über mehrere registrierte Namen und Checkpoints
-für benannte Optimiererzustände bleiben offen.
+desselben Parameters über mehrere registrierte Namen bleiben offen.
+
+## Paket 12 – Checkpoint für deklaratives Plantraining
+
+`PlanTrainingCheckpoint` hält die versionierte Architekturspezifikation,
+die Zahl abgeschlossener Batches, benannte Parameter samt Grenzen
+und optional AdamW-Hyperparameter, Momente und Update-Zähler fest.
+Mit `checkpoint` kann der Schnappschuss über Serde als JSON gespeichert
+werden. Beim Wiederherstellen werden Parameterwerte, eindeutige
+Identitäten, Hyperparameter und Momentwerte geprüft. Optimiererhistorie
+für einen zwischenzeitlich ersetzten Parameterwert wird beim Speichern
+ausgelassen. Der Wiederaufnahmetest vergleicht Parameter und
+Optimiererzustand nach dem nächsten Batch exakt mit dem durchgehenden
+Lauf.
+
+Der Checkpoint beschreibt eine Batchgrenze. Mechanismusimplementierungen,
+Ausführungsbudget, Datencursor, Zufallszustand außerhalb des Plans und
+lebende Sitzungsaktivierungen werden vom aufrufenden Training bereitgestellt.

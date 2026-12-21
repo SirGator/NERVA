@@ -50,7 +50,24 @@ fn backward(
     })
 }
 
+fn training_spec() -> PlanSpec {
+    PlanSpec::Sequence(vec![
+        PlanSpec::Repeat {
+            count: NonZeroUsize::new(2).unwrap(),
+            body: Box::new(PlanSpec::Call("first".into())),
+        },
+        PlanSpec::Call("second".into()),
+    ])
+}
+
 fn run_batch(parameters: &PlanParameters) -> (Vec<f32>, Vec<RegisteredPlanGradients>) {
+    run_batch_with_spec(parameters, &training_spec())
+}
+
+fn run_batch_with_spec(
+    parameters: &PlanParameters,
+    spec: &PlanSpec,
+) -> (Vec<f32>, Vec<RegisteredPlanGradients>) {
     let mut registry = PortRegistry::default();
     for slot in ["first", "second"] {
         let scale = Scale(parameters.value(slot, "weight").unwrap());
@@ -58,15 +75,8 @@ fn run_batch(parameters: &PlanParameters) -> (Vec<f32>, Vec<RegisteredPlanGradie
             .register_with_pullback::<Vec<f32>, _>(slot.into(), scale, backward)
             .unwrap();
     }
-    let spec = PlanSpec::Sequence(vec![
-        PlanSpec::Repeat {
-            count: NonZeroUsize::new(2).unwrap(),
-            body: Box::new(PlanSpec::Call("first".into())),
-        },
-        PlanSpec::Call("second".into()),
-    ]);
     let plan = registry
-        .compile::<Vec<f32>, Vec<f32>>(&spec, ExecutionMode::Research, 3)
+        .compile::<Vec<f32>, Vec<f32>>(spec, ExecutionMode::Research, 3)
         .unwrap();
     [([2.0], 1.0_f32), ([4.0], 0.5_f32)]
         .into_iter()
@@ -258,4 +268,117 @@ fn adamw_rejects_nonfinite_moments_without_advancing_other_history() {
         .unwrap();
     assert!(updated.value("first", "weight").unwrap() < 0.5);
     assert_eq!(optimizer.parameter_updates("first", "weight"), 1);
+}
+
+#[cfg(feature = "checkpoint")]
+#[test]
+fn checkpoint_resumes_the_next_training_batch_exactly() {
+    use nerva::{
+        framework::mechanism::PlanDocument,
+        training::{PlanAdamW, PlanTrainingCheckpoint},
+    };
+
+    let mut parameters = PlanParameters::default();
+    parameters
+        .register("first", "weight", 0.5, 0.0..=1.0)
+        .unwrap();
+    parameters
+        .register("second", "weight", 2.0, 0.0..=4.0)
+        .unwrap();
+    let mut optimizer = PlanAdamW::new(0.01, 0.9, 0.999, 1e-8, 0.1).unwrap();
+    let spec = PlanDocument::V1(training_spec());
+
+    parameters = optimizer
+        .update_plan_parameters(&parameters, &[contribution("first", 0.5, 0.75)])
+        .unwrap();
+    let checkpoint =
+        PlanTrainingCheckpoint::capture(spec.clone(), 1, &parameters, Some(&optimizer));
+    let bytes = serde_json::to_vec(&checkpoint).unwrap();
+    let restored = serde_json::from_slice::<PlanTrainingCheckpoint>(&bytes)
+        .unwrap()
+        .restore()
+        .unwrap();
+    assert_eq!(restored.completed_batches, 1);
+    assert_eq!(restored.plan, spec);
+    assert_eq!(restored.parameters, parameters);
+    let mut restored_optimizer = restored.adamw.unwrap();
+    assert_eq!(restored_optimizer.parameter_updates("first", "weight"), 1);
+    assert_eq!(restored_optimizer.parameter_updates("second", "weight"), 0);
+
+    let (outputs, expected_batch) = run_batch(&parameters);
+    let (restored_outputs, restored_batch) =
+        run_batch_with_spec(&restored.parameters, restored.plan.specification());
+    assert_eq!(restored_outputs, outputs);
+    let expected = optimizer
+        .update_plan_parameters(&parameters, &expected_batch)
+        .unwrap();
+    let actual = restored_optimizer
+        .update_plan_parameters(&restored.parameters, &restored_batch)
+        .unwrap();
+    assert_eq!(actual, expected);
+    assert_eq!(
+        PlanTrainingCheckpoint::capture(spec.clone(), 2, &actual, Some(&restored_optimizer)),
+        PlanTrainingCheckpoint::capture(spec, 2, &expected, Some(&optimizer)),
+    );
+}
+
+#[cfg(feature = "checkpoint")]
+#[test]
+fn checkpoint_rejects_bad_versions_identities_and_moments() {
+    use nerva::{
+        framework::mechanism::PlanDocument,
+        training::{PlanAdamW, PlanCheckpointError, PlanTrainingCheckpoint},
+    };
+    use serde_json::json;
+
+    let mut parameters = PlanParameters::default();
+    parameters
+        .register("first", "weight", 0.5, 0.0..=1.0)
+        .unwrap();
+    let mut optimizer = PlanAdamW::new(0.01, 0.9, 0.999, 1e-8, 0.1).unwrap();
+    parameters = optimizer
+        .update_plan_parameters(&parameters, &[contribution("first", 0.5, 0.75)])
+        .unwrap();
+    let checkpoint = serde_json::to_value(PlanTrainingCheckpoint::capture(
+        PlanDocument::V1(training_spec()),
+        1,
+        &parameters,
+        Some(&optimizer),
+    ))
+    .unwrap();
+    let mut unknown_version = checkpoint.clone();
+    unknown_version["version"] = json!("2");
+    assert!(serde_json::from_value::<PlanTrainingCheckpoint>(unknown_version).is_err());
+    let mut invalid_moment = checkpoint.clone();
+    invalid_moment["training"]["adamw"]["history"][0]["second"] = json!(-1.0);
+    let restore = |value| {
+        serde_json::from_value::<PlanTrainingCheckpoint>(value)
+            .unwrap()
+            .restore()
+    };
+    assert!(matches!(
+        restore(invalid_moment),
+        Err(PlanCheckpointError::InvalidMoment { .. })
+    ));
+    let mut unknown_moment = checkpoint.clone();
+    unknown_moment["training"]["adamw"]["history"][0]["name"] = json!("missing");
+    assert!(matches!(
+        restore(unknown_moment),
+        Err(PlanCheckpointError::UnknownMoment { .. })
+    ));
+    let mut duplicate = checkpoint.clone();
+    let history = duplicate["training"]["adamw"]["history"]
+        .as_array_mut()
+        .unwrap();
+    history.push(history[0].clone());
+    assert!(matches!(
+        restore(duplicate),
+        Err(PlanCheckpointError::DuplicateMoment { .. })
+    ));
+    let mut bad_beta = checkpoint.clone();
+    bad_beta["training"]["adamw"]["beta1"] = json!(1.0);
+    assert!(matches!(
+        restore(bad_beta),
+        Err(PlanCheckpointError::Optimizer(_))
+    ));
 }
