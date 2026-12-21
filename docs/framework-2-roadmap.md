@@ -600,3 +600,10 @@ Schranke mit konstanten, entgegengesetzten Values auf den beiden
 Teilmengen und prüft den Spezialfall vollständiger Auswahl.
 Die Schranke gilt für den Attention-Readout bei gleichen Scores
 und Values. Ihre Aussage endet vor nachgelagerten Modellschichten.
+
+Die [Fensterstudie zum Kürzungsfehler](experiments/top-k-attention-error.md)
+misst dieselbe Diagnose über fünf Seeds, drei Fenstergrößen und
+vier Auswahlbudgets. Bei Fenster 512 verwirft Top-16 im Mittel
+93,78 Prozent der dichten Masse ohne Distanzbias und 13,03 Prozent
+mit Distanzbias. Die Studie enthält Rohdaten und einen separaten
+Vergleich der größten beobachteten Fehler.

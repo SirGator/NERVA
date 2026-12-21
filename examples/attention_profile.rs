@@ -225,6 +225,84 @@ fn profile_top_k(width: usize) -> Result<()> {
     Ok(())
 }
 
+fn profile_top_k_error(width: usize) -> Result<()> {
+    const QUERIES: usize = 256;
+    println!(
+        "seed,queries,window,k,width,bias_decay,mean_omitted_mass,max_omitted_mass,rmse,max_error"
+    );
+    for seed in [11_u64, 23, 37, 53, 71] {
+        let mut state = seed;
+        let mut data = |rows| {
+            (0..rows * width)
+                .map(|_| {
+                    state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+                    (state >> 40) as f32 / 8_388_608.0 - 1.0
+                })
+                .collect::<Vec<_>>()
+        };
+        let query = data(QUERIES);
+        // Use the same query, key and value prefixes across window lengths.
+        let keys = data(QUERIES + 511);
+        let values = data(QUERIES + 511);
+        for capacity in [32, 128, 512] {
+            let len = (QUERIES + capacity - 1) * width;
+            let (key, value) = (&keys[..len], &values[..len]);
+            let mask = AttentionMask::SlidingCausal {
+                query_offset: capacity - 1,
+                window: NonZeroUsize::new(capacity).unwrap(),
+            };
+            for decay in [0.0, 0.125] {
+                let bias: Vec<_> = (0..capacity).map(|row| -(row as f32) * decay).collect();
+                let dense = Attention::forward_with_score_bias(
+                    &query, key, value, width, width, mask, &bias,
+                )?;
+                for count in [1, 4, 16, 32] {
+                    let keys = NonZeroUsize::new(count).unwrap();
+                    let omitted = dense.top_k_discarded_mass(keys).expect("dense trace");
+                    let selected = Attention::forward_top_k(
+                        &query,
+                        key,
+                        value,
+                        width,
+                        width,
+                        TopKAttention {
+                            keys,
+                            mask,
+                            relative_bias: &bias,
+                        },
+                    )?;
+                    let mut squared_error = 0.0;
+                    let mut max_error = 0.0_f64;
+                    for (row, (&full, &truncated)) in
+                        dense.output().iter().zip(selected.output()).enumerate()
+                    {
+                        let error = (f64::from(full) - f64::from(truncated)).abs();
+                        // All generated values lie in [-1, 1]. Allow for
+                        // rounding of the two f32 readouts.
+                        let bound = 2.0 * omitted[row / width];
+                        if error > bound + 2.0 * f64::from(f32::EPSILON) {
+                            return Err(format!(
+                                "truncation bound violated at seed {seed}, row {}",
+                                row / width
+                            )
+                            .into());
+                        }
+                        squared_error += error * error;
+                        max_error = max_error.max(error);
+                    }
+                    let mean_mass = omitted.iter().sum::<f64>() / QUERIES as f64;
+                    let max_mass = omitted.into_iter().fold(0.0_f64, f64::max);
+                    let rmse = (squared_error / (QUERIES * width) as f64).sqrt();
+                    println!(
+                        "{seed},{QUERIES},{capacity},{count},{width},{decay},{mean_mass:.9},{max_mass:.9},{rmse:.9},{max_error:.9}"
+                    );
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 #[cfg(feature = "cuda")]
 fn profile_cuda_top_k(width: usize, keys: NonZeroUsize) -> Result<()> {
     const QUERIES: usize = 256;
@@ -276,6 +354,9 @@ fn main() -> Result<()> {
     if mode.as_deref() == Some("top-k") {
         return profile_top_k(width.get());
     }
+    if mode.as_deref() == Some("top-k-error") {
+        return profile_top_k_error(width.get());
+    }
     #[cfg(feature = "cuda")]
     if mode.as_deref() == Some("cuda-top-one") {
         return profile_cuda_top_k(width.get(), NonZeroUsize::MIN);
@@ -293,7 +374,7 @@ fn main() -> Result<()> {
             #[cfg(feature = "cuda")]
             Some("cuda") => Backend::Cuda(nerva::compute::CudaCompute::new(0)?),
             _ => return Err(
-                "select cpu, top-k or build with the cuda feature to select cuda, cuda-top-one, or cuda-top-k"
+                "select cpu, top-k, top-k-error, or build with the cuda feature to select cuda, cuda-top-one, or cuda-top-k"
                     .into(),
             ),
         };
