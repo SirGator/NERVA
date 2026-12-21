@@ -571,3 +571,18 @@ und 512 war die sortierte Auswahl im gemessenen Aufbau schneller.
 
 CPU/CUDA-Tests prüfen Gleichstände, Pufferumläufe sowie Fenster
 auf beiden Seiten der 512-Key-Grenze.
+
+[Lean-Nachweis zur Top-k-Auswahl](https://github.com/SirGator/NERVA_Math/blob/11b750b/Token/Stability/SparseAttention.lean)
+beweist für reelle Scores die Eindeutigkeit der ausgewählten Menge
+bei striktem Randabstand. Bei gleichmäßigem Scorefehler bleibt die
+Auswahl stabil, wenn der Abstand zwischen jedem ausgewählten und
+jedem ausgelassenen Key größer als der doppelte Fehler ist.
+Ein Gleichstand am Rand erlaubt Rangwechsel durch beliebig kleine
+Störungen. Bei unterschiedlichen Values kann das die Ausgabe abrupt
+ändern. Das reale Modell liefert keine gerätespezifische
+Gleitkommafehlerschranke.
+
+Der Rust-Rückwärtslauf hält die ausgewählte Menge fest. Zentrale
+Differenzen prüfen Query-, Key-, Value- und Bias-Gradienten in einem
+Fall mit striktem Randabstand. An Rangwechseln wird keine Ableitung
+der diskreten Auswahl verwendet.

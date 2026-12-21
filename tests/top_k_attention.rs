@@ -201,3 +201,55 @@ fn cuda_ring_sparse_selection_matches_cpu_through_growth_and_wrap() {
         }
     }
 }
+
+#[test]
+fn top_k_gradients_match_finite_differences_away_from_selection_boundary() {
+    // One query, four keys and values of width two, then four bias bins.
+    let parameters = [
+        1.0, -0.5, 1.5, 0.1, -2.0, 0.0, 0.4, -0.3, -0.9, 0.8, 0.5, -0.6, 0.8, 0.1, -0.7, 0.2, 0.1,
+        -0.2, -0.1, 0.2, 0.0, 0.15,
+    ];
+    fn run(p: &[f32]) -> Attention<'_> {
+        Attention::forward_top_k(
+            &p[..2],
+            &p[2..10],
+            &p[10..18],
+            2,
+            2,
+            TopKAttention {
+                mask: AttentionMask::Causal { query_offset: 3 },
+                keys: NonZeroUsize::new(2).unwrap(),
+                relative_bias: &p[18..],
+            },
+        )
+        .unwrap()
+    }
+    let seed = [0.6, -0.4];
+    let loss = |p: &[f32]| {
+        run(p)
+            .output()
+            .iter()
+            .zip(seed)
+            .map(|(y, d)| y * d)
+            .sum::<f32>()
+    };
+    let (analytic, bias) = run(&parameters).backward_with_relative_bias(&seed).unwrap();
+    let derivatives = analytic
+        .query
+        .into_iter()
+        .chain(analytic.key)
+        .chain(analytic.value)
+        .chain(bias);
+    for (index, derivative) in derivatives.enumerate() {
+        let step = 0.001;
+        let mut plus = parameters;
+        let mut minus = parameters;
+        plus[index] += step;
+        minus[index] -= step;
+        let numeric = (loss(&plus) - loss(&minus)) / (plus[index] - minus[index]);
+        assert!(
+            (numeric - derivative).abs() < 0.0002,
+            "parameter {index}: {numeric} vs {derivative}"
+        );
+    }
+}
