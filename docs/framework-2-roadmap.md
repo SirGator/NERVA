@@ -371,5 +371,14 @@ Beim gemeinsamen Training mit dem kontinuierlichen Backbone
 führt NERVA Token die Eingabegradienten des Speichers ins vorhandene
 Sequenz-BPTT zurück. Im gepaarten Vergleich sank der mittlere
 Testverlust von 0,6163 auf 0,6025. Vier der fünf Seeds verbesserten
-sich. Aufgaben mit längeren Abhängigkeiten und Skalierungsmessungen
-bleiben offen.
+sich.
+
+Der [Delayed-Copy-Vergleich](https://github.com/SirGator/Nerva-Token/blob/main/docs/benchmarks/multiscale-delayed-copy.md)
+trainiert nur auf dem Kopiersuffix und hält die früheren Zustände
+für das Rückwärtssignal fest. Über zusätzliche Verzögerungen von
+0, 16 und 64 Positionen blieb die Testgenauigkeit beider Varianten
+unter der Referenz von 33,3 Prozent für Raten aus drei Symbolen.
+Das Ergebnis auf kurzen Sätzen überträgt sich damit in diesem
+Versuch nicht auf zuverlässigen verzögerten Abruf.
+Größere Trainingsbudgets, weitere Speicherfamilien und
+Skalierungsmessungen bleiben offen.
