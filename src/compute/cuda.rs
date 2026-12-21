@@ -48,6 +48,7 @@ pub struct CudaCompute {
     attention: CudaFunction,
     #[cfg(feature = "tensor")]
     attention_ring_scores: CudaFunction,
+    attention_ring_top_one: CudaFunction,
     #[cfg(feature = "tensor")]
     attention_query: CudaFunction,
     #[cfg(feature = "tensor")]
@@ -137,6 +138,9 @@ impl CudaCompute {
                 .load_function("nerva_attention")
                 .map_err(|e| failure("attention kernel load", e))?,
             #[cfg(feature = "tensor")]
+            attention_ring_top_one: module
+                .load_function("nerva_attention_ring_top_one")
+                .map_err(|e| failure("attention Top-1 kernel load", e))?,
             attention_ring_scores: module
                 .load_function("nerva_attention_ring_scores")
                 .map_err(|e| failure("attention ring scores kernel load", e))?,

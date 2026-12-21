@@ -383,6 +383,15 @@ impl CudaAttentionWindow {
 
     /// Attends to all cached rows from the newest position.
     pub fn attend(&mut self, query: &[f32]) -> Result<Vec<f32>, ComputeError> {
+        self.attend_selected(query, false)
+    }
+
+    /// Return the value of the highest scoring key in the causal window.
+    pub fn attend_top_one(&mut self, query: &[f32]) -> Result<Vec<f32>, ComputeError> {
+        self.attend_selected(query, true)
+    }
+
+    fn attend_selected(&mut self, query: &[f32], top_one: bool) -> Result<Vec<f32>, ComputeError> {
         if query.len() != self.width as usize || self.len == 0 {
             return Err(ComputeError::InvalidBatch { reason: "attention window requires a query and cached rows" });
         }
@@ -410,15 +419,28 @@ impl CudaAttentionWindow {
             unsafe { launch.launch(config) }
                 .map_err(|e| failure("attention ring scores launch", e))?;
         }
-        self.backend.launch_attention_forward(
-            &self.query, &self.keys, &self.values, &mut self.probabilities, &mut self.output,
-            bias,
-            ForwardLayout {
-                nq: 1, nk: self.len, stride: self.len, d: self.width, dv: self.value_width,
-                causal: 1, offset: self.len - 1, scale,
-                bias_len: self.bias_len, oldest, scores_ready,
-            },
-        )?;
+        if top_one {
+            let mut launch = stream.launch_builder(&self.backend.attention_ring_top_one);
+            launch.arg(&self.query).arg(&self.keys).arg(&self.values)
+                .arg(&self.probabilities).arg(&mut self.output)
+                .arg(&self.len).arg(&self.width).arg(&self.value_width).arg(&oldest)
+                .arg(&scale).arg(bias).arg(&self.bias_len).arg(&scores_ready);
+            // SAFETY: this kernel requires one complete warp. All logical
+            // rows and the output width fit their allocated buffers.
+            unsafe { launch.launch(LaunchConfig {
+                grid_dim: (1, 1, 1), block_dim: (32, 1, 1), shared_mem_bytes: 0,
+            }) }.map_err(|e| failure("attention Top-1 launch", e))?;
+        } else {
+            self.backend.launch_attention_forward(
+                &self.query, &self.keys, &self.values, &mut self.probabilities, &mut self.output,
+                bias,
+                ForwardLayout {
+                    nq: 1, nk: self.len, stride: self.len, d: self.width, dv: self.value_width,
+                    causal: 1, offset: self.len - 1, scale,
+                    bias_len: self.bias_len, oldest, scores_ready,
+                },
+            )?;
+        }
         let output = stream.clone_dtoh(&self.output).map_err(|e| failure("attention download", e))?;
         stream.synchronize().map_err(|e| failure("attention synchronize", e))?;
         finite(&output).map_err(|e| failure("attention result", e))?;

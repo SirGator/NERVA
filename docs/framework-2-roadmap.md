@@ -485,9 +485,11 @@ ein. Der streamingfähige CPU-Kern arbeitet über beide chronologischen
 Segmente des Puffers. Die Tests vergleichen alle Teilungsstellen
 mit der aufgezeichneten Attention sowie einen Token-Lauf über
 mehrere Pufferumläufe. Bei vollständiger Auswahl bleibt der
-dichte Pfad aktiv. Bei aktiver Auswahl bleibt die Attention auf
-dem Host, auch wenn der Backbone auf CUDA läuft. Ein spezieller
-CUDA-Kern bleibt offen.
+dichte Pfad aktiv. Bei Top-1 wählt CUDA den besten Key direkt
+im geräteseitigen Ringpuffer und liest dessen Value. Bei Gleichstand
+gewinnt der älteste sichtbare Key. Tests prüfen CPU-Parität bei
+wachsenden und umlaufenden Puffern sowie die resultierenden Token-Logits.
+Größere aktive Top-k-Auswahlen laufen weiterhin auf der CPU.
 
 `train_batch_with_top_k_attention_on_suffix` verbindet die
 aufgezeichnete Top-k-Attention mit dem vorhandenen Sequenz-BPTT
@@ -508,4 +510,21 @@ Das [CPU-Kernprofil](experiments/top-k-attention-cpu.md) vergleicht
 Streaming und gebündelte Vorwärts- und Rückwärtsläufe. Bei Fenster
 512 benötigte Top-1 1,727 ms für einen kombinierten Lauf gegenüber
 5,505 ms für dichte Attention. Beim Streaming mit Fenster 32
-und Top-16 war die Auswahl langsamer. Ein CUDA-Kern bleibt offen.
+und Top-16 war die Auswahl langsamer.
+
+Auf einer GeForce RTX 3060 maß das Beispiel `attention_profile` im
+Modus `cuda-top-one` die folgenden Mediane aus sieben gepaarten
+Durchläufen. Jeder Durchlauf umfasst 256 Abfragen mit Breite 24
+einschließlich Query-Upload und Ergebnis-Download. Der KV-Ring ist
+bereits befüllt. Token-Backbone und KV-Schreibkosten liegen außerhalb
+der Messung.
+
+| Fenster | Dichte Attention (ms) | Top-1 (ms) |
+| ---: | ---: | ---: |
+| 32 | 4,266 | 4,247 |
+| 128 | 7,640 | 4,605 |
+| 512 | 17,260 | 4,667 |
+
+```bash
+cargo run --locked --release --features tensor,cuda --example attention_profile -- cuda-top-one
+```

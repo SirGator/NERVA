@@ -127,3 +127,46 @@ fn streaming_top_k_matches_tape_for_every_window_split() {
         }
     }
 }
+
+#[cfg(feature = "cuda")]
+#[test]
+#[ignore = "requires NVIDIA GPU and NVRTC"]
+fn cuda_ring_top_one_matches_cpu_through_growth_and_wrap() {
+    use nerva::compute::{
+        CudaCompute,
+        tensor::attention::{AttentionRow, KeyValueWindow},
+    };
+
+    let gpu = CudaCompute::new(0).expect("CUDA device for Top-1 comparison");
+    for capacity in [7, 129] {
+        let bias = [0.2, -0.3, 0.0];
+        let mut device = gpu.attention_window(capacity, 3, 2, &bias).unwrap();
+        let mut host = KeyValueWindow::new(NonZeroUsize::new(capacity).unwrap(), 3, 2).unwrap();
+        let mut scratch = AttentionRow::default();
+        assert!(device.attend_top_one(&[1.0; 3]).is_err());
+        for pos in 0..(2 * capacity + 3) {
+            let key = [pos as f32 * 0.01, (pos % 17) as f32, -0.5];
+            let value = [pos as f32, -(pos as f32)];
+            let query = [0.25, 1.0, -0.5];
+            device.push(&key, &value).unwrap();
+            host.push(&key, &value).unwrap();
+            let segments = host.segments();
+            let expected = scratch
+                .forward_top_k(
+                    &query,
+                    segments.keys,
+                    segments.values,
+                    2,
+                    &bias,
+                    NonZeroUsize::MIN,
+                )
+                .unwrap();
+            assert_eq!(device.attend_top_one(&query).unwrap(), expected);
+        }
+        let mut tie = gpu.attention_window(capacity, 1, 1, &[]).unwrap();
+        for pos in 0..(capacity + 2) {
+            tie.push(&[1.0], &[pos as f32]).unwrap();
+        }
+        assert_eq!(tie.attend_top_one(&[1.0]).unwrap(), &[2.0]);
+    }
+}

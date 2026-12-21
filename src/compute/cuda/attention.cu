@@ -24,6 +24,16 @@ __device__ unsigned nerva_ring_row(unsigned logical, unsigned oldest, unsigned r
     return logical < tail ? oldest + logical : logical - tail;
 }
 
+__device__ double nerva_ring_score(
+    const float *query, const float *keys, unsigned logical, unsigned rows,
+    unsigned width, unsigned oldest, double scale, const float *bias, unsigned bias_len
+) {
+    unsigned physical = nerva_ring_row(logical, oldest, rows);
+    double score = nerva_dot(query, keys + physical * width, width) * scale;
+    if (bias_len != 0) score += (double)bias[min(rows - 1 - logical, bias_len - 1)];
+    return score;
+}
+
 // A long single-query window can spread independent key scores across
 // blocks while retaining the scalar dot-product order within each thread.
 extern "C" __global__ void nerva_attention_ring_scores(
@@ -32,10 +42,45 @@ extern "C" __global__ void nerva_attention_ring_scores(
 ) {
     unsigned logical = blockIdx.x * blockDim.x + threadIdx.x;
     if (logical >= rows) return;
-    unsigned physical = nerva_ring_row(logical, oldest, rows);
-    double score = nerva_dot(query, keys + physical * width, width) * scale;
-    if (bias_len != 0) score += (double)bias[min(rows - 1 - logical, bias_len - 1)];
-    scores[logical] = score;
+    scores[logical] = nerva_ring_score(query, keys, logical, rows, width, oldest, scale, bias, bias_len);
+}
+
+__device__ bool nerva_rank_score(double score, unsigned index, double best, unsigned winner) {
+    if (score != best) return score > best;
+    if (score == 0.0 && signbit(score) != signbit(best)) return !signbit(score);
+    return index < winner;
+}
+
+// One complete warp selects the highest logit, keeping the oldest logical
+// row on a tie. Its softmax weight is one, so only that value is loaded.
+extern "C" __global__ void nerva_attention_ring_top_one(
+    const float *q, const float *k, const float *v, const double *scores, float *out,
+    unsigned rows, unsigned width, unsigned value_width, unsigned oldest,
+    double scale, const float *bias, unsigned bias_len, unsigned scores_ready
+) {
+    unsigned lane = threadIdx.x;
+    unsigned winner = rows;
+    double best = -1.7976931348623157e308;
+    for (unsigned long long i = lane; i < rows; i += 32) {
+        unsigned logical = (unsigned)i;
+        double score = scores_ready ? scores[logical] :
+            nerva_ring_score(q, k, logical, rows, width, oldest, scale, bias, bias_len);
+        if (nerva_rank_score(score, logical, best, winner)) {
+            best = score;
+            winner = logical;
+        }
+    }
+    for (unsigned delta = 16; delta > 0; delta >>= 1) {
+        double score = __shfl_down_sync(0xffffffff, best, delta);
+        unsigned logical = __shfl_down_sync(0xffffffff, winner, delta);
+        if (nerva_rank_score(score, logical, best, winner)) {
+            best = score;
+            winner = logical;
+        }
+    }
+    winner = __shfl_sync(0xffffffff, winner, 0);
+    unsigned start = nerva_ring_row(winner, oldest, rows) * value_width;
+    for (unsigned long long i = lane; i < value_width; i += 32) out[i] = v[start + i];
 }
 
 extern "C" __global__ void nerva_attention(
