@@ -2277,3 +2277,14 @@ Antwortschranke `(1 - r^n) B` für eine bei null gestartete
 Skala und zeigt, dass konstanter Eingang sie erreicht.
 [Versuch und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/68843a0/docs/benchmarks/text-pilot.md#kleinere-lernrate-für-die-retentionsparameter) ·
 [Lean-Beweise](https://github.com/SirGator/NERVA_Math/blob/e0aa853/Token/Memory/Diagonal.lean)
+
+Baby-0 wurde aus vier gepaarten Cursorpositionen in
+Offline-Gästen geprüft. Nach 60 Schritten hatten lernende
+Checkpoints in 1/4 Proben die vorab festgelegte
+Gastfunktion ausgelöst. Frische und eingefrorene Modelle
+erreichten je 2/4, Zufall 1/4. Gastzustand, Startbild und
+Cursorposition waren innerhalb jeder Vierergruppe identisch.
+Das Ziel diente der Auswertung und wurde dem Modell nicht
+als Input übergeben. Die Proben zeigen keinen Vorteil für
+die lernenden Checkpoints bei dieser Positionsänderung.
+[Versuch, Kontrollen und Prüfsummen](benchmarks/baby0-integration.md#zielauslösung-nach-kontrollierter-cursorverschiebung)

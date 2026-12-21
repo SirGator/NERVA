@@ -163,3 +163,46 @@ Auf gepaarten neuen Ausgangssituationen lässt sich dann für
 jeden Arm die Erfolgsquote innerhalb einer festen Schrittgrenze
 messen, ergänzt um die Schritte bis zum ersten Erfolg und die
 effektive Vielfalt als Verhaltensdiagnostik.
+
+## Zielauslösung nach kontrollierter Cursorverschiebung
+
+Aus den beiden lernenden Gast-Checkpoints bei Schritt 1.200
+starten je zwei Proben mit acht regulären Cursorbewegungen.
+Seed 86000 startet links oder oberhalb seiner gespeicherten
+Position mit Blättern als Zielfunktion. Seed 86001 startet
+rechts oder unterhalb mit Farbe als Zielfunktion. Die Ziele
+wurden aus den dominierenden Aktivitäten des zweiten
+600-Schritt-Fensters gewählt. Je Start werden vier Modellarme
+mit demselben Gastzustand, exakt gleicher Startaufnahme und
+derselben Cursorposition geprüft. Der frische Kontrollarm
+verwendet denselben Modell- und Sensorseed.
+
+Die Probe erfasst bis Schritt 60 die erste bestätigte
+Zielauslösung. Das Ziel steht dem Modell als Eingang
+nicht zur Verfügung. Lernen bleibt in den lernenden Armen
+aktiv. Die sichtbaren Startbilder blieben nach der
+Cursorverschiebung unverändert. Damit variiert diese
+Prüfung die physische Ausgangsposition bei gleicher
+Bildinformation.
+
+| Seed und Verschiebung | Ziel | Nach Lernen | Frisch | Eingefroren | Zufall |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 86000 links | Blättern | 16 | 2 | 10 | 1 |
+| 86000 oben | Blättern | — | — | — | — |
+| 86001 rechts | Farbe | — | 15 | 14 | — |
+| 86001 unten | Farbe | — | — | — | — |
+
+Die Zahlen geben den ersten Trefferschritt an. Der lernende
+Checkpoint trifft in 1/4 Proben, der frische sowie der
+eingefrorene Vergleich jeweils in 2/4 und Zufall in 1/4.
+In der einzigen erfolgreichen Probe benötigt der lernende
+Checkpoint mehr Schritte als alle Kontrollen. Zwei
+Versuchsstarts lieferten ein abweichendes Bild bei der
+Wiederherstellung beziehungsweise nach der Verschiebung.
+Für die Auswertung wurden sie aus demselben Checkpoint
+mit exakt passender Aufnahme neu gestartet. Die 16
+gültigen Proben besitzen lückenlose Bildprüfsummenketten.
+Der Versuch zeigt keinen messbaren Vorteil bei der
+Zielauslösung nach der Cursorverschiebung.
+[Proben und Prüfsummen](baby0-transfer-probe.json) ·
+[Ausführung](https://github.com/SirGator/NERVA_Modell/blob/95499a5/research/baby0/README.md#gepaarte-probe-nach-einer-cursorverschiebung)
