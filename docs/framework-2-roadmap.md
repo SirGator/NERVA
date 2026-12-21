@@ -6,6 +6,29 @@ Graphen, Lernregeln und Laufzeiten bleiben die Implementierungsbasis.
 Die [Framework-Roadmap](framework-roadmap.md) hält den bisherigen
 gemeinsamen Stand fest.
 
+## Entwicklungsprioritäten
+
+Das nächste Ziel ist ein nutzbares integriertes Modell pro Strang.
+Als Startwerte für den Entwicklungsaufwand gelten 50 % für Token,
+35 % für Sensory und 15 % für Math. Der Maßstab für die Verteilung
+sind die beobachteten Engpässe.
+
+| Strang | Nächster Meilenstein | Erfolgsnachweis |
+| --- | --- | --- |
+| Token | Ein Modell mit 100.000 bis 1 Mio. Parametern auf echten Texten trainieren und als Inferenzmodell exportieren | Freie Generierung auf zurückgehaltenen Prompts, Validierungs- und Testverlust, Vergleich mit einem kleinen Transformer |
+| Sensory | Ein dauerhaft laufendes Modell in der kontrollierten VM integrieren | Lokal und ohne Backpropagation gelernte Fähigkeiten werden in neuen Situationen wiederverwendet und übertreffen eine Zufallsreferenz |
+| Math | Konkrete Engpässe aus den integrierten Läufen bearbeiten | Eine Abschätzung oder ein Beweis reduziert Kandidaten oder klärt eine beobachtete Fehlerursache |
+
+Token verwendet den vorhandenen Tokenizer, Cross-Entropy, AdamW und
+Sequenz-BPTT. Die Qualitätsprüfung folgt auf den ersten durchgängigen
+Lauf. Skalierung auf 10 bis 100 Mio. Parameter folgt nach
+Qualitätsvergleich und gezielter Verbesserung. Sensory entwickelt
+die vorhandene VM- und Ereignisruntime mit lokalen Lernregeln weiter.
+Die nachfolgende Framework-Roadmap bleibt als Bestand und
+Arbeitsvorrat erhalten. Größere Erweiterungen werden von konkreten
+Anforderungen der integrierten Modelle ausgelöst. Stabilitätsprüfungen
+und Kontrollläufe bleiben Teil des Entwicklungsprozesses.
+
 | Paket | Liefergegenstand | Stand |
 | --- | --- | --- |
 | 1 | Mechanismenkatalog, Fähigkeits- und Kompatibilitätsmatrix | [Bestandsaufnahme](framework-2-inventory.md) |
@@ -1938,3 +1961,14 @@ Intervalle werden als ungültig gemeldet. Die Aussage gilt für
 homogene lineare Zustandsübergänge. `lake build Token` und die
 vier Tests der Architektursuche bestanden.
 [Lean-Beweis](https://github.com/SirGator/NERVA_Math/commit/ed2f13d)
+
+Der erste integrierte Token-Pilot im neuen Größenbereich verfügt
+über 146.014 Koeffizienten in Synapsen, Embedding und Readout.
+Er wurde für 512 Updates auf englischer technischer Prosa
+trainiert, exportiert, erneut geladen und auf zwei Testprompts
+zur freien Generierung eingesetzt. Der Validierungsverlust sank
+von 5,903842 auf 2,722474 Nats pro Zeichen. Der Testverlust von
+2,671691 liegt über der Bigramm-Referenz von 2,555242. Die
+Generierungsbeispiele sind noch kaum lesbar. Die Ergebnisse
+umfassen einen Seed und getrennte, fachlich verwandte Dokumente.
+[Trainingslauf und Reproduktion](https://github.com/SirGator/Nerva-Token/blob/a06e8e6/docs/benchmarks/text-pilot.md)
