@@ -1873,3 +1873,14 @@ den mittleren quadratischen Testfehler von 0,03211 auf 0,00389.
 Die Ereignisrollen sind vorgegeben. Ein Wiederholungslauf
 reproduzierte sämtliche Rohdaten exakt.
 [Versuch und Rohdaten](https://github.com/SirGator/Nerva-Token/commit/9716cdc)
+
+Lean beweist die Wirkung wiederholter Schreibzugriffe auf einen
+festen Schlüssel. Bei Retention eins multipliziert jeder
+Delta-Write den Restfehler am Schlüssel mit
+`1 / (1 + ‖key‖²)`. Additive Writes mit Retention eins
+erhalten dagegen die Differenz zwischen zwei anfänglichen
+Abrufwerten. Bei einem orthogonalen Abfrageschlüssel wirkt
+nach k Delta-Writes nur der gemeinsame Retentionsfaktor
+`r^k`. Die Sätze gelten für feste Schlüssel und reelle
+Arithmetik. `lake build Token` war erfolgreich.
+[Lean-Beweise](https://github.com/SirGator/NERVA_Math/commit/924f01c)
