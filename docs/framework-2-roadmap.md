@@ -2366,3 +2366,14 @@ wurden exakt reproduziert. Das Ergebnis grenzt den Einfluss
 der Subword-Grenze ein. Freie zusammenhängende Generierung
 bleibt offen.
 [Wortpaare, Auswertung und Sampling](https://github.com/SirGator/Nerva-Token/blob/39dc2ca/docs/benchmarks/text-pilot.md#wortbewertung-an-der-subword-grenze)
+
+Die neue Sampling-Variante erhält ein abschließendes
+Prompt-Leerzeichen, indem der erste gezogene Subword-Token
+mit diesem Zeichen beginnen muss. Auf 24 Prosaprompts mit
+drei Modell- und drei Sampling-Seeds trifft sie 3/216
+Buchwörter, ebenso viele wie das Entfernen des Leerzeichens.
+Reguläres Sampling mit Leerzeichen im Prompt trifft 0/216.
+Die Präfixbedingung ergibt 248 wiederholte Vierergruppen
+gegenüber 257 und 276 in den beiden Kontrollen. Der
+Anteil bekannter verschiedener Wörter ist etwas niedriger.
+[Implementierung und Messwerte](https://github.com/SirGator/Nerva-Token/blob/65a02c9/docs/benchmarks/text-pilot.md#leerzeichen-am-promptende-beim-sampling-erhalten)
