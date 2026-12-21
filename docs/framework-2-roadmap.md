@@ -2063,3 +2063,14 @@ Die freien Greedy-Proben der replizierten Läufe bleiben
 repetitiv. Der Vorteil beim Testpräfix belegt damit keine
 lesbare Textgenerierung.
 [Protokoll und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/9747ac6/docs/benchmarks/text-pilot.md#wiederholung-des-fünf-dokumente-laufs)
+
+Die Referenzmodelle wurden auf denselben vollständigen
+Testdokumenten ausgewertet. Das erneute Transformer-Training
+reproduziert die gekürzten Testwerte aller drei Seeds. Auf
+15.015 vollständigen Vorhersagen je Seed ergibt sich im
+Mittel 2,6856 für NERVA, 2,6464 für den Transformer und
+2,5561 für das Bigramm. Die Rangfolge vom ursprünglichen
+Testpräfix kehrt sich schon auf dem vollständigen ersten
+Testdokument bei allen Seeds um. Der Präfixvorteil
+generalisiert in diesem Protokoll nicht auf ganze Dokumente.
+[Vergleich und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/43ec079/docs/benchmarks/text-pilot.md#transformer-und-bigramm-auf-vollständigen-dokumenten)
