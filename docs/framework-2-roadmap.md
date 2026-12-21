@@ -3241,3 +3241,13 @@ jetzt Mehrskalen-Gedächtnis und Fenster-Attention
 mit einer Nullmix-Kontrolle unter dem 256er-
 Trainingsbudget des Sprachmodells.
 [Small-Ergebnis und Readout-Versuchsplan](https://github.com/SirGator/Nerva-Token/blob/ef2f9f9/docs/benchmarks/scale-training.md)
+
+Baby-1 besitzt einen optionalen nativen Modus mit
+lokaler Motoranpassung. Nach einer gewählten
+Motoraktion erhält deren Gruppe im nächsten Schritt
+einen hemmenden Eingang. Der lokale Ereignisplan
+speichert ihn gemeinsam mit dem Modellzustand.
+Ein gepaarter VM-Lauf vergleicht den Modus mit
+unveränderter Aktionswahl nach 2.500 und 25.000
+Schritten. Der Verhaltenseffekt steht noch aus.
+[Native Motoranpassung und Versuchsaufbau](https://github.com/SirGator/NERVA_Modell/blob/03afded/research/baby1_workbench/LONG_RUN.md)
