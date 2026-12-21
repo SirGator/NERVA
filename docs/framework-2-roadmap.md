@@ -2340,3 +2340,16 @@ von 32,1 % auf 59,7 %. Wiederholte Vierergruppen
 sinken von 313 auf 170 von 5.490. Graphgröße und
 Zeichenmenge pro Kontext unterscheiden sich weiterhin.
 [Parametervergleich und Fortsetzungen](https://github.com/SirGator/Nerva-Token/blob/203dfcf/docs/benchmarks/text-pilot.md#subwords-bei-ähnlicher-parameterzahl)
+
+Die fortgesetzten Subword-Modelle mit 1.306 Neuronen
+erreichen nach 4.096 Updates im Mittel 1,9799 statt
+2,0049 Nats pro Testzeichen. Transformer und Bigramm
+erreichen 1,9984 und 1,8981. Auf den zehn bisherigen
+Prompts sinken Wiederholungen von 170 auf 120 von
+5.490 Vierergruppen. Der Anteil verschiedener bekannter
+Wörter steigt leicht von 648/1.085 auf 660/1.093.
+Auf 24 neuen Prompts trifft keines der beiden
+Trainingsbudgets das Buchwort in je 216 gesampelten
+Fortsetzungen. Ein exakter Worttreffer ist eine
+strengere, separate Kennzahl als Wortschatztreffer.
+[Verluste, Fortsetzungen und Trefferprüfung](https://github.com/SirGator/Nerva-Token/blob/5dd0c7e/docs/benchmarks/text-pilot.md#kleines-subword-modell-nach-4096-updates)
