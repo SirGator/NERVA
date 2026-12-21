@@ -2720,3 +2720,17 @@ liegt bei Seed 17 auf beiden Testbüchern weiterhin
 vorn. Das gespeicherte Attention-Fenster umfasst
 weiterhin höchstens 24 Readout-Zustände.
 [Auswertung und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/de2574a/docs/benchmarks/text-pilot.md#seltenerer-zustandsreset-bei-der-prosa-auswertung)
+
+Die reguläre Token-CLI vergleicht freie Fortsetzungen
+an 24 Testbuchpositionen mit 48 und 192 Promptzeichen.
+Die längere Variante erweitert jeweils denselben Suffix.
+Über drei Modell- und drei Sampling-Seeds ändert sich
+kein exakter Erstworttreffer. Bei kausaler Attention
+ändern sich die ersten 64 generierten Zeichen in 22/216
+Paaren und beim Delta-Gedächtnis in 25/216 Paaren.
+Die Nullmix-Kontrolle und das Mehrskalen-Gedächtnis
+liefern jeweils 216/216 identische Präfixe. Zwei
+Auswertungen liefern bytegleiche Rohdaten. Die
+Erstwortprobe misst die Übereinstimmung mit der
+Buchfortsetzung.
+[Versuchsplan und Fortsetzungen](https://github.com/SirGator/Nerva-Token/blob/d4afcee/docs/benchmarks/text-pilot.md#freie-fortsetzungen-mit-längerem-buchprompt)
