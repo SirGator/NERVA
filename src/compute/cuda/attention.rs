@@ -452,6 +452,19 @@ impl CudaAttentionWindow {
             unsafe { launch.launch(LaunchConfig {
                 grid_dim: (1, 1, 1), block_dim: (32, 1, 1), shared_mem_bytes: 0,
             }) }.map_err(|e| failure("attention Top-1 launch", e))?;
+        } else if selection >= 8 && self.len <= 512 {
+            let padded = self.len.next_power_of_two().max(32);
+            let mut launch = stream.launch_builder(&self.backend.attention_ring_top_k_sorted);
+            launch.arg(&self.values).arg(&self.probabilities).arg(&mut self.output)
+                .arg(&self.len).arg(&self.value_width).arg(&oldest).arg(&selection)
+                .arg(&padded);
+            // SAFETY: scores cover len and shared storage fits padded
+            // doubles and indices. The block contains a complete warp.
+            unsafe { launch.launch(LaunchConfig {
+                grid_dim: (1, 1, 1),
+                block_dim: ((padded / 2).max(32), 1, 1),
+                shared_mem_bytes: padded * (size_of::<f64>() + size_of::<u32>()) as u32,
+            }) }.map_err(|e| failure("sorted attention Top-k launch", e))?;
         } else if selection > 1 {
             let mut launch = stream.launch_builder(&self.backend.attention_ring_top_k);
             launch.arg(&self.values).arg(&mut self.probabilities).arg(&mut self.output)

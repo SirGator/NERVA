@@ -552,3 +552,22 @@ oder die Laufzeit des gesamten Sprachmodells.
 cargo run --locked --release --features tensor,cuda --example attention_profile -- cuda-top-k 24 4
 cargo run --locked --release --features tensor,cuda --example attention_profile -- cuda-top-k 24 16
 ```
+
+Für 8 bis 32 ausgewählte Keys und bis zu 512 sichtbare Keys
+verwendet CUDA jetzt ein bitonisches Sortiernetz im Shared Memory.
+Die Auswahl berücksichtigt weiterhin die chronologische Reihenfolge
+bei Gleichstand und bei der Wertsumme. Kleinere Auswahlen und
+längere Fenster behalten ihren bisherigen Auswahlkern.
+
+Die erneute Top-16-Messung mit demselben Aufruf ergab folgende
+Mediane. Bei Fenster 32 blieb dichte Attention schneller. Bei 128
+und 512 war die sortierte Auswahl im gemessenen Aufbau schneller.
+
+| Fenster | Dichte Referenz (ms) | Top-16 mit Sortiernetz (ms) |
+| ---: | ---: | ---: |
+| 32 | 4,251 | 4,599 |
+| 128 | 7,664 | 6,681 |
+| 512 | 14,994 | 8,743 |
+
+CPU/CUDA-Tests prüfen Gleichstände, Pufferumläufe sowie Fenster
+auf beiden Seiten der 512-Key-Grenze.

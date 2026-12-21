@@ -53,6 +53,8 @@ pub struct CudaCompute {
     #[cfg(feature = "tensor")]
     attention_ring_top_k: CudaFunction,
     #[cfg(feature = "tensor")]
+    attention_ring_top_k_sorted: CudaFunction,
+    #[cfg(feature = "tensor")]
     attention_query: CudaFunction,
     #[cfg(feature = "tensor")]
     attention_bias: CudaFunction,
@@ -148,6 +150,10 @@ impl CudaCompute {
             attention_ring_top_k: module
                 .load_function("nerva_attention_ring_top_k")
                 .map_err(|e| failure("attention Top-k kernel load", e))?,
+            #[cfg(feature = "tensor")]
+            attention_ring_top_k_sorted: module
+                .load_function("nerva_attention_ring_top_k_sorted")
+                .map_err(|e| failure("sorted attention Top-k kernel load", e))?,
             #[cfg(feature = "tensor")]
             attention_ring_scores: module
                 .load_function("nerva_attention_ring_scores")

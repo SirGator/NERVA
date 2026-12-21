@@ -138,7 +138,7 @@ fn cuda_ring_sparse_selection_matches_cpu_through_growth_and_wrap() {
     };
 
     let gpu = CudaCompute::new(0).expect("CUDA device for Top-1 comparison");
-    for capacity in [7, 129] {
+    for capacity in [7, 33, 129, 512, 513] {
         let bias = [0.2, -0.3, 0.0];
         let mut device = gpu.attention_window(capacity, 3, 2, &bias).unwrap();
         let mut host = KeyValueWindow::new(NonZeroUsize::new(capacity).unwrap(), 3, 2).unwrap();
@@ -192,5 +192,12 @@ fn cuda_ring_sparse_selection_matches_cpu_through_growth_and_wrap() {
                 .unwrap(),
             &[3.5]
         );
+        if capacity > 16 {
+            assert_eq!(
+                tie.attend_top_k(&[1.0], NonZeroUsize::new(16).unwrap())
+                    .unwrap(),
+                &[9.5]
+            );
+        }
     }
 }

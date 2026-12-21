@@ -136,6 +136,72 @@ extern "C" __global__ void nerva_attention_ring_top_k(
     }
 }
 
+// A block sorts up to 512 scores in parallel. Padding ranks below all
+// valid scores, so non-power-of-two windows use the same sorting network.
+extern "C" __global__ void nerva_attention_ring_top_k_sorted(
+    const float *values, const double *scores, float *out, unsigned rows,
+    unsigned value_width, unsigned oldest, unsigned count, unsigned padded
+) {
+    unsigned lane = threadIdx.x;
+    extern __shared__ double scratch[];
+    double *logits = scratch;
+    unsigned *indices = reinterpret_cast<unsigned *>(logits + padded);
+    for (unsigned i = lane; i < padded; i += blockDim.x) {
+        logits[i] = i < rows ? scores[i] : -1.7976931348623157e308;
+        indices[i] = i;
+    }
+    __syncthreads();
+    for (unsigned width = 2; width <= padded; width *= 2) {
+        for (unsigned stride = width / 2; stride > 0; stride /= 2) {
+            for (unsigned pair = lane; pair < padded / 2; pair += blockDim.x) {
+                unsigned left = 2 * pair - (pair & (stride - 1));
+                unsigned right = left + stride;
+                bool descending = (left & width) == 0;
+                bool right_first = nerva_rank_score(
+                    logits[right], indices[right], logits[left], indices[left]
+                );
+                if (right_first == descending) {
+                    double logit = logits[left];
+                    unsigned index = indices[left];
+                    logits[left] = logits[right];
+                    indices[left] = indices[right];
+                    logits[right] = logit;
+                    indices[right] = index;
+                }
+            }
+            __syncthreads();
+        }
+    }
+    if (lane >= 32) return;
+    double weight = lane < count ? exp(logits[lane] - logits[0]) : 0.0;
+    double total = nerva_warp_sum(weight);
+    unsigned index = lane < count ? indices[lane] : rows;
+    // Restore chronological order in one warp for value accumulation.
+    for (unsigned width = 2; width <= 32; width *= 2) {
+        for (unsigned stride = width / 2; stride > 0; stride /= 2) {
+            unsigned other = __shfl_xor_sync(0xffffffff, index, stride);
+            double other_weight = __shfl_xor_sync(0xffffffff, weight, stride);
+            bool smaller = ((lane & width) == 0) == ((lane & stride) == 0);
+            if ((smaller && other < index) || (!smaller && other > index)) {
+                index = other;
+                weight = other_weight;
+            }
+        }
+    }
+    __syncwarp();
+    indices[lane] = index;
+    logits[lane] = weight / total;
+    __syncwarp();
+    for (unsigned long long i = lane; i < value_width; i += 32) {
+        double sum = 0.0;
+        for (unsigned j = 0; j < count; ++j) {
+            unsigned row = nerva_ring_row(indices[j], oldest, rows);
+            sum += logits[j] * (double)values[row * value_width + i];
+        }
+        out[i] = (float)sum;
+    }
+}
+
 extern "C" __global__ void nerva_attention(
     const float *q, const float *k, const float *v, double *prob, float *out,
     unsigned nq, unsigned nk, unsigned stride, unsigned d, unsigned dv, unsigned causal,
