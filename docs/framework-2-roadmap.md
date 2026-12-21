@@ -2548,3 +2548,18 @@ Ablation zeigt einen Beitrag der Speicherbahn zur
 Vorhersage, ohne einen Gewinn bei dieser freien
 Erstwortprobe zu belegen.
 [Prosa-Versuch, Archivevaluation und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/6062f5e/docs/benchmarks/text-pilot.md#mehrskalen-gedächtnis-auf-dem-subword-prosamodell)
+
+Die Prosa-Samplingprobe umfasst jetzt 256 Zeichen je
+Fortsetzung und 20 Prompts. Mit aktivem
+Mehrskalen-Gedächtnis wiederholen sich 4.925 von 45.540
+Vierergruppen gegenüber 5.684 bei denselben Gewichten
+mit abgeschaltetem Speicher. Das gleich lange
+nachtrainierte Modell mit Mischanteil null erreicht
+4.907. Eine einzelne Vierergruppe tritt mindestens
+achtmal in 15 von 180 Speicher-Fortsetzungen auf,
+gegenüber 0 von 180 in der Nullmix-Kontrolle.
+Die 90 bisherigen 64-Zeichen-Referenzen bleiben
+bytegleich. Die Ergebnisse unterscheiden die
+Häufigkeit von Wiederholungen von ihrer Konzentration
+auf einzelne Sequenzen.
+[Freie Fortsetzungen mit 64 und 256 Zeichen](https://github.com/SirGator/Nerva-Token/blob/9b674ce/docs/benchmarks/text-pilot.md#freie-fortsetzungen-bis-256-zeichen)
