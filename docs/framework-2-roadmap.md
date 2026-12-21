@@ -1451,3 +1451,14 @@ Zentrale Differenzen prüfen alle lokalen Gradienten und den
 Rückfluss durch einen zusammengesetzten Fork/Join-Plan mit
 gemeinsamem Eingang. Der deklarative Token-Pfad verwendet
 denselben Framework-Join für die Inferenz.
+
+`PlanFactories::register_rms_gate` materialisiert den
+RMS-Mechanismus mit den benannten Parametern `center` und
+`width`. Ein typisierter Join verbindet Steuersignal und
+Zweigausgaben und verteilt die Eingabekotangente zurück auf
+die Quellports. Der bestehende Planoptimierer verarbeitet die
+beiden Parameterbeiträge. Der Integrationstest prüft beide
+Ableitungen mit zentralen Differenzen über eine Sequenz mit
+Segment-Replay und bestätigt eine Verbesserung der
+Zielfunktion nach einem SGD-Schritt. Token-Inferenz nutzt
+weiterhin die feste Konfiguration des vorhandenen Joins.

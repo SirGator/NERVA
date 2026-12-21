@@ -840,3 +840,85 @@ fn shared_memory_retentions_train_through_checkpointed_sequences() {
     assert_eq!(updated.value("memory", "retention.1"), Some(retention));
     assert!(measure(&updated).0 < before);
 }
+
+#[test]
+fn materialized_rms_gate_trains_center_and_width_with_named_sgd() {
+    use nerva::framework::mechanism::{ElementwiseFusion, FusionError, GateBranches, RmsGateInput};
+
+    let mut factories = PlanFactories::<FusionError>::default();
+    factories.add_setup(|registry| {
+        ElementwiseFusion::Product.register(registry, "square".into())?;
+        GateBranches::register_join(registry, "pair".into())?;
+        RmsGateInput::register_join(registry, "gate_input".into())
+    });
+    factories.register_rms_gate("gate").unwrap();
+    let identity = || PlanSpec::Sequence(vec![]);
+    let fork = |join: &str, branches| PlanSpec::Parallel {
+        branches,
+        join: join.into(),
+    };
+    let square = fork("square", vec![identity(), identity()]);
+    let pair = fork("pair", vec![identity(), square]);
+    let document = PlanDocument::V1(PlanSpec::Sequence(vec![
+        fork("gate_input", vec![identity(), pair]),
+        PlanSpec::Call("gate".into()),
+    ]));
+    let parameters = |center, width| {
+        let mut table = PlanParameters::default();
+        table.register("gate", "center", center, 0.0..=2.0).unwrap();
+        table.register("gate", "width", width, 0.01..=2.0).unwrap();
+        table
+    };
+    let evaluate = |table: &PlanParameters| {
+        let generation = factories.materialize(&document, table).unwrap();
+        let plan = generation
+            .compile::<Vec<f32>, Vec<f32>>(ExecutionMode::Research, 4)
+            .unwrap();
+        let (values, sequence) = plan
+            .session()
+            .unwrap()
+            .record_checkpointed_sequence(
+                vec![vec![0.4, -0.8], vec![0.5, 0.2]],
+                2,
+                NonZeroUsize::MIN,
+            )
+            .unwrap();
+        let gradients = sequence
+            .backward(
+                vec![
+                    Some(PortCotangent::new(vec![1.0_f32; 2])),
+                    Some(PortCotangent::new(vec![1.0_f32; 2])),
+                ],
+                BTreeMap::new(),
+            )
+            .unwrap();
+        let objective = values.iter().flat_map(|row| row.iter()).sum::<f32>();
+        (objective, gradients.steps)
+    };
+    let original = parameters(0.55, 0.4);
+    let (before, steps) = evaluate(&original);
+    let analytic = |name| -> f32 {
+        steps
+            .iter()
+            .flat_map(|step| &step.parameters)
+            .map(|call| {
+                assert_eq!(call.name, "gate");
+                call.gradient.downcast_ref::<NamedGradients>().unwrap()[name].derivative
+            })
+            .sum()
+    };
+    let delta = 0.001;
+    let numeric_center = (evaluate(&parameters(0.55 + delta, 0.4)).0
+        - evaluate(&parameters(0.55 - delta, 0.4)).0)
+        / (2.0 * delta);
+    let numeric_width = (evaluate(&parameters(0.55, 0.4 + delta)).0
+        - evaluate(&parameters(0.55, 0.4 - delta)).0)
+        / (2.0 * delta);
+    assert!((analytic("center") - numeric_center).abs() < 0.0002);
+    assert!((analytic("width") - numeric_width).abs() < 0.0002);
+    let updated = Sgd::new(0.05)
+        .unwrap()
+        .update_plan_parameters(&original, &steps)
+        .unwrap();
+    assert!(evaluate(&updated).0 < before);
+}

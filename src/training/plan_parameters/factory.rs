@@ -129,6 +129,74 @@ impl<'a, E: 'a> PlanFactories<'a, E> {
         )
     }
 
+    /// Register an RMS gate with local parameters `center` and `width`.
+    /// Define parameter bounds within the non-negative center and positive width domain.
+    pub fn register_rms_gate(&mut self, slot: impl Into<String>) -> Result<(), RegistrationError>
+    where
+        E: From<crate::framework::mechanism::FusionError>,
+    {
+        use super::{NamedGradient, NamedGradients};
+        use crate::framework::mechanism::{
+            CallCotangents, GateBranches, MapMechanismError, PortCotangent, PortRunError, RmsGate,
+            RmsGateInput,
+        };
+
+        self.register_with_pullback::<RmsGateInput, _>(
+            slot,
+            |values| {
+                RmsGate::new(values.require("center")?, values.require("width")?)
+                    .map(|gate| MapMechanismError::new(gate, E::from))
+                    .map_err(|error| PlanBuildError::Mechanism(E::from(error)))
+            },
+            |mapped, call| {
+                let Some(seed) = call.output_cotangent else {
+                    return Ok(CallCotangents {
+                        input: None,
+                        previous_state: None,
+                        parameters: None,
+                    });
+                };
+                let gate = mapped.inner();
+                let gradients = gate
+                    .backward(
+                        &call.input.signal,
+                        &call.input.branches.0[0],
+                        &call.input.branches.0[1],
+                        seed.get::<Vec<f32>>()?,
+                    )
+                    .map_err(|error| {
+                        RegisteredBackwardError::ForwardValue(PortRunError::Operation(E::from(
+                            error,
+                        )))
+                    })?;
+                let parameters = NamedGradients::from([
+                    (
+                        "center".into(),
+                        NamedGradient {
+                            value: gate.center(),
+                            derivative: gradients.center,
+                        },
+                    ),
+                    (
+                        "width".into(),
+                        NamedGradient {
+                            value: gate.width(),
+                            derivative: gradients.width,
+                        },
+                    ),
+                ]);
+                Ok(CallCotangents {
+                    input: Some(PortCotangent::new(RmsGateInput {
+                        signal: gradients.signal,
+                        branches: GateBranches([gradients.low, gradients.high]),
+                    })),
+                    previous_state: None,
+                    parameters: Some(Box::new(parameters)),
+                })
+            },
+        )
+    }
+
     /// Register trainable multi-scale memory. Each scale reads the local
     /// parameter name `retention.<index>`, in scale order.
     pub fn register_multiscale_memory(

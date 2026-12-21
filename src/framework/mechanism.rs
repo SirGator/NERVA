@@ -250,7 +250,7 @@ mod fusion;
 pub use fusion::{ElementwiseFusion, FusionError};
 
 mod rms_gate;
-pub use rms_gate::{GateBranches, RmsGate, RmsGateGradients};
+pub use rms_gate::{GateBranches, RmsGate, RmsGateGradients, RmsGateInput};
 
 mod compression;
 pub use compression::{BlockMean, BlockReconstruct, CompressedRow, CompressionError};

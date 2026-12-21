@@ -1,6 +1,6 @@
 use super::{
-    CotangentError, FusionError, PortCotangent, PortGradient, PortRegistry, PortRunError,
-    RegisteredBackwardError, RegistrationError,
+    CotangentError, Effects, FusionError, Mechanism, PortCotangent, PortGradient, PortRegistry,
+    PortRunError, RegisteredBackwardError, RegistrationError,
 };
 
 /// An input-dependent convex blend of two feature rows.
@@ -51,6 +51,70 @@ impl GateBranches {
     }
 }
 
+/// The signal and branch outputs of a gate called as a plan mechanism.
+#[derive(Clone, Debug)]
+pub struct RmsGateInput {
+    pub signal: Vec<f32>,
+    pub branches: GateBranches,
+}
+
+impl PortGradient for RmsGateInput {
+    fn accumulate(&mut self, contribution: &Self) -> Result<(), CotangentError> {
+        let mut combined = self.clone();
+        combined.signal.accumulate(&contribution.signal)?;
+        combined.branches.accumulate(&contribution.branches)?;
+        *self = combined;
+        Ok(())
+    }
+}
+
+impl RmsGateInput {
+    /// Assemble the gate's typed input and split its cotangent back to the source ports.
+    pub fn register_join<'a, E: 'a>(
+        registry: &mut PortRegistry<'a, E>,
+        name: String,
+    ) -> Result<(), RegistrationError> {
+        registry.register_join_with_pullback(
+            name,
+            |signal: &Vec<f32>, branches: &GateBranches| {
+                Ok(Self {
+                    signal: signal.clone(),
+                    branches: branches.clone(),
+                })
+            },
+            |_, _, _, output| {
+                let seeds = output.get::<Self>()?;
+                Ok([
+                    Some(PortCotangent::new(seeds.signal.clone())),
+                    Some(PortCotangent::new(seeds.branches.clone())),
+                ])
+            },
+        )
+    }
+}
+
+impl Mechanism for RmsGate {
+    type Input = RmsGateInput;
+    type Output = Vec<f32>;
+    type State = ();
+    type Error = FusionError;
+
+    fn effects(&self) -> Effects {
+        Effects::default()
+    }
+
+    fn initial_state(&self) -> Result<(), FusionError> {
+        Ok(())
+    }
+
+    fn transition(&self, input: &RmsGateInput, _: &()) -> Result<(Vec<f32>, ()), FusionError> {
+        Ok((
+            self.forward(&input.signal, &input.branches.0[0], &input.branches.0[1])?,
+            (),
+        ))
+    }
+}
+
 impl RmsGate {
     pub fn new(center: f32, width: f32) -> Result<Self, FusionError> {
         if !center.is_finite() || !width.is_finite() {
@@ -60,6 +124,14 @@ impl RmsGate {
             return Err(FusionError::InvalidGate);
         }
         Ok(Self { center, width })
+    }
+
+    pub fn center(self) -> f32 {
+        self.center
+    }
+
+    pub fn width(self) -> f32 {
+        self.width
     }
 
     pub fn forward(
