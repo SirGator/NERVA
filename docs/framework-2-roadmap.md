@@ -2881,3 +2881,23 @@ technisch verifiziert. Seine hohe Initialverlustzahl
 macht die Readout-Skalierung zu einem konkreten
 Startpunkt für den nächsten Skalierungsversuch.
 [GPU-Leistung, Medium-Vergleich und Large-Archive](https://github.com/SirGator/Nerva-Token/blob/d453cee/docs/benchmarks/scale-training.md)
+
+Eine breitenabhängige Initialisierung des Token-Ausgabekopfs
+skaliert die Startgewichte mit der Quadratwurzel aus
+Referenzbreite durch Readout-Breite. Bei Seed 17 sinkt
+der Startverlust bei Medium von 10,01053 auf 8,64681
+und bei Large von 14,57448 auf 8,63121 Nats pro Token.
+Medium verbessert bei konstanten Daten und Lernraten
+nach 16 Updates beide Testverluste. Large durchläuft
+vier CUDA-Updates mit Archiv- und Inferenzprüfung.
+Der kurze Lauf dient der Überprüfung des Starts.
+
+Small verwendet die bisherige Initialisierung und
+setzt den Stand von Update 128 auf 512 fort. Die
+Testverluste betragen danach 6,28247 und 6,33917
+Nats pro Token, unter Bigramm und dem parametergleichen
+Transformer in diesem Seed. Auf 24 zurückgehaltenen
+Prompts und drei Sampling-Seeds bleiben die exakten
+Erstworttreffer bei 0/72. Die Zahl der wiederholten
+Zeichen-Vierergruppen steigt von 62 auf 81 je 4.392.
+[Startverluste, Testbücher und Fortsetzungen](https://github.com/SirGator/Nerva-Token/blob/352bdfc/docs/benchmarks/scale-training.md)
