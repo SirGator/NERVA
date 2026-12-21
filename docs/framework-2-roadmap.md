@@ -2138,3 +2138,14 @@ höheren Rate von 2,4705 auf 2,4769 Nats pro Zeichen.
 Die Befunde trennen die Auswahl nach Testverlust von der
 Bewertung freier Generierung.
 [Versuchsprotokoll und Fortsetzungen](https://github.com/SirGator/Nerva-Token/blob/57748f5/docs/benchmarks/text-pilot.md#freie-fortsetzungen-nach-der-lernratenänderung)
+
+Die Decoderwahl auf acht Validierungsprompts bevorzugt
+Temperatur-Sampling vor Nucleus und Nucleus mit
+Wiederholungsabschlag. Auf neun getrennten Testprompts und drei
+Modellseeds reduziert der Abschlag die Zahl wiederholter
+Vierergruppen von 39 auf 6 von 1.647 gegenüber der gewählten
+Variante. Der Anteil verschiedener bekannter Wörter fällt
+von 37/244 auf 26/209. Wortfragmente bleiben häufig.
+Ein vollständiger Wiederholungslauf reproduzierte alle
+Fortsetzungen und Kennzahlen bytegenau.
+[Decoderversuch und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/364a5c0/docs/benchmarks/text-pilot.md#decoderwahl-auf-getrennten-dokumenten)
