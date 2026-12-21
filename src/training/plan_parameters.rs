@@ -1,6 +1,6 @@
 //! Stable parameter identities and projected updates for composed plans.
 
-use super::{OptimizerError, Sgd};
+use super::{AdamW, GradientError, OptimizerError, Sgd, optimizer::AdamMoments};
 use crate::framework::mechanism::RegisteredPlanGradients;
 use std::{collections::BTreeMap, error::Error, fmt, ops::RangeInclusive};
 
@@ -14,6 +14,8 @@ pub struct NamedGradient {
 /// Parameter contributions returned by one registered pullback. Keys are
 /// local to its mechanism slot, and each name occurs at most once per call.
 pub type NamedGradients = BTreeMap<String, NamedGradient>;
+
+type GradientTotals<'a> = BTreeMap<(&'a str, &'a str), f64>;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Parameter {
@@ -54,6 +56,10 @@ pub enum PlanParameterError {
         event: usize,
         slot: String,
     },
+    UpdateCountOverflow {
+        slot: String,
+        parameter: String,
+    },
     Optimizer(OptimizerError),
 }
 
@@ -85,6 +91,12 @@ impl fmt::Display for PlanParameterError {
                 write!(
                     formatter,
                     "event {event} for {slot} did not return named parameter gradients"
+                )
+            }
+            Self::UpdateCountOverflow { slot, parameter } => {
+                write!(
+                    formatter,
+                    "optimizer update count overflow for {slot}.{parameter}"
                 )
             }
             Self::Optimizer(error) => error.fmt(formatter),
@@ -140,18 +152,12 @@ impl PlanParameters {
     pub fn value(&self, slot: &str, parameter: &str) -> Option<f32> {
         Some(self.slots.get(slot)?.get(parameter)?.value)
     }
-}
 
-impl Sgd {
-    /// Sum per-call contributions for each parameter across this batch of
-    /// traces. A caller can scale output seeds to train on a mean loss.
-    /// Parameters absent from all executed paths keep their values.
-    pub fn update_plan_parameters(
-        self,
-        parameters: &PlanParameters,
-        batch: &[RegisteredPlanGradients],
-    ) -> Result<PlanParameters, PlanParameterError> {
-        let mut totals: BTreeMap<(&str, &str), f64> = BTreeMap::new();
+    fn accumulate<'a>(
+        &self,
+        batch: &'a [RegisteredPlanGradients],
+    ) -> Result<GradientTotals<'a>, PlanParameterError> {
+        let mut totals: GradientTotals<'_> = BTreeMap::new();
         for gradients in batch {
             for call in &gradients.parameters {
                 let contributions =
@@ -162,7 +168,7 @@ impl Sgd {
                             slot: call.name.clone(),
                         })?;
                 for (name, gradient) in contributions {
-                    let parameter = parameters.value(&call.name, name).ok_or_else(|| {
+                    let parameter = self.value(&call.name, name).ok_or_else(|| {
                         PlanParameterError::Unknown {
                             slot: call.name.clone(),
                             parameter: name.clone(),
@@ -182,6 +188,21 @@ impl Sgd {
             }
         }
 
+        Ok(totals)
+    }
+}
+
+impl Sgd {
+    /// Sum per-call contributions for each parameter across this batch of
+    /// traces. A caller can scale output seeds to train on a mean loss.
+    /// Parameters absent from all executed paths keep their values.
+    pub fn update_plan_parameters(
+        self,
+        parameters: &PlanParameters,
+        batch: &[RegisteredPlanGradients],
+    ) -> Result<PlanParameters, PlanParameterError> {
+        let totals = parameters.accumulate(batch)?;
+
         let mut updated = parameters.clone();
         for ((slot, name), total) in totals {
             let parameter = updated
@@ -198,6 +219,110 @@ impl Sgd {
                     parameter.upper,
                 )
                 .map_err(PlanParameterError::Optimizer)?;
+        }
+        Ok(updated)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct NamedMoments {
+    moments: AdamMoments,
+    last_value: f32,
+}
+
+/// AdamW with optimizer history keyed by named plan parameters.
+#[derive(Clone, Debug)]
+pub struct PlanAdamW {
+    kernel: AdamW,
+    history: BTreeMap<String, BTreeMap<String, NamedMoments>>,
+}
+
+impl PlanAdamW {
+    pub fn new(
+        learning_rate: f32,
+        beta1: f32,
+        beta2: f32,
+        epsilon: f32,
+        weight_decay: f32,
+    ) -> Result<Self, OptimizerError> {
+        Ok(Self {
+            kernel: AdamW::new(learning_rate, beta1, beta2, epsilon, weight_decay)?,
+            history: BTreeMap::new(),
+        })
+    }
+
+    pub fn parameter_updates(&self, slot: &str, parameter: &str) -> u64 {
+        self.history
+            .get(slot)
+            .and_then(|row| row.get(parameter))
+            .map_or(0, |row| row.moments.count)
+    }
+
+    /// Apply one update per active parameter. Inactive parameters retain
+    /// history without decay or count advancement. A changed value supplied
+    /// externally starts fresh history when next updated.
+    pub fn update_plan_parameters(
+        &mut self,
+        parameters: &PlanParameters,
+        batch: &[RegisteredPlanGradients],
+    ) -> Result<PlanParameters, PlanParameterError> {
+        let totals = parameters.accumulate(batch)?;
+        let mut updated = parameters.clone();
+        let mut pending = Vec::with_capacity(totals.len());
+        for ((slot, name), total) in totals {
+            let gradient = total as f32;
+            if !gradient.is_finite() {
+                return Err(PlanParameterError::Optimizer(
+                    GradientError::NonFinite.into(),
+                ));
+            }
+            let parameter = updated
+                .slots
+                .get_mut(slot)
+                .and_then(|row| row.get_mut(name))
+                .expect("all contribution identities were validated");
+            let mut moments = self
+                .history
+                .get(slot)
+                .and_then(|row| row.get(name))
+                .filter(|record| record.last_value == parameter.value)
+                .map_or_else(AdamMoments::default, |record| record.moments);
+            moments.count = moments.count.checked_add(1).ok_or_else(|| {
+                PlanParameterError::UpdateCountOverflow {
+                    slot: slot.to_owned(),
+                    parameter: name.to_owned(),
+                }
+            })?;
+            let (value, moments) = self
+                .kernel
+                .scalar_update(parameter.value, gradient, moments);
+            for (field, value) in [
+                ("plan parameter", value),
+                ("first moment", moments.first),
+                ("second moment", moments.second),
+            ] {
+                if !value.is_finite() {
+                    return Err(PlanParameterError::Optimizer(
+                        OptimizerError::NonFiniteParameter { field, value },
+                    ));
+                }
+            }
+            parameter.value = value.clamp(parameter.lower, parameter.upper);
+            pending.push((
+                slot,
+                name,
+                NamedMoments {
+                    moments,
+                    last_value: parameter.value,
+                },
+            ));
+        }
+
+        for (slot, name, record) in pending {
+            self.history
+                .entry(slot.to_owned())
+                .or_default()
+                .insert(name.to_owned(), record);
         }
         Ok(updated)
     }

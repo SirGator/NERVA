@@ -14,7 +14,7 @@ gemeinsamen Stand fest.
 | 4 | Zell-, Synapsen-, Routing- und Topologievarianten | Bestehende Varianten erfasst |
 | 5 | Austauschbare Gedächtnisfamilien | Mehrskaliger State-Space-Speicher, gemeinsames KV-Fenster und lineares assoziatives Gedächtnis implementiert |
 | 6 | Attention, Selektion, Kompression, Rekonstruktion und Fusion | Vorhandene Tensorpfade erfasst |
-| 7 | Kombinierbare Lern-, Entwicklungs- und Phasenregeln | Registrierte Pullbacks und benannte Parameter für SGD über zusammengesetzte Pläne |
+| 7 | Kombinierbare Lern-, Entwicklungs- und Phasenregeln | Registrierte Pullbacks und benannte Parameter für SGD und AdamW über zusammengesetzte Pläne |
 | 8 | Kompositionsalgebra, Kompatibilität, Stabilität, Terminierung, Gradientenfluss, Informationsverlust und Kosten in Lean | Vorhandene Beweisfamilien erfasst |
 | 9 | Wirkungen, Nebenwirkungen, Wechselwirkungen und Trade-offs | Bestehende Versuche als Referenz |
 | 10 | Reproduzierbare Generierung, Ablationen und Pareto-Optimierung | Automatisierte Generierung und Auswertung offen |
@@ -306,6 +306,14 @@ Der Integrationstest verwendet einen Plan mit wiederholtem Aufruf
 eines trainierbaren Mechanismus und einem zweiten Mechanismus mit
 eigenem Gewicht. Er prüft das gemeinsame Update über zwei Läufe,
 die untere Projektionsgrenze und veraltete Einzelbeiträge.
-Automatische Neuinstanziierung aus der Parametertabelle,
-Parameterbindung über mehrere registrierte Namen und zustandsbehaftete
-Optimierer für diese Tabelle bleiben offen.
+`PlanAdamW` nutzt dieselbe skalare AdamW-Aktualisierung wie der
+Graphoptimierer. Momente und Update-Zähler gehören zur Kombination
+aus Mechanismusname und Parametername. Inaktive Parameter behalten
+ihren Wert und ihre Historie. Ein externer Austausch des Werts
+beginnt beim nächsten Update mit neuen Momenten. Ungültige Gradienten
+oder numerisch überlaufende Momente lassen sowohl die eingereichte
+Parametertabelle als auch die Optimiererhistorie unverändert.
+
+Automatische Neuinstanziierung aus der Parametertabelle, Bindung
+desselben Parameters über mehrere registrierte Namen und Checkpoints
+für benannte Optimiererzustände bleiben offen.

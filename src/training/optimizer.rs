@@ -397,6 +397,14 @@ pub struct AdamW {
     synapse_ids: Vec<SynapseId>,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct AdamMoments {
+    pub(super) first: f32,
+    pub(super) second: f32,
+    /// Number of updates including the step being calculated.
+    pub(super) count: u64,
+}
+
 impl AdamW {
     /// Creates a validated optimizer with empty moment buffers.
     pub fn new(
@@ -629,24 +637,40 @@ impl AdamW {
             // count, not against the global step count.
             let count = self.updates[index] + 1;
             self.updates[index] = count;
-            let bias_correction = 1.0 - self.beta1.powi(count as i32);
-            let second_correction = 1.0 - self.beta2.powi(count as i32);
-
-            let first = self.beta1 * self.first_moments[index] + (1.0 - self.beta1) * gradient;
-            let second =
-                self.beta2 * self.second_moments[index] + (1.0 - self.beta2) * gradient * gradient;
-            self.first_moments[index] = first;
-            self.second_moments[index] = second;
-
-            let corrected_first = first / bias_correction;
-            let corrected_second = second / second_correction;
-            let value = parameters.values_mut()[index];
-            parameters.values_mut()[index] = value
-                - self.learning_rate
-                    * (corrected_first / (corrected_second.sqrt() + self.epsilon)
-                        + self.weight_decay * value);
+            let (value, moments) = self.scalar_update(
+                parameters.values()[index],
+                gradient,
+                AdamMoments {
+                    first: self.first_moments[index],
+                    second: self.second_moments[index],
+                    count,
+                },
+            );
+            self.first_moments[index] = moments.first;
+            self.second_moments[index] = moments.second;
+            parameters.values_mut()[index] = value;
         }
         Ok(())
+    }
+
+    pub(super) fn scalar_update(
+        &self,
+        value: f32,
+        gradient: f32,
+        mut moments: AdamMoments,
+    ) -> (f32, AdamMoments) {
+        let exponent = i32::try_from(moments.count).unwrap_or(i32::MAX);
+        let bias_correction = 1.0 - self.beta1.powi(exponent);
+        let second_correction = 1.0 - self.beta2.powi(exponent);
+        moments.first = self.beta1 * moments.first + (1.0 - self.beta1) * gradient;
+        moments.second = self.beta2 * moments.second + (1.0 - self.beta2) * gradient * gradient;
+        let corrected_first = moments.first / bias_correction;
+        let corrected_second = moments.second / second_correction;
+        let next = value
+            - self.learning_rate
+                * (corrected_first / (corrected_second.sqrt() + self.epsilon)
+                    + self.weight_decay * value);
+        (next, moments)
     }
 }
 

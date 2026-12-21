@@ -43,7 +43,7 @@ pub use phases::{
     PhaseBudgets, PhaseError, PhaseEvidence, PhasePolicy, PhaseScheduler, PhaseSettings, PlasticityLevel,
     RoutingDynamics, TopologyMode, TrainingPhase, Transition, TransitionConfig, TransitionReason,
 };
-pub use plan_parameters::{NamedGradient, NamedGradients, PlanParameterError, PlanParameters};
+pub use plan_parameters::{NamedGradient, NamedGradients, PlanAdamW, PlanParameterError, PlanParameters};
 pub use pruning::{GradientPruning, GradientPruningError};
 pub use reference::{ContinuousBackward, StraightThroughBackward};
 pub use unrolling::{BackwardKernel, OutputGradient, Tape, UnrolledStep};
