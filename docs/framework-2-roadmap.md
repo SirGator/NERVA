@@ -1462,3 +1462,17 @@ Ableitungen mit zentralen Differenzen über eine Sequenz mit
 Segment-Replay und bestätigt eine Verbesserung der
 Zielfunktion nach einem SGD-Schritt. Token-Inferenz nutzt
 weiterhin die feste Konfiguration des vorhandenen Joins.
+
+`train_declarative_memory_gate` passt Zentrum und Breite
+eines weichen Token-RMS-Gates mit der mittleren
+Next-Token-Kreuzentropie eines Zielabschnitts an. Der
+deklarative Backbone liefert eingefrorene Features. Die
+mehrskalige Speicherbank läuft pro Sequenz vom Nullzustand an.
+Der benannte Planoptimierer trainiert nur die beiden
+Gate-Parameter mit Segment-Replay. Der Integrationstest
+vergleicht den Verlust mit der deklarativen Inferenz, prüft
+beide Verlustgradienten mit zentralen Differenzen und
+bestätigt einen fallenden Testzielwert nach einem SGD-Schritt.
+Die live gehaltene Modellaktivität und der Zufallsstrom
+bleiben beim Fit unverändert.
+[Token-Implementierung](https://github.com/SirGator/Nerva-Token/commit/f2cfb9f)
