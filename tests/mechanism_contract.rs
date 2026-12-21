@@ -294,3 +294,63 @@ fn branch_resolves_both_paths_and_advances_only_the_selected_state() {
         Some(PlanError::UnknownMechanism("absent".into())),
     );
 }
+
+#[test]
+fn parallel_branches_share_input_and_publish_state_after_join() {
+    use nerva::framework::mechanism::{Join, Plan, PlanError, PlanSpec};
+    use std::num::NonZeroUsize;
+
+    let mut registry = Registry::default();
+    for name in ["a", "b"] {
+        registry
+            .register(name.into(), Accumulator(Effects::default()))
+            .unwrap();
+    }
+    let mut joins: Registry<Box<Join<'_, Accumulator>>> = Registry::default();
+    joins
+        .register(
+            "combine".into(),
+            Box::new(|outputs| match outputs.as_slice() {
+                [_, 3] => Err("join failed"),
+                [left, right] => Ok(left + 2 * right),
+                _ => Err("expected two branch outputs"),
+            }),
+        )
+        .unwrap();
+
+    let mode = ExecutionMode::TokenInference;
+    let parallel = |branches| PlanSpec::Parallel {
+        branches,
+        join: "combine".into(),
+    };
+    let repeat_a = || PlanSpec::Repeat {
+        count: NonZeroUsize::new(2).unwrap(),
+        body: Box::new(PlanSpec::Call("a".into())),
+    };
+    let spec = parallel(vec![repeat_a(), PlanSpec::Call("b".into())]);
+    assert_eq!(
+        Plan::compile(&spec, &registry, mode, 4).err(),
+        Some(PlanError::UnknownJoin("combine".into()))
+    );
+    let compile = |spec: &PlanSpec, budget| {
+        Plan::compile_with_joins(spec, &registry, None, &joins, mode, budget)
+    };
+    assert_eq!(
+        compile(&parallel(vec![]), 4).err(),
+        Some(PlanError::EmptyParallel)
+    );
+    assert_eq!(
+        compile(&parallel(vec![repeat_a(), PlanSpec::Call("a".into())]), 4).err(),
+        Some(PlanError::SharedParallelSlot("a".into()))
+    );
+    assert_eq!(compile(&spec, 3).err(), Some(PlanError::CallBudgetExceeded));
+
+    let plan = compile(&spec, 4).unwrap();
+    assert_eq!(plan.calls_per_run(), 4);
+    let mut session = plan.session().unwrap();
+    assert_eq!(session.run(3), Err(InstanceError::Mechanism("join failed")));
+    assert_eq!(session.run(2), Ok(8));
+    assert_eq!(session.run(2), Ok(20));
+    session.reset().unwrap();
+    assert_eq!(session.run(2), Ok(8));
+}

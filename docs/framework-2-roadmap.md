@@ -10,7 +10,7 @@ gemeinsamen Stand fest.
 | --- | --- | --- |
 | 1 | Mechanismenkatalog, Fähigkeits- und Kompatibilitätsmatrix | [Bestandsaufnahme](framework-2-inventory.md) |
 | 2 | Verträge, Registrierung, typisierte Ports und Zustandsverwaltung | Typisierter Rust-Vertrag und erste Adapter geprüft, planübergreifende Verträge offen |
-| 3 | Deklarative Grammatik, Komposition und validierte Ausführungspläne | Sequenzen und begrenzte Rekurrenz geprüft, Verzweigung und heterogene Ports offen |
+| 3 | Deklarative Grammatik, Komposition und validierte Ausführungspläne | Sequenz, begrenzte Rekurrenz, Verzweigung und Fork/Join geprüft, heterogene Ports offen |
 | 4 | Zell-, Synapsen-, Routing- und Topologievarianten | Bestehende Varianten erfasst |
 | 5 | Austauschbare Gedächtnisfamilien | Bestehende Zellzustände und KV-Fenster erfasst |
 | 6 | Attention, Selektion, Kompression, Rekonstruktion und Fusion | Vorhandene Tensorpfade erfasst |
@@ -62,7 +62,7 @@ Ein Integrationstest verkettet beide Adapter und vergleicht ihre
 Ausgaben mit den direkten Tensoraufrufen. Weitere Tests prüfen
 Instanzisolation, Reset, Fehlerzustand und Registrierungsgrenzen.
 
-## Paket 3 – Sequenz, begrenzte Rekurrenz und Verzweigung
+## Paket 3 – Sequenz, begrenzte Rekurrenz, Verzweigung und Fork/Join
 
 `PlanSpec` beschreibt Aufrufe, Sequenzen und verschachtelte
 Wiederholungen. Der Compiler löst registrierte Namen auf, prüft die
@@ -88,5 +88,16 @@ Prädikate sind laut Vertrag zustandsfrei und schreibgeschützt. Tests
 prüfen die Validierung, das Budget, die getrennten Zweigzustände und
 die Weitergabe von Prädikatfehlern.
 
-Parallelzweige, heterogene Portverbindungen und ein persistierbares
+Ein Fork/Join-Knoten führt alle Zweige mit demselben Eingang aus und
+übergibt die Ergebnisse in Deklarationsreihenfolge an eine registrierte
+typisierte Zusammenführung. Das Aufrufbudget addiert die Zweigbudgets
+und zählt die Zusammenführung als einen Aufruf. Der Compiler lehnt
+gemeinsam genutzte Zustandsplätze zwischen Zweigen ab, auch wenn sie in
+einer Wiederholung oder bedingten Verzweigung verborgen sind. Scheitert
+ein Zweig oder die Zusammenführung, verwirft die Sitzung alle
+vorgemerkten Zustände.
+
+Die erste Ausführung verarbeitet Zweige deterministisch auf einem Thread.
+Eingaben für weitere Zweige werden über `Clone` bereitgestellt. Gleichzeitig
+ausgeführte Zweige, heterogene Portverbindungen und ein persistierbares
 Austauschformat bleiben offen.

@@ -1,7 +1,13 @@
-//! Declarative sequential composition, bounded recurrence and branching.
+//! Declarative sequential composition, bounded recurrence, branching and fork/join.
 
 use super::{Effects, ExecutionMode, InstanceError, Mechanism, Registry, check_effects};
-use std::{borrow::Borrow, collections::BTreeMap, error::Error, fmt, num::NonZeroUsize};
+use std::{
+    borrow::Borrow,
+    collections::{BTreeMap, BTreeSet},
+    error::Error,
+    fmt,
+    num::NonZeroUsize,
+};
 
 /// A call name also names its state slot. Repeated calls to the same name
 /// share that slot. Register different names for independent slots.
@@ -12,6 +18,10 @@ pub enum PlanSpec {
         predicate: String,
         when_true: Box<Self>,
         when_false: Box<Self>,
+    },
+    Parallel {
+        branches: Vec<Self>,
+        join: String,
     },
     Repeat {
         count: NonZeroUsize,
@@ -24,10 +34,25 @@ pub enum PlanSpec {
 pub type Predicate<'a, M> =
     dyn Fn(&<M as Mechanism>::Input) -> Result<bool, <M as Mechanism>::Error> + 'a;
 
+/// A read-only reduction over branch outputs in declaration order. The
+/// reduction consumes one call-budget unit and must not mutate external state.
+pub type Join<'a, M> = dyn Fn(Vec<<M as Mechanism>::Output>) -> Result<<M as Mechanism>::Output, <M as Mechanism>::Error>
+    + 'a;
+
+type JoinRegistry<'a, M> = Registry<Box<Join<'a, M>>>;
+
+struct ParallelSupport<'a, M: Mechanism> {
+    joins: &'a JoinRegistry<'a, M>,
+    duplicate: fn(&M::Output) -> M::Output,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum PlanError {
     UnknownMechanism(String),
     UnknownPredicate(String),
+    UnknownJoin(String),
+    EmptyParallel,
+    SharedParallelSlot(String),
     ForbiddenEffects { name: String, effects: Effects },
     CallBudgetExceeded,
     NestingTooDeep,
@@ -38,6 +63,11 @@ impl fmt::Display for PlanError {
         match self {
             Self::UnknownMechanism(name) => write!(formatter, "unknown mechanism {name}"),
             Self::UnknownPredicate(name) => write!(formatter, "unknown predicate {name}"),
+            Self::UnknownJoin(name) => write!(formatter, "unknown join {name}"),
+            Self::EmptyParallel => formatter.write_str("parallel composition needs a branch"),
+            Self::SharedParallelSlot(name) => {
+                write!(formatter, "parallel branches share the state slot {name}")
+            }
             Self::ForbiddenEffects { name, effects } => {
                 write!(formatter, "forbidden effects for {name}: {effects:?}")
             }
@@ -54,6 +84,32 @@ enum Node {
     Sequence(Vec<Self>),
     Repeat(NonZeroUsize, Box<Self>),
     Branch(usize, Box<Self>, Box<Self>),
+    Parallel(usize, Vec<Self>),
+}
+
+impl Node {
+    fn collect_slots(&self, slots: &mut BTreeSet<usize>) {
+        match self {
+            Self::Call(slot) => {
+                slots.insert(*slot);
+            }
+            Self::Sequence(nodes) | Self::Parallel(_, nodes) => {
+                for node in nodes {
+                    node.collect_slots(slots);
+                }
+            }
+            Self::Branch(_, yes, no) => {
+                yes.collect_slots(slots);
+                no.collect_slots(slots);
+            }
+            Self::Repeat(_, body) => body.collect_slots(slots),
+        }
+    }
+}
+
+struct ParallelPlan<'a, M: Mechanism> {
+    joins: Vec<&'a Join<'a, M>>,
+    duplicate: fn(&M::Output) -> M::Output,
 }
 
 /// A validated plan over one compatible port signature. Compilation
@@ -62,6 +118,7 @@ pub struct Plan<'a, M: Mechanism> {
     root: Node,
     slots: Vec<&'a M>,
     predicates: Vec<&'a Predicate<'a, M>>,
+    parallel: Option<ParallelPlan<'a, M>>,
     mode: ExecutionMode,
     calls: usize,
 }
@@ -76,7 +133,7 @@ where
         mode: ExecutionMode,
         call_budget: usize,
     ) -> Result<Self, PlanError> {
-        Self::compile_inner(spec, registry, None, mode, call_budget)
+        Self::compile_inner(spec, registry, None, None, mode, call_budget)
     }
 
     pub fn compile_with_predicates(
@@ -86,13 +143,39 @@ where
         mode: ExecutionMode,
         call_budget: usize,
     ) -> Result<Self, PlanError> {
-        Self::compile_inner(spec, registry, Some(predicates), mode, call_budget)
+        Self::compile_inner(spec, registry, Some(predicates), None, mode, call_budget)
+    }
+
+    /// Enable fork/join nodes with an owned copy of the input for each arm.
+    pub fn compile_with_joins(
+        spec: &PlanSpec,
+        registry: &'a Registry<M>,
+        predicates: Option<&'a Registry<Box<Predicate<'a, M>>>>,
+        joins: &'a Registry<Box<Join<'a, M>>>,
+        mode: ExecutionMode,
+        call_budget: usize,
+    ) -> Result<Self, PlanError>
+    where
+        M::Output: Clone,
+    {
+        Self::compile_inner(
+            spec,
+            registry,
+            predicates,
+            Some(ParallelSupport {
+                joins,
+                duplicate: M::Output::clone,
+            }),
+            mode,
+            call_budget,
+        )
     }
 
     fn compile_inner(
         spec: &PlanSpec,
         registry: &'a Registry<M>,
         predicates: Option<&'a Registry<Box<Predicate<'a, M>>>>,
+        parallel: Option<ParallelSupport<'a, M>>,
         mode: ExecutionMode,
         call_budget: usize,
     ) -> Result<Self, PlanError> {
@@ -100,6 +183,8 @@ where
             registry,
             predicates,
             resolved_predicates: Vec::new(),
+            joins: parallel.as_ref().map(|support| support.joins),
+            resolved_joins: Vec::new(),
             mode,
             call_budget,
             names: BTreeMap::new(),
@@ -110,12 +195,16 @@ where
             root,
             slots: compiler.slots,
             predicates: compiler.resolved_predicates,
+            parallel: parallel.map(|support| ParallelPlan {
+                joins: compiler.resolved_joins,
+                duplicate: support.duplicate,
+            }),
             mode,
             calls,
         })
     }
 
-    /// Upper bound including decision calls on the longest branch.
+    /// Upper bound including branch decisions and joins.
     pub fn calls_per_run(&self) -> usize {
         self.calls
     }
@@ -142,6 +231,8 @@ struct Compiler<'a, 's, M: Mechanism> {
     registry: &'a Registry<M>,
     predicates: Option<&'a Registry<Box<Predicate<'a, M>>>>,
     resolved_predicates: Vec<&'a Predicate<'a, M>>,
+    joins: Option<&'a JoinRegistry<'a, M>>,
+    resolved_joins: Vec<&'a Join<'a, M>>,
     mode: ExecutionMode,
     call_budget: usize,
     names: BTreeMap<&'s str, usize>,
@@ -206,6 +297,40 @@ impl<'s, M: Mechanism> Compiler<'_, 's, M> {
                     .checked_add(1)
                     .ok_or(PlanError::CallBudgetExceeded)?;
                 (Node::Branch(index, Box::new(yes), Box::new(no)), calls)
+            }
+            PlanSpec::Parallel { branches, join } => {
+                if branches.is_empty() {
+                    return Err(PlanError::EmptyParallel);
+                }
+                let reduce = self
+                    .joins
+                    .and_then(|registry| registry.get(join))
+                    .ok_or_else(|| PlanError::UnknownJoin(join.clone()))?;
+                let index = self.resolved_joins.len();
+                self.resolved_joins.push(reduce.as_ref());
+                let mut nodes = Vec::new();
+                let mut all_slots = BTreeSet::new();
+                let mut calls = 1usize;
+                for branch in branches {
+                    let (node, count) = self.node(branch, depth + 1)?;
+                    calls = calls
+                        .checked_add(count)
+                        .filter(|&n| n <= self.call_budget)
+                        .ok_or(PlanError::CallBudgetExceeded)?;
+                    let mut slots = BTreeSet::new();
+                    node.collect_slots(&mut slots);
+                    if let Some(shared) = slots.intersection(&all_slots).next() {
+                        let name = self
+                            .names
+                            .iter()
+                            .find_map(|(&name, slot)| (slot == shared).then_some(name))
+                            .expect("every slot has a name");
+                        return Err(PlanError::SharedParallelSlot(name.to_owned()));
+                    }
+                    all_slots.append(&mut slots);
+                    nodes.push(node);
+                }
+                (Node::Parallel(index, nodes), calls)
             }
             PlanSpec::Repeat { count, body } => {
                 let (node, calls) = self.node(body, depth + 1)?;
@@ -282,6 +407,16 @@ where
                 let select = self.plan.predicates[*predicate](input.borrow())
                     .map_err(InstanceError::Mechanism)?;
                 self.evaluate(if select { yes } else { no }, input, pending)
+            }
+            Node::Parallel(join, nodes) => {
+                let parallel = self.plan.parallel.as_ref().expect("compiled with joins");
+                let (last, prefix) = nodes.split_last().expect("validated nonempty branches");
+                let mut outputs = Vec::with_capacity(nodes.len());
+                for node in prefix {
+                    outputs.push(self.evaluate(node, (parallel.duplicate)(&input), pending)?);
+                }
+                outputs.push(self.evaluate(last, input, pending)?);
+                parallel.joins[*join](outputs).map_err(InstanceError::Mechanism)
             }
             Node::Repeat(count, body) => {
                 for _ in 0..count.get() {
