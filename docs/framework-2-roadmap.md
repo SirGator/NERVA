@@ -2964,3 +2964,35 @@ Ein Small-Lauf mit 4.096 BPE-Tokens und
 parametergleicher Transformer-Referenz startet
 auf diesem Korpus.
 [Quellen, Prüfsummen und Split-Prüfung](https://github.com/SirGator/Nerva-Token/blob/d75bb7a/docs/benchmarks/scale-training.md)
+
+Am ersten gemeinsamen Zehn-Minuten-Checkpoint
+erzielte Baby-1 19 sichtbare Aufrufe mit lokalem
+Lernen, 36 mit eingefrorenen Gewichten und
+2.933 bei Zufallswahl. Beide plastischen
+Starts zeigten schon in den ersten zwei
+Modellminuten eine Randblockade. In der
+separaten Pendelprobe verkürzte eine Hostregel
+die längste Folge von 2.053 auf vier Schritte.
+Die sichtbaren Aufrufe sanken von 34 auf zwölf.
+Die langen plastischen Läufe stoppten nach
+jeweils rund zehn realen Minuten ohne wirksame
+Eingabe an der Prüfung der Gastoberfläche.
+Ein separater Test untersucht die X11-
+Bildschirmabschaltung.
+[Baby-1-Messungen und VM-Diagnose](https://github.com/SirGator/NERVA_Modell/blob/80606ee/research/baby1_workbench/LONG_RUN.md)
+
+Nach 512 Updates liegt Medium bei 6,654 und
+6,638 Nats pro Token auf den Testbüchern.
+Es erreicht in Seed 17 auf dem kleineren Korpus
+geringere Verluste als Transformer und Bigramm.
+Large liegt bei 128 Updates hinter der
+kalibrierten Transformer-Referenz. Small erzielt
+bei Update 3.072 auf dem erweiterten Korpus
+5,646 und 5,737 Nats pro Token, bei null
+exakten Erstworttreffern in 72 Versuchen.
+Ein gepaarter Small-Vergleich mit zusätzlich
+verarbeiteten Präfixfenstern änderte den Verlust
+in beiden Testbüchern um weniger als 0,001
+Nats pro Token. Die längeren Läufe und die
+Wiederholungen bleiben zur Bewertung offen.
+[Skalierung, Testverluste und Zustandsübernahme](https://github.com/SirGator/Nerva-Token/blob/a07c155/docs/benchmarks/scale-training.md)
