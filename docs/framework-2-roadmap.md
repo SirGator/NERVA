@@ -1331,3 +1331,14 @@ Die Integrationstests prüfen identische Zweige, vertauschte
 Zweige mit komplementären Gewichten, den Randfall einer
 einseitigen Mischung und die Isolation mehrerer Sequenzen.
 [Token-Implementierung](https://github.com/SirGator/Nerva-Token/commit/b67e34b)
+
+Der Parallelvergleich verwendet dieselben beiden 16-Werte-Stufen
+wie die Kaskaden, mischt aber ihre Ausgaben auf derselben
+Eingabe gleichgewichtet. In 270 Validierungs- und Testzeilen
+reproduziert der Lauf die bisherigen Referenzwerte. Die
+parallele Variante erzielt bei Verzögerung 0 und 16 einen
+kleineren Testverlust als beide Kaskaden, bei 64 kehrt sich
+dies um. Der einzelne State-Space-Speicher bleibt in diesem
+Versuch bei gleichem Zustandsspeicher in allen drei
+Verzögerungsgruppen schneller und verlustärmer.
+[Messprotokoll und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/459b0f4/docs/benchmarks/declarative-context-cascade.md#parallele-mischung)
