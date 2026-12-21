@@ -496,4 +496,9 @@ differenziert. Präfix-Keys können zu späteren Zielpositionen
 beitragen. Die Tests bestätigen gleiche Verluste zwischen
 Streaming und Training vor dem Update und exakte Übereinstimmung
 mit dem dichten Training bei vollständiger Auswahl.
-Ein gepaarter Qualitätsvergleich bleibt offen.
+Ein [gepaarter Delayed-Copy-Vergleich](https://github.com/SirGator/Nerva-Token/blob/main/docs/benchmarks/top-k-delayed-copy.md)
+mit fünf Seeds und gemeinsamem Positionshinweis wählte Top-1 bei
+beiden Verzögerungen anhand der Validierungsdaten. Top-1 erreichte
+39,0 Prozent Testgenauigkeit. Dichte Attention erreichte rund
+28 Prozent. Vergleiche ohne Positionshinweis und gemessene
+Laufzeitkosten für Top-k bleiben offen.
