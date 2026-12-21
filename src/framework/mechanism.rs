@@ -257,3 +257,6 @@ pub use affine_compression::{AffineBlockRow, BlockAffine, BlockAffineReconstruct
 
 mod selection;
 pub use selection::{ScatterSelected, SparseRow, TopK};
+
+mod iterative_graph;
+pub use iterative_graph::ContinuousGraph;

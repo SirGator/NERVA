@@ -1081,3 +1081,22 @@ und 100 Wiederholungen ergibt wie der Rust-Regressionstest
 Die Umsetzung der Maschinenarithmetik bleibt durch die
 Rust-Überlauftests abgedeckt.
 [Lean-Nachweis](https://github.com/SirGator/NERVA_Math/blob/058ce33/Token/Execution/NodeBudget.lean)
+
+### Kontinuierlicher Graph als deklarativer Mechanismus
+
+`ContinuousGraph` bindet den vorhandenen kontinuierlichen
+`IterativeExecution`-Graphen als typisierten Aufruf ein. Die
+CPU-Ausführung nutzt dessen unveränderliche Vorlage, Routing und
+internes Haltebudget. Temporäre Aktivität, langsamer Zustand,
+Simulationszeit und Zufallsstrom werden über den bestehenden
+Replay-Zustand pro Session geführt. Ein Reset startet wieder mit
+Nullaktivität und dem konfigurierten Seed.
+
+Der Integrationstest verwendet einen zyklischen Graphen mit
+Slow State und Rauschen in einem budgetierten Fork/Join-Plan im
+Modus `TokenInference`. Er vergleicht die Ausgaben mit dem nativen
+Lauf und prüft unabhängige Sessions, Reset sowie Rollback bei einem
+Fehler im nachgeschalteten Join. Der Adapter unterstützt derzeit
+kontinuierliche CPU-Inferenz ohne gelernten Haltescorer. Ein
+registrierter Pullback und die Nutzung als Backbone im
+Sprachmodell stehen aus.

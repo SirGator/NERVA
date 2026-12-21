@@ -500,3 +500,96 @@ fn coordinate_probe_bounds_a_change_in_the_top_incoming_edge() {
         assert!(switched);
     }
 }
+
+#[test]
+fn continuous_graph_composes_in_a_bounded_transactional_plan() {
+    use nerva::{
+        core::{
+            continuous::{ContinuousParams, SlowState},
+            stochastic::{AdditiveNoise, NoiseDistribution},
+        },
+        framework::mechanism::{
+            ContinuousGraph, ExecutionMode, PlanBudget, PlanSpec, PortRegistry,
+        },
+    };
+
+    let config = IterativeConfig {
+        persistent_state: true,
+        ..config(3)
+    };
+    let params = ContinuousParams {
+        memory: 0.4,
+        slow: Some(SlowState {
+            retention: 0.5,
+            input_gain: 0.2,
+            coupling: 0.3,
+        }),
+        noise: Some(AdditiveNoise {
+            distribution: NoiseDistribution::Uniform,
+            deviation: 0.1,
+        }),
+        ..ContinuousParams::default()
+    };
+    let spike = IterativeExecution::new(cyclic_network(), config.clone()).unwrap();
+    assert!(matches!(
+        ContinuousGraph::new(&spike, 91),
+        Err(IterativeError::Config(_))
+    ));
+    let mut learned =
+        IterativeExecution::new_continuous(cyclic_network(), config.clone(), params).unwrap();
+    learned
+        .set_halting(HaltingConfig {
+            mode: HaltingMode::Learned,
+            ..HaltingConfig::fixed(3)
+        })
+        .unwrap();
+    assert!(matches!(
+        ContinuousGraph::new(&learned, 91),
+        Err(IterativeError::Config(_))
+    ));
+    let mut native = IterativeExecution::new_continuous(cyclic_network(), config, params).unwrap();
+    native.set_noise_stream_state(91);
+    type Drive = Vec<(NeuronId, f32)>;
+    let mut registry = PortRegistry::default();
+    registry
+        .register_borrowed::<Drive, _>("graph".into(), ContinuousGraph::new(&native, 91).unwrap())
+        .unwrap();
+    registry
+        .register_join("readout".into(), |input: &Drive, outputs: &Vec<f32>| {
+            if input.is_empty() {
+                return Err(IterativeError::Config("empty readout request"));
+            }
+            Ok(outputs.clone())
+        })
+        .unwrap();
+    let spec = PlanSpec::Parallel {
+        branches: vec![PlanSpec::Sequence(vec![]), PlanSpec::Call("graph".into())],
+        join: "readout".into(),
+    };
+    let plan = registry
+        .compile_bounded::<Drive, Vec<f32>>(
+            &spec,
+            ExecutionMode::TokenInference,
+            PlanBudget {
+                calls: 2,
+                node_visits: 3,
+            },
+        )
+        .unwrap();
+    let mut session = plan.session().unwrap();
+    let mut independent = plan.session().unwrap();
+    let input = vec![(NeuronId(1), 0.3)];
+    native.run_inference(&input).unwrap();
+    let first = session.run(input.clone()).unwrap();
+    assert_eq!(first.as_slice(), native.outputs());
+    assert_eq!(independent.run(input.clone()).unwrap(), first);
+
+    assert!(session.run(vec![]).is_err());
+    native.run_inference(&input).unwrap();
+    let second = session.run(input.clone()).unwrap();
+    assert_eq!(second.as_slice(), native.outputs());
+    assert_ne!(first, second);
+
+    session.reset().unwrap();
+    assert_eq!(session.run(input).unwrap(), first);
+}
