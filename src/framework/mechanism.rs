@@ -216,9 +216,12 @@ mod ports;
 pub use ports::{PortRegistry, PortRunError, TypedPlan, TypedSession};
 
 mod memory;
-pub use memory::{MemoryError, MemoryState, MultiScaleMemory};
+pub use memory::{KeyValueRow, MemoryError, MemoryState, MultiScaleMemory};
 
 #[cfg(feature = "tensor")]
 mod window_memory;
 #[cfg(feature = "tensor")]
-pub use window_memory::{KeyValueRow, WindowMemory};
+pub use window_memory::WindowMemory;
+
+mod associative_memory;
+pub use associative_memory::{AssociativeInput, AssociativeState, LinearAssociativeMemory};

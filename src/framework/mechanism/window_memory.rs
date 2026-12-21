@@ -1,12 +1,6 @@
-use super::{Effects, Mechanism};
+use super::{Effects, KeyValueRow, Mechanism};
 use crate::compute::tensor::attention::{AttentionError, KeyValueWindow};
 use std::{num::NonZeroUsize, rc::Rc};
-
-/// Owned projections to append to a window.
-pub struct KeyValueRow {
-    pub key: Vec<f32>,
-    pub value: Vec<f32>,
-}
 
 /// Transactional adapter for the CPU KV window. The adapter returns a
 /// snapshot so later plan failures can discard writes to the window.

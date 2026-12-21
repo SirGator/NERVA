@@ -9,6 +9,7 @@ pub enum MemoryError {
     InputWidth { expected: usize, actual: usize },
     StateWidth { expected: usize, actual: usize },
     NonFiniteInput { index: usize },
+    NumericalOverflow,
 }
 
 impl fmt::Display for MemoryError {
@@ -32,6 +33,9 @@ impl fmt::Display for MemoryError {
                     formatter,
                     "memory state width is {actual}, expected {expected}"
                 )
+            }
+            Self::NumericalOverflow => {
+                formatter.write_str("memory update or readout exceeds the finite f32 range")
             }
             Self::NonFiniteInput { index } => {
                 write!(formatter, "memory input at index {index} must be finite")
@@ -116,22 +120,13 @@ impl Mechanism for MultiScaleMemory {
         input: &[f32],
         state: &MemoryState,
     ) -> Result<(MemoryState, MemoryState), MemoryError> {
-        if input.len() != self.width.get() {
-            return Err(MemoryError::InputWidth {
-                expected: self.width.get(),
-                actual: input.len(),
-            });
-        }
+        validate_row(input, self.width.get())?;
         if state.0.len() != self.state_width {
             return Err(MemoryError::StateWidth {
                 expected: self.state_width,
                 actual: state.0.len(),
             });
         }
-        if let Some(index) = input.iter().position(|value| !value.is_finite()) {
-            return Err(MemoryError::NonFiniteInput { index });
-        }
-
         let mut next = Vec::with_capacity(self.state_width);
         for (&retention, row) in self
             .retentions
@@ -148,4 +143,23 @@ impl Mechanism for MultiScaleMemory {
         let next = MemoryState(next.into());
         Ok((next.clone(), next))
     }
+}
+
+/// Owned key and value projections to write to a memory.
+pub struct KeyValueRow {
+    pub key: Vec<f32>,
+    pub value: Vec<f32>,
+}
+
+pub(super) fn validate_row(input: &[f32], expected: usize) -> Result<(), MemoryError> {
+    if input.len() != expected {
+        return Err(MemoryError::InputWidth {
+            expected,
+            actual: input.len(),
+        });
+    }
+    if let Some(index) = input.iter().position(|value| !value.is_finite()) {
+        return Err(MemoryError::NonFiniteInput { index });
+    }
+    Ok(())
 }

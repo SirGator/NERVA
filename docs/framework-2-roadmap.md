@@ -12,7 +12,7 @@ gemeinsamen Stand fest.
 | 2 | Verträge, Registrierung, typisierte Ports und Zustandsverwaltung | Typisierter Rust-Vertrag und erste Adapter geprüft, planübergreifende Verträge offen |
 | 3 | Deklarative Grammatik, Komposition und validierte Ausführungspläne | Grammatik, Austauschformat und heterogene Portprüfung umgesetzt, gleichzeitige Ausführung offen |
 | 4 | Zell-, Synapsen-, Routing- und Topologievarianten | Bestehende Varianten erfasst |
-| 5 | Austauschbare Gedächtnisfamilien | Mehrskaliger State-Space-Speicher und gemeinsames KV-Fenster implementiert, weitere Familien offen |
+| 5 | Austauschbare Gedächtnisfamilien | Mehrskaliger State-Space-Speicher, gemeinsames KV-Fenster und lineares assoziatives Gedächtnis implementiert |
 | 6 | Attention, Selektion, Kompression, Rekonstruktion und Fusion | Vorhandene Tensorpfade erfasst |
 | 7 | Kombinierbare Lern-, Entwicklungs- und Phasenregeln | Bestehende Übergaben erfasst |
 | 8 | Kompositionsalgebra, Kompatibilität, Stabilität, Terminierung, Gradientenfluss, Informationsverlust und Kosten in Lean | Vorhandene Beweisfamilien erfasst |
@@ -183,6 +183,31 @@ Für 2.048 Zeilen meldete er für die gebündelte Sliding-Attention
 3,149 ms auf CPU und 1,069 ms auf CUDA. Diese Messung erfasst
 Forward und Backward der Attention-Kerne. Die Kopierkosten der
 transaktionalen Fensterzustände erfordern eine eigene Messung.
+
+### Lineares assoziatives Gedächtnis
+
+`LinearAssociativeMemory` verwendet eine Zustandsmatrix mit
+`d_key * d_value` Werten. Beim Schreiben wendet es die Retention auf
+die Matrix an und addiert das äußere Produkt von Wert und Schlüssel.
+Der anschließende Abruf multipliziert die Matrix mit der Anfrage.
+Reine Abfragen lassen den Zustand unverändert. Schlüssel, Werte und
+Anfragen stammen vom Aufrufer. Beispielsweise können normalisierte
+Schlüssel durch einen vorgeschalteten Mechanismus erzeugt werden.
+
+Die Speichergröße wächst unabhängig von der Anzahl der Schreibvorgänge.
+Lesen und Schreiben kosten jeweils proportional zur Matrixgröße.
+Im reellen Modell trägt jede neue Assoziation entsprechend dem
+Skalarprodukt von Schlüssel und Anfrage zum Ergebnis bei. Lean
+formalisiert diesen Zusammenhang und den verschwindenden Beitrag
+orthogonaler Schlüssel. Ähnliche Schlüssel können sich überlagern.
+Auch bei orthogonalen Schlüsseln werden ältere Einträge durch
+Schreibvorgänge mit Retention unter eins abgeschwächt.
+
+Der CPU-Pfad verwendet einen privaten Sitzungszustand. Numerische
+Tests prüfen die lokalen Ableitungen nach Vorzustand, Retention,
+Schlüssel, Wert und Anfrage. Die Entscheidung, ob geschrieben wird,
+ist diskret. Ein gemeinsamer Gradientenpfad, GPU-Kerne und
+gepaarte Abrufvergleiche mit anderen Speichern bleiben offen.
 
 ## Pakete 9 und 10 – gepaarter verzögerter Bitabruf
 
