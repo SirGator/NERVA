@@ -1595,3 +1595,13 @@ Architekturversuche verschiedene Eingabefortsetzungen vom selben
 Kontext aus vergleichen. Der Port-Integrationstest prüft dies mit
 heterogenen parallelen Zweigen, einer Bedingung, fehlerhaftem Join und
 Reset. Die drei Port-Tests und gezieltes Clippy liefen mit allen Features.
+
+Token verwendet die Session-Verzweigung für `greedy_declarative_branches`.
+Der gemeinsame Präfix läuft einmal. Jede vorgegebene Fortsetzung
+übernimmt danach den Speicherkontext und die Position im Zufallsstrom
+und erzeugt unabhängig weitere Tokens. Der Regressionstest prüft
+exakte Gleichheit mit einzeln wiederholten Prompts bei kontinuierlichem
+Rauschen und mehrskalig gefiltertem Readout, einschließlich leerer und
+doppelter Fortsetzungen. Alle zwölf Tests der deklarativen Generierung
+liefen mit allen Features.
+[Implementierung und Tests](https://github.com/SirGator/Nerva-Token/commit/6ab2c38)
