@@ -16,3 +16,6 @@ pub use m0::{
 };
 pub use runner::{ExperimentError, ExperimentRecord, ExperimentRunner};
 pub use sequence_m0::{M0Experiment, M0ExperimentConfig, run_m0_comparison, run_m0_study};
+
+#[cfg(feature = "tensor")]
+pub mod memory_recall;

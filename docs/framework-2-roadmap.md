@@ -183,3 +183,12 @@ Für 2.048 Zeilen meldete er für die gebündelte Sliding-Attention
 3,149 ms auf CPU und 1,069 ms auf CUDA. Diese Messung erfasst
 Forward und Backward der Attention-Kerne. Die Kopierkosten der
 transaktionalen Fensterzustände erfordern eine eigene Messung.
+
+## Pakete 9 und 10 – gepaarter verzögerter Bitabruf
+
+Der [reproduzierbare Abrufversuch](experiments/memory-recall.md)
+vergleicht KV-Fenster und State-Space-Speicher mit identischem
+Nutzdatenbudget, fünf Seeds, getrennten Datensplits und gleichen
+Decoderbudgets. Rohdaten dokumentieren die Unterschiede innerhalb
+und außerhalb des Fensters. Sprachmodellvergleiche und
+Architektursuche bleiben offen.

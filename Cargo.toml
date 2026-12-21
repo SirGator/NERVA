@@ -46,3 +46,7 @@ required-features = ["development"]
 [[example]]
 name = "attention_profile"
 required-features = ["tensor"]
+
+[[example]]
+name = "memory_recall"
+required-features = ["tensor"]
