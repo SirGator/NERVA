@@ -1828,3 +1828,14 @@ Der Kompositionstest verwendet zwei rechteckige Projektionen,
 vergleicht alle Koeffizientengradienten mit zentrierten
 Differenzen über Checkpoint-Grenzen und prüft ein gemeinsames
 SGD-Update. Die Rollenwahl bleibt diskret und vorgegeben.
+
+Der Abrufversuch trainiert Schlüssel- und Wertprojektionen sowie
+Retention gemeinsam über den typisierten Delta-Speicherplan.
+Bei vorgegebenen Ereignisrollen und vier Schlüsseldimensionen
+löst der Plan alle 720 Testabfragen und 744 kontrastiven Paare
+über drei Seeds, auch bei umgekehrter Paarreihenfolge. Zwei
+Dimensionen lösen 499 Einzelabfragen und 274 Paare. Eine Dimension
+löst 296 Einzelabfragen und zwei Paare. Der Wiederholungslauf
+reproduzierte alle Werte exakt. Rollen und Eingabekodierung
+bleiben vorgegeben.
+[Versuch und Rohdaten](https://github.com/SirGator/Nerva-Token/commit/074151a)
