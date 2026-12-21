@@ -3058,3 +3058,12 @@ mit je 256 Zielübergängen lagen im Median bei 3,301 statt
 4,771 Sekunden. Verlust, Parameter und AdamW-Momente
 stimmten in allen gepaarten Updates exakt überein.
 [Messung der CPU-Projektionen](https://github.com/SirGator/Nerva-Token/blob/7567581/docs/benchmarks/scale-training.md)
+
+Baby-1s Motorrückmeldung erhöhte nach fünf Minuten die
+Zahl sichtbarer Aufrufe auf 1.518, alle für Schreiben.
+Ohne Rückmeldung gab es acht Aufrufe über drei Funktionen.
+Eine separate VM-Probe lokalisierte einen Engpass für
+die Zieltext-Aufgabe. Die Anzeigen `ab` und `ba`
+änderten an der getesteten Position keine aktive
+Rezeptoradresse und verschoben nur einen Impulszeitpunkt.
+[Baby-1-Messungen zu Funktionsvielfalt und Bildsensor](https://github.com/SirGator/NERVA_Modell/blob/8e7966d/research/baby1_workbench/LONG_RUN.md)
