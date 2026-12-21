@@ -2534,3 +2534,17 @@ mit den quittierten Gastaktionen überein. Der Beweis
 betrifft die Motorsteuerung. Die Wiederanpassung der
 nativen Auswahl bleibt ein experimenteller Befund.
 [Lean-Beweise und Protokollabgleich](https://github.com/SirGator/NERVA_Math/blob/21906bd/research/investigations/Baby1BoundedRecovery.md)
+
+Das gemeinsam nachtrainierte Mehrskalen-Gedächtnis
+senkt bei 24 Vorhersagen je Fenster den Prosa-Testverlust
+gegenüber dem gleich lange nachtrainierten Nullmix von
+1,9678 auf 1,9618 Nats pro Zeichen. Das Abschalten der
+Speicherbahn bei denselben Backbone-Gewichten erhöht
+den Verlust auf 2,0030. Die ursprüngliche Referenz
+vor dem Nachtraining erreicht 1,9589. Beide aktiven
+Nachtrainingsarme und die ursprüngliche Referenz
+erzielen je 3/216 exakte erste Buchwörter. Die
+Ablation zeigt einen Beitrag der Speicherbahn zur
+Vorhersage, ohne einen Gewinn bei dieser freien
+Erstwortprobe zu belegen.
+[Prosa-Versuch, Archivevaluation und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/6062f5e/docs/benchmarks/text-pilot.md#mehrskalen-gedächtnis-auf-dem-subword-prosamodell)
