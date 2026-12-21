@@ -395,5 +395,10 @@ Gleichwertige Kandidaten bleiben erhalten.
 Das [Beispiel mit sechs Speicherplänen](experiments/memory-architecture-search.md)
 wählt auf Validierungsdaten zwischen Fehler, Aufrufzahl und
 Zustandsgröße. Die Testdaten werden erst danach ausgewertet.
-Automatische Suche über trainierte Token-Architekturen und
-real gemessene Ressourcen bleiben offen.
+
+Die erste [Suche über trainierte Token-Readouts](https://github.com/SirGator/Nerva-Token/blob/main/docs/benchmarks/multiscale-copy-search.md)
+bewertet sechs Varianten auf Delayed Copy mit fünf Seeds. Die
+Pareto-Front verwendet Validierungsverlust, Parameterzahl und
+zusätzlichen Kontextzustand. Drei Kandidaten gelangen in die
+Testauswertung. Die beste Trefferquote liegt bei 28,0 Prozent.
+Gemessene Laufzeiten und weitere Mechanismusfamilien sind offen.
