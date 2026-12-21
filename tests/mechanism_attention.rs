@@ -253,6 +253,22 @@ fn registered_attention_gradients_follow_surviving_cache_rows_across_runs() {
                 .is_empty()
         );
 
+        // A terminal cache-only cotangent cannot pass two full
+        // replacements in a two-row window.
+        let mut terminal = BTreeMap::from([(
+            "cache".into(),
+            PortCotangent::new(WindowMemoryGradient {
+                keys: vec![1.0, 2.0],
+                values: vec![3.0, 4.0],
+            }),
+        )]);
+        for recording in recordings[2..].iter().rev() {
+            terminal = recording.backward(None, terminal).unwrap().initial_states;
+        }
+        let terminal = terminal["cache"].get::<WindowMemoryGradient>().unwrap();
+        assert_eq!(terminal.keys, [0.0, 0.0]);
+        assert_eq!(terminal.values, [0.0, 0.0]);
+
         let loss = |keys: [f32; 4], values: [f32; 4]| {
             let mut session = plan.session().unwrap();
             keys.into_iter()

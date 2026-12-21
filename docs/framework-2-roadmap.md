@@ -713,3 +713,14 @@ Planadapter feste Konfiguration. Diese Ausführung speichert
 Cache-Snapshots und rekonstruiert beim Rückwärtslauf ein
 CPU-Tape. Der spezialisierte Token-Trainingspfad hat eigene
 Speicher- und Laufzeiteigenschaften.
+
+[Lean-Nachweis für das KV-Fenster](https://github.com/SirGator/NERVA_Math/blob/83c5cc7/Token/Memory/Window.lean)
+beweist im reellen Modell die transponierte Cache-Operation
+für wachsende und volle Fenster. Der Beweis deckt die Addition
+von Readout- und Folgezustandssignal ab. Nach mindestens so
+vielen vollen Schreiboperationen wie Fensterplätzen erreicht
+ein rein terminales Cache-Signal keine Zeile des früheren
+Fensters mehr. Readout-Signale vor der Verdrängung können
+weiterhin zu diesen Zeilen beitragen. Der Rust-Test prüft den
+terminalen Fall zusätzlich über zwei volle Schreiboperationen
+bei Kapazität zwei.
