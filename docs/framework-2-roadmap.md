@@ -1175,3 +1175,21 @@ Der Regressionstest prüft die Ablehnung negativer Magnituden,
 die Übereinstimmung mit der nativen Runtime, zentrale
 Differenzen für beide Parametertypen über Segmentgrenzen und
 das gemeinsame SGD-Update auf dem zyklischen Testgraphen.
+
+### Deklarative Generierung in NERVA Token
+
+`TokenModel::greedy_declarative` führt den kontinuierlichen Backbone
+und die bestehende Readout-Normalisierung in einem typisierten
+CPU-Plan unter `TokenInference` aus. Optional ergänzt ein
+Fork/Join den mehrskaligen State-Space-Speicher. Token-Einbettung,
+Logit-Projektion und Greedy-Auswahl verwenden die vorhandenen
+Token-Funktionen. Der Plan prüft Callback- und Knotenbudget.
+Graph und Speicher erhalten pro Request frischen Zustand.
+Die CPU-Variante unterstützt die eingebauten Halteregeln.
+
+Der Test vergleicht generierte Token mit den nativen Greedy-Pfaden
+mit und ohne Speicher. Er prüft außerdem wiederholte Requests,
+ungültige Token und die unveränderte Aktivität, Zeit und
+RNG-Position des aufrufenden Modells. Die Prüfung umfasst die
+gewählten Testprompts und ist kein Vergleich der Modellqualität.
+[Token-Implementierung](https://github.com/SirGator/Nerva-Token/commit/abfca02)
