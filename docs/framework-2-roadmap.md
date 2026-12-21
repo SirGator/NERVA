@@ -2781,3 +2781,18 @@ Vorschläge in der zweiten Hälfte wirksam. Alle 96
 Entscheidungen sind über die physischen RGB-Paare und
 das native Replay überprüft.
 [Vorprüfung, Gastprotokolle und Auswertung](https://github.com/SirGator/NERVA_Modell/blob/9ce1288/research/action_effect/debian_goal_choice/adaptive_layout_cold_live/README.md)
+
+Der Prosalauf setzt die drei Token-Checkpoints von
+8.192 auf 10.240 Updates fort. Der mittlere Testverlust
+sinkt bei NERVA von 1,95891 auf 1,95651 Nats pro
+Zeichen und beim kleinen Transformer von 1,98194
+auf 1,97272. NERVAs terminaler Validierungsverlust
+steigt bei allen Seeds. Die freien Fortsetzungen
+erreichen in beiden Budgets 0/216 exakte Erstworttreffer.
+Die auf dem Validierungsbuch gewählte Mischung aus
+NERVA und Bigramm erreicht bei 10.240 Updates einen
+Testverlust von 1,86193 gegenüber 1,89809 für das
+Bigramm. Der gemessene Vorteil betrifft den
+Vorhersageverlust. Reine NERVA-Trainingsläufe können
+zusätzliche Testbücher jetzt direkt bewerten.
+[Checkpoints, Verluste und Fortsetzungen](https://github.com/SirGator/Nerva-Token/blob/ceb251c/docs/benchmarks/text-pilot.md#fortsetzung-auf-10240-updates)
