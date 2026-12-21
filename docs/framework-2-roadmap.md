@@ -1737,3 +1737,14 @@ Verzögerungen über 0,19 in jeweils 180 Testabfragen. Mit fester
 Tiefe fällt er auf −0,74. Damit unterscheiden sich die beobachteten
 Auswahlentscheidungen trotz identischer trainierter Biasparameter.
 [Messprotokoll und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/361529e/docs/benchmarks/declarative-halting.md#score-abstände-am-richtigen-kopier-key)
+
+Der Zusatzvergleich zur adaptiven Halteregel kontrolliert die
+ausgeführte Tiefe mit konstant einem, zwei oder drei Schritten je
+Token. Drei Schritte sind die kürzeste konstante Tiefe, die das
+Validierungskriterium erreicht. Sie liefern bei beiden Verzögerungen
+genau wie die adaptive Regel 45 von 45 vollständigen Testkopien.
+Die adaptive Regel spart gegenüber konstant drei Schritten rund
+26 % beziehungsweise 47 % interne Schritte einschließlich des
+Prompts. Die Zahlen stammen aus der seriellen Host-Diagnose des
+positionsgestützten Top-1-Readouts.
+[Versuch und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/b6e3d92/docs/benchmarks/declarative-halting.md#kontrolle-mit-konstanter-verkürzter-tiefe)
