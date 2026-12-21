@@ -2084,3 +2084,13 @@ bleiben bei beiden Trainingsvarianten gleich. Längere
 Trainingssequenzen verbessern die kurze Auswertung unter
 diesen Bedingungen nicht.
 [Versuch und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/HEAD/docs/benchmarks/text-pilot.md#längere-trainingsfenster-bei-gleicher-vorhersagezahl)
+
+Bei fester Modellkonfiguration wählt das vollständige
+Validierungsdokument für alle drei Seeds dieselbe Mischung
+aus NERVA- und Bigramm-Wahrscheinlichkeiten mit NERVA-Anteil 0,5.
+Auf 15.015 Testvorhersagen je Seed erreicht sie im Mittel
+2,4705 Nats pro Zeichen gegenüber 2,5561 beim Bigramm und
+2,6856 bei NERVA allein. Die Verbesserung ist auf allen drei
+Testdokumenten sichtbar. Die Messung betrifft vorgegebenen
+Kontext. Lesbare freie Generierung bleibt separat zu prüfen.
+[Versuch und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/HEAD/docs/benchmarks/text-pilot.md#mischung-mit-der-bigramm-referenz)
