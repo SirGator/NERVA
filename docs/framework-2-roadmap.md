@@ -1552,3 +1552,14 @@ gemessenen Graphgrößen schneller. Der Befund gilt für
 das Profil mit festem Verbindungsgrad und vier
 internen Iterationen auf der getesteten Hardware.
 [Token-Messprotokoll](https://github.com/SirGator/Nerva-Token/blob/5ddba9b/docs/benchmarks/declarative-cuda.md#skalierung-nach-graphgröße-und-batchbreite)
+
+Der Integrationstest führt einen Sensory-Graphen ereignisbasiert aus
+und übernimmt ihn über `TokenModel::from_network` in die kontinuierliche
+Runtime. Er prüft Neuronen-IDs, Synapsen-IDs, Kantenendpunkte, Gewichte
+und Aktivierungsstatus der Synapsen. Auf diesem Graphen erzeugen native
+und deklarative CPU-Inferenz mit mehrskalig gefiltertem Readout dieselbe
+Tokensequenz. Eine dazwischen ausgeführte zweite Session beeinflusst
+die Wiederholung der ersten Session nicht. Der Test prüft ebenfalls,
+dass die deklarative Ausführung Graph und Laufzeitzustand unangetastet
+lässt. Die Evidenz umfasst einen kleinen Graphen und CPU-Inferenz.
+[Integrationstest](https://github.com/SirGator/Nerva-Token/blob/2e34881/tests/declarative_sensory.rs)
