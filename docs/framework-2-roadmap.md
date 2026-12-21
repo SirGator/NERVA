@@ -2353,3 +2353,16 @@ Trainingsbudgets das Buchwort in je 216 gesampelten
 Fortsetzungen. Ein exakter Worttreffer ist eine
 strengere, separate Kennzahl als Wortschatztreffer.
 [Verluste, Fortsetzungen und Trefferprüfung](https://github.com/SirGator/Nerva-Token/blob/5dd0c7e/docs/benchmarks/text-pilot.md#kleines-subword-modell-nach-4096-updates)
+
+Der Token-Pilot kann Suffixverluste bei separat tokenisiertem
+Prompt messen. Auf 24 Prosaprompts und drei Modellseeds
+bewertet NERVA das Buchwort in 39/72 Fällen besser als
+eine nach Zeichenlänge, Tokenzahl und Trainingshäufigkeit
+gewählte Alternative. Wird das letzte Prompt-Leerzeichen
+dem Suffix zugerechnet, sind es 43/72. Freies Sampling
+aus den gekürzten Prompts trifft 3/216 Buchwörter gegenüber
+0/216 mit abschließendem Leerzeichen. Alle 288 Suffixwerte
+wurden exakt reproduziert. Das Ergebnis grenzt den Einfluss
+der Subword-Grenze ein. Freie zusammenhängende Generierung
+bleibt offen.
+[Wortpaare, Auswertung und Sampling](https://github.com/SirGator/Nerva-Token/blob/39dc2ca/docs/benchmarks/text-pilot.md#wortbewertung-an-der-subword-grenze)
