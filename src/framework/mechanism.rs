@@ -230,4 +230,4 @@ pub use associative_memory::{
 };
 
 mod differentiation;
-pub use differentiation::DifferentiableMechanism;
+pub use differentiation::{DifferentiableMechanism, RecurrentTape, TapeError};

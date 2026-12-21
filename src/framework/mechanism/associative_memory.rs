@@ -145,6 +145,10 @@ impl DifferentiableMechanism for LinearAssociativeMemory {
     type StateCotangent = [f32];
     type Gradients = AssociativeGradients;
 
+    fn previous_state_cotangent(gradients: &Self::Gradients) -> &[f32] {
+        &gradients.previous_state
+    }
+
     fn backward(
         &self,
         input: &AssociativeInput,

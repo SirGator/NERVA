@@ -202,20 +202,55 @@ fn kv_window_composes_with_exact_position_lookup() {
 
 #[test]
 fn multi_scale_reverse_steps_merge_direct_and_recurrent_cotangents() {
-    use nerva::framework::mechanism::DifferentiableMechanism;
+    use nerva::framework::mechanism::{RecurrentTape, TapeError};
 
     let build = |retention| MultiScaleMemory::new(NonZeroUsize::MIN, vec![retention, 0.5]).unwrap();
     let retention = 0.75;
     let first = 2.0;
     let memory = build(retention);
     let initial = memory.initial_state().unwrap();
-    let (_, state) = memory.transition(&[first], &initial).unwrap();
-    let last_grad = memory
-        .backward(&[-1.0], &state, &[1.0, -1.0], &[0.5, 0.25])
+    let inputs = [[first], [-1.0]];
+    let mode = ExecutionMode::Research;
+    assert!(matches!(
+        RecurrentTape::record(&memory, &inputs, initial.clone(), mode, 1),
+        Err(TapeError::StepBudget {
+            requested: 2,
+            limit: 1
+        })
+    ));
+    let tape = RecurrentTape::record(&memory, &inputs, initial.clone(), mode, 2).unwrap();
+    assert_eq!(tape.outputs()[0].as_ref(), &[0.5, 1.0]);
+    assert_eq!(tape.final_state().as_ref(), &[0.125, 0.0]);
+    assert!(matches!(
+        tape.backward(&[[0.25, 0.0]], &[0.5, 0.25]),
+        Err(TapeError::OutputCotangentCount {
+            expected: 2,
+            actual: 1
+        })
+    ));
+    assert!(matches!(
+        tape.backward(&[[0.25, 0.0], [1.0, -1.0]], &[]),
+        Err(TapeError::Transition {
+            step: 1,
+            error: InstanceError::Mechanism(MemoryError::InputWidth { .. })
+        })
+    ));
+    let gradients = tape
+        .backward(&[[0.25, 0.0], [1.0, -1.0]], &[0.5, 0.25])
         .unwrap();
-    let first_grad = memory
-        .backward(&[first], &initial, &[0.25, 0.0], &last_grad.previous_state)
+    let first_grad = &gradients[0];
+    let last_grad = &gradients[1];
+
+    let prefix = RecurrentTape::record(&memory, &inputs[..1], initial.clone(), mode, 1).unwrap();
+    let suffix =
+        RecurrentTape::record(&memory, &inputs[1..], prefix.final_state().clone(), mode, 1)
+            .unwrap();
+    let suffix_gradient = suffix.backward(&[[1.0, -1.0]], &[0.5, 0.25]).unwrap();
+    let prefix_gradient = prefix
+        .backward(&[[0.25, 0.0]], &suffix_gradient[0].previous_state)
         .unwrap();
+    assert_eq!(suffix_gradient[0], *last_grad);
+    assert_eq!(prefix_gradient[0], *first_grad);
 
     let objective = |input, retention| {
         let memory = build(retention);

@@ -14,7 +14,7 @@ gemeinsamen Stand fest.
 | 4 | Zell-, Synapsen-, Routing- und Topologievarianten | Bestehende Varianten erfasst |
 | 5 | Austauschbare Gedächtnisfamilien | Mehrskaliger State-Space-Speicher, gemeinsames KV-Fenster und lineares assoziatives Gedächtnis implementiert |
 | 6 | Attention, Selektion, Kompression, Rekonstruktion und Fusion | Vorhandene Tensorpfade erfasst |
-| 7 | Kombinierbare Lern-, Entwicklungs- und Phasenregeln | Rückwärtsschritte für zwei Speicher, globale Integration offen |
+| 7 | Kombinierbare Lern-, Entwicklungs- und Phasenregeln | Begrenzte Rückwärtsausführung für zwei Speicher, planweite Integration offen |
 | 8 | Kompositionsalgebra, Kompatibilität, Stabilität, Terminierung, Gradientenfluss, Informationsverlust und Kosten in Lean | Vorhandene Beweisfamilien erfasst |
 | 9 | Wirkungen, Nebenwirkungen, Wechselwirkungen und Trade-offs | Bestehende Versuche als Referenz |
 | 10 | Reproduzierbare Generierung, Ablationen und Pareto-Optimierung | Automatisierte Generierung und Auswertung offen |
@@ -232,6 +232,17 @@ verwenden Fließkommaarithmetik zur numerischen Auswertung.
 
 Tests reichen Zustandsgradienten über mehrere Schritte zurück und
 vergleichen Eingabe- und gemeinsam genutzte Retentionsgradienten
-mit zentrierten Differenzen über die gesamte Folge. Für Training
-über deklarative Pläne fehlen ein gemeinsames Tape, die Aggregation
-der Parametergradienten und die Übergabe an vorhandene Optimierer.
+mit zentrierten Differenzen über die gesamte Folge.
+
+`RecurrentTape` begrenzt die Länge einer Folge vor der Ausführung und
+zeichnet die Übergänge einer Mechanismusinstanz auf. Sein Rückwärtslauf
+verwendet Ausgangsgradienten und einen optional durch Null belegten
+Endzustandsgradienten. Er liefert die Gradienten chronologisch, damit
+der Aufrufer Beiträge gemeinsam genutzter Parameter zusammenführen
+kann. Ein Anfangszustand kann aus einem früheren Segment stammen.
+Ein Test prüft die Segmentierung mit übergebenem Grenzgradienten
+gegen den durchgehenden Lauf. Lean formalisiert dieselbe Eigenschaft
+für das reelle Modell des diagonalen Speichers.
+
+Für deklarative Pläne bleiben die Aufzeichnung mehrerer Mechanismen,
+die automatische Aggregation und die Optimierer-Anbindung offen.

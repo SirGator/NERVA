@@ -163,6 +163,10 @@ impl DifferentiableMechanism for MultiScaleMemory {
     type StateCotangent = [f32];
     type Gradients = MultiScaleGradients;
 
+    fn previous_state_cotangent(gradients: &Self::Gradients) -> &[f32] {
+        &gradients.previous_state
+    }
+
     fn backward(
         &self,
         input: &[f32],
