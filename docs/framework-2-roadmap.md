@@ -3269,3 +3269,20 @@ trainierbar. Der gepaarte Small-Lauf mit Nullmix-Kontrolle
 verwendet denselben Ausgangscheckpoint und dieselben
 Trainingsfenster wie die vorherige Readout-Probe.
 [Readout-Nachtraining mit festem Backbone](https://github.com/SirGator/Nerva-Token/blob/8b6ddf0/docs/benchmarks/scale-training.md)
+
+Die Readout-Folgeprobe mit eingefrorenem Backbone ist
+abgeschlossen. Mehrskalen-Gedächtnis und projizierter
+assoziativer Speicher verbesserten gegenüber der
+Nullmix-Kontrolle beide Testverluste. Der
+Ausgangscheckpoint blieb auf Validierung und beiden
+Testbüchern vorn.
+[Ergebnisse der eingefrorenen Readouts](https://github.com/SirGator/Nerva-Token/blob/e1f04d6/docs/benchmarks/scale-training.md)
+
+Die Inferenzmessung auf den drei trainierten
+Größen läuft auf CPU und CUDA. Der Profiler
+protokolliert Eingabe-IDs und Text, um dieselbe
+Promptstichprobe über alle Modellarchive prüfen
+zu können. Die Prozessmessung erfasst neben
+Durchsatz und Latenz die sichtbare GPU-
+Speicherbelegung.
+[Versuchsaufbau für die Inferenzmessung](https://github.com/SirGator/Nerva-Token/blob/f7a7eaf/docs/benchmarks/scale-training.md)
