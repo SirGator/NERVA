@@ -211,3 +211,6 @@ pub use normalization::AffineNormalization;
 
 mod plan;
 pub use plan::{Join, Plan, PlanDocument, PlanError, PlanSession, PlanSpec, Predicate};
+
+mod ports;
+pub use ports::{PortRegistry, PortRunError, TypedPlan, TypedSession};

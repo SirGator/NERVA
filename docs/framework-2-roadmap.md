@@ -10,7 +10,7 @@ gemeinsamen Stand fest.
 | --- | --- | --- |
 | 1 | Mechanismenkatalog, Fähigkeits- und Kompatibilitätsmatrix | [Bestandsaufnahme](framework-2-inventory.md) |
 | 2 | Verträge, Registrierung, typisierte Ports und Zustandsverwaltung | Typisierter Rust-Vertrag und erste Adapter geprüft, planübergreifende Verträge offen |
-| 3 | Deklarative Grammatik, Komposition und validierte Ausführungspläne | Sequenz, begrenzte Rekurrenz, Verzweigung, Fork/Join und Austauschformat geprüft, heterogene Ports offen |
+| 3 | Deklarative Grammatik, Komposition und validierte Ausführungspläne | Grammatik, Austauschformat und heterogene Portprüfung umgesetzt, gleichzeitige Ausführung offen |
 | 4 | Zell-, Synapsen-, Routing- und Topologievarianten | Bestehende Varianten erfasst |
 | 5 | Austauschbare Gedächtnisfamilien | Bestehende Zellzustände und KV-Fenster erfasst |
 | 6 | Attention, Selektion, Kompression, Rekonstruktion und Fusion | Vorhandene Tensorpfade erfasst |
@@ -99,7 +99,7 @@ vorgemerkten Zustände.
 
 Die erste Ausführung verarbeitet Zweige deterministisch auf einem Thread.
 Eingaben für weitere Zweige werden über `Clone` bereitgestellt. Gleichzeitig
-ausgeführte Zweige und heterogene Portverbindungen bleiben offen.
+ausgeführte Zweige bleiben offen.
 
 Mit dem Feature `checkpoint` kann `PlanDocument` als versionierte
 Serde-Spezifikation gespeichert und geladen werden. Die JSON-Form
@@ -117,3 +117,19 @@ liefert Implementierungen, Ausführungsmodus und Budget beim Kompilieren.
 Sitzungszustände und trainierte Parameter gehören zum Modell-Checkpoint.
 Deserialisierung prüft die Dateistruktur, der Plancompiler prüft
 Namensauflösung, Effekte, Verschachtelung und Aufrufbudget.
+
+`PortRegistry` verbindet Mechanismen mit verschiedenen Rust-Ein- und
+Ausgabetypen im selben Plan. Der Compiler prüft Sequenzkanten,
+Prädikate, beide Ausgänge bedingter Knoten, Rückkopplung bei
+Mehrfachwiederholungen, geordnete Eingänge binärer Joins und den
+äußeren Ausgabetyp. Registrierung kann auch einen besitzenden
+Eingangsträger wie `Vec<f32>` für einen Mechanismus mit geliehener
+Slice-Eingabe wählen. Der bestehende Planexecutor übernimmt weiterhin
+Effektprüfung, Aufrufbudget, Zustandsisolation und Rollback.
+
+Die heterogene CPU-Referenz verwendet gemeinsam besessene Portwerte
+über `Rc`, wodurch Forks den Portwert ohne Kopie seiner Nutzdaten
+weiterreichen. Mechanismen erhalten geliehene Eingaben und verwenden
+einen gemeinsamen Fehlertyp pro Registry. Die Implementierung prüft
+Rust-Typidentität. Laufzeitabhängige Formen oder Tensor-Layouts
+bleiben Voraussetzungen der jeweiligen Mechanismen.

@@ -1,0 +1,313 @@
+//! Type-checked declarative composition over owned Rust port values.
+
+use super::{
+    Effects, ExecutionMode, InstanceError, Join, Mechanism, Plan, PlanError, PlanSession, PlanSpec,
+    Predicate, RegistrationError, Registry,
+};
+use std::{
+    any::{Any, TypeId, type_name},
+    borrow::Borrow,
+    collections::BTreeMap,
+    error::Error,
+    fmt,
+    marker::PhantomData,
+    rc::Rc,
+};
+
+type Value = Rc<dyn Any>;
+type State = Box<dyn Any>;
+
+/// Execution errors from mechanisms, predicates and joins in a typed plan.
+#[derive(Debug, PartialEq, Eq)]
+pub enum PortRunError<E> {
+    Operation(E),
+    InvalidType,
+}
+
+impl<E: fmt::Display> fmt::Display for PortRunError<E> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Operation(error) => error.fmt(formatter),
+            Self::InvalidType => {
+                formatter.write_str("compiled plan encountered an unexpected port or state type")
+            }
+        }
+    }
+}
+
+impl<E: Error + 'static> Error for PortRunError<E> {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Operation(error) => Some(error),
+            Self::InvalidType => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Port {
+    id: TypeId,
+    name: &'static str,
+}
+
+impl Port {
+    fn of<T: 'static>() -> Self {
+        Self {
+            id: TypeId::of::<T>(),
+            name: type_name::<T>(),
+        }
+    }
+
+    fn require(self, actual: Self, location: &str) -> Result<(), PlanError> {
+        if self.id == actual.id {
+            Ok(())
+        } else {
+            Err(PlanError::PortMismatch {
+                location: location.to_owned(),
+                expected: self.name,
+                actual: actual.name,
+            })
+        }
+    }
+}
+
+type Erased<'a, E> =
+    Box<dyn Mechanism<Input = Value, Output = Value, State = State, Error = PortRunError<E>> + 'a>;
+
+struct Adapter<M, I>(M, PhantomData<fn(I)>);
+
+impl<M: Mechanism, I> Mechanism for Adapter<M, I>
+where
+    I: Borrow<M::Input> + 'static,
+    M::Output: 'static,
+    M::State: 'static,
+{
+    type Input = Value;
+    type Output = Value;
+    type State = State;
+    type Error = PortRunError<M::Error>;
+
+    fn effects(&self) -> Effects {
+        self.0.effects()
+    }
+
+    fn initial_state(&self) -> Result<State, Self::Error> {
+        let state = self.0.initial_state().map_err(PortRunError::Operation)?;
+        Ok(Box::new(state))
+    }
+
+    fn transition(&self, input: &Value, state: &State) -> Result<(Value, State), Self::Error> {
+        let input: &I = read(input)?;
+        let state = state.downcast_ref().ok_or(PortRunError::InvalidType)?;
+        let (output, next) = self
+            .0
+            .transition(input.borrow(), state)
+            .map_err(PortRunError::Operation)?;
+        Ok((Rc::new(output), Box::new(next)))
+    }
+}
+
+fn read<T: 'static, E>(value: &Value) -> Result<&T, PortRunError<E>> {
+    value.downcast_ref().ok_or(PortRunError::InvalidType)
+}
+
+type Predicates<'a, E> = Registry<Box<Predicate<'a, Erased<'a, E>>>>;
+type Joins<'a, E> = Registry<Box<Join<'a, Erased<'a, E>>>>;
+
+/// Registry for mechanisms with different port and state types and a common
+/// operation error type. Signatures are inferred from the Rust implementations.
+pub struct PortRegistry<'a, E> {
+    mechanisms: Registry<Erased<'a, E>>,
+    predicates: Predicates<'a, E>,
+    joins: Joins<'a, E>,
+    mechanism_ports: BTreeMap<String, (Port, Port)>,
+    predicate_ports: BTreeMap<String, Port>,
+    join_ports: BTreeMap<String, ([Port; 2], Port)>,
+}
+
+impl<E> Default for PortRegistry<'_, E> {
+    fn default() -> Self {
+        Self {
+            mechanisms: Registry::default(),
+            predicates: Registry::default(),
+            joins: Registry::default(),
+            mechanism_ports: BTreeMap::new(),
+            predicate_ports: BTreeMap::new(),
+            join_ports: BTreeMap::new(),
+        }
+    }
+}
+
+impl<'a, E: 'a> PortRegistry<'a, E> {
+    pub fn register<M>(&mut self, name: String, mechanism: M) -> Result<(), RegistrationError>
+    where
+        M: Mechanism<Error = E> + 'a,
+        M::Input: Sized + 'static,
+        M::Output: 'static,
+        M::State: 'static,
+    {
+        self.register_borrowed::<M::Input, M>(name, mechanism)
+    }
+
+    /// Register the owned input carrier for a mechanism that borrows its input.
+    /// For example, a Vec<f32> port can feed a mechanism accepting [f32].
+    pub fn register_borrowed<I, M>(
+        &mut self,
+        name: String,
+        mechanism: M,
+    ) -> Result<(), RegistrationError>
+    where
+        I: Borrow<M::Input> + 'static,
+        M: Mechanism<Error = E> + 'a,
+        M::Output: 'static,
+        M::State: 'static,
+    {
+        self.mechanisms.register(
+            name.clone(),
+            Box::new(Adapter::<M, I>(mechanism, PhantomData)),
+        )?;
+        self.mechanism_ports
+            .insert(name, (Port::of::<I>(), Port::of::<M::Output>()));
+        Ok(())
+    }
+
+    pub fn register_predicate<I: 'static>(
+        &mut self,
+        name: String,
+        predicate: impl Fn(&I) -> Result<bool, E> + 'a,
+    ) -> Result<(), RegistrationError> {
+        self.predicates.register(
+            name.clone(),
+            Box::new(move |value| predicate(read(value)?).map_err(PortRunError::Operation)),
+        )?;
+        self.predicate_ports.insert(name, Port::of::<I>());
+        Ok(())
+    }
+
+    /// Register a binary join over the two ordered branch outputs.
+    pub fn register_join<L: 'static, R: 'static, O: 'static>(
+        &mut self,
+        name: String,
+        join: impl Fn(&L, &R) -> Result<O, E> + 'a,
+    ) -> Result<(), RegistrationError> {
+        self.joins.register(
+            name.clone(),
+            Box::new(move |values| {
+                let [left, right] = values.as_slice() else {
+                    return Err(PortRunError::InvalidType);
+                };
+                let output = join(read(left)?, read(right)?).map_err(PortRunError::Operation)?;
+                Ok(Rc::new(output))
+            }),
+        )?;
+        self.join_ports
+            .insert(name, ([Port::of::<L>(), Port::of::<R>()], Port::of::<O>()));
+        Ok(())
+    }
+
+    pub fn compile<'r, I: 'static, O: 'static>(
+        &'r self,
+        spec: &PlanSpec,
+        mode: ExecutionMode,
+        call_budget: usize,
+    ) -> Result<TypedPlan<'r, 'a, I, O, E>, PlanError> {
+        let plan = Plan::compile_with_joins(
+            spec,
+            &self.mechanisms,
+            Some(&self.predicates),
+            &self.joins,
+            mode,
+            call_budget,
+        )?;
+        let output = self.output_port(spec, Port::of::<I>())?;
+        Port::of::<O>().require(output, "plan output")?;
+        Ok(TypedPlan {
+            plan,
+            ports: PhantomData,
+        })
+    }
+
+    // The shared compiler has already resolved names and bounded nesting.
+    fn output_port(&self, spec: &PlanSpec, input: Port) -> Result<Port, PlanError> {
+        match spec {
+            PlanSpec::Call(name) => {
+                let (expected, output) = self.mechanism_ports[name];
+                expected.require(input, name)?;
+                Ok(output)
+            }
+            PlanSpec::Sequence(items) => items
+                .iter()
+                .try_fold(input, |input, item| self.output_port(item, input)),
+            PlanSpec::Repeat { count, body } => {
+                let output = self.output_port(body, input)?;
+                if count.get() > 1 {
+                    input.require(output, "repeat feedback")?;
+                }
+                Ok(output)
+            }
+            PlanSpec::Branch {
+                predicate,
+                when_true,
+                when_false,
+            } => {
+                self.predicate_ports[predicate].require(input, predicate)?;
+                let yes = self.output_port(when_true, input)?;
+                let no = self.output_port(when_false, input)?;
+                yes.require(no, "conditional output")?;
+                Ok(yes)
+            }
+            PlanSpec::Parallel { branches, join } => {
+                let (inputs, output) = self.join_ports[join];
+                if branches.len() != inputs.len() {
+                    return Err(PlanError::JoinArity {
+                        name: join.clone(),
+                        expected: inputs.len(),
+                        actual: branches.len(),
+                    });
+                }
+                for (branch, expected) in branches.iter().zip(inputs) {
+                    expected.require(self.output_port(branch, input)?, join)?;
+                }
+                Ok(output)
+            }
+        }
+    }
+}
+
+pub struct TypedPlan<'r, 'a, I, O, E> {
+    plan: Plan<'r, Erased<'a, E>>,
+    ports: PhantomData<fn(I) -> O>,
+}
+
+impl<'r, 'a, I: 'static, O: 'static, E> TypedPlan<'r, 'a, I, O, E> {
+    pub fn calls_per_run(&self) -> usize {
+        self.plan.calls_per_run()
+    }
+
+    pub fn session(
+        &self,
+    ) -> Result<TypedSession<'_, 'r, 'a, I, O, E>, InstanceError<PortRunError<E>>> {
+        Ok(TypedSession {
+            session: self.plan.session()?,
+            ports: PhantomData,
+        })
+    }
+}
+
+pub struct TypedSession<'p, 'r, 'a, I, O, E> {
+    session: PlanSession<'p, 'r, Erased<'a, E>>,
+    ports: PhantomData<fn(I) -> O>,
+}
+
+impl<I: 'static, O: 'static, E> TypedSession<'_, '_, '_, I, O, E> {
+    pub fn run(&mut self, input: I) -> Result<Rc<O>, InstanceError<PortRunError<E>>> {
+        self.session
+            .run(Rc::new(input))?
+            .downcast()
+            .map_err(|_| InstanceError::Mechanism(PortRunError::InvalidType))
+    }
+
+    pub fn reset(&mut self) -> Result<(), InstanceError<PortRunError<E>>> {
+        self.session.reset()
+    }
+}

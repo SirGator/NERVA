@@ -84,8 +84,21 @@ pub enum PlanError {
     UnknownPredicate(String),
     UnknownJoin(String),
     EmptyParallel,
+    PortMismatch {
+        location: String,
+        expected: &'static str,
+        actual: &'static str,
+    },
+    JoinArity {
+        name: String,
+        expected: usize,
+        actual: usize,
+    },
     SharedParallelSlot(String),
-    ForbiddenEffects { name: String, effects: Effects },
+    ForbiddenEffects {
+        name: String,
+        effects: Effects,
+    },
     CallBudgetExceeded,
     NestingTooDeep,
 }
@@ -97,6 +110,26 @@ impl fmt::Display for PlanError {
             Self::UnknownPredicate(name) => write!(formatter, "unknown predicate {name}"),
             Self::UnknownJoin(name) => write!(formatter, "unknown join {name}"),
             Self::EmptyParallel => formatter.write_str("parallel composition needs a branch"),
+            Self::PortMismatch {
+                location,
+                expected,
+                actual,
+            } => {
+                write!(
+                    formatter,
+                    "{location} expects {expected}, received {actual}"
+                )
+            }
+            Self::JoinArity {
+                name,
+                expected,
+                actual,
+            } => {
+                write!(
+                    formatter,
+                    "{name} expects {expected} branches, received {actual}"
+                )
+            }
             Self::SharedParallelSlot(name) => {
                 write!(formatter, "parallel branches share the state slot {name}")
             }
