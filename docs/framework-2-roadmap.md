@@ -1146,3 +1146,18 @@ Parameter, summiert die Beiträge über eine segmentweise
 rekonstruierte Sequenz, prüft sie gegen zentrale Differenzen und
 führt ein SGD-Update in der bestehenden Parametertabelle aus. Der
 Zielfunktionswert des Testfalls sinkt nach dem Update.
+
+`PlanFactories::register_continuous_graph_biases` wählt
+trainierbare Bias-Offsets über stabile Neuronen-IDs aus.
+Die Parameter `bias_offset.<id>` werden beim Materialisieren
+in die bestehende kontinuierliche Runtime übernommen. Die
+übrigen Offsets stammen aus der Graphvorlage. Jede Generation
+besitzt einen eigenen Parameterschnappschuss. Der vorhandene
+BPTT-Kernel liefert die Bias-Gradienten pro Zeile, die der Plan
+als benannte Beiträge an den Optimierer weiterreicht.
+
+Der Test vergleicht den Plan mit der nativen Runtime, prüft
+den Bias-Gradienten über Segmentgrenzen gegen zentrale
+Differenzen und bestätigt eine Verbesserung der Zielfunktion
+nach einem SGD-Update. Synapsengewichte bleiben in dieser
+Registrierung fest.

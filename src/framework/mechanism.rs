@@ -262,6 +262,8 @@ mod iterative_graph;
 pub use iterative_graph::ContinuousGraph;
 #[cfg(feature = "training")]
 pub use iterative_graph::ContinuousGraphCotangent;
+#[cfg(feature = "training")]
+pub(crate) use iterative_graph::bias_parameter_name;
 
 mod map_error;
 pub use map_error::MapMechanismError;

@@ -176,6 +176,35 @@ impl<'a, E: 'a> PlanFactories<'a, E> {
         )
     }
 
+    /// Materialize a continuous graph with trainable per-neuron bias offsets.
+    /// Each selected neuron reads `bias_offset.<neuron id>` from the slot.
+    pub fn register_continuous_graph_biases(
+        &mut self,
+        slot: impl Into<String>,
+        graph: crate::framework::mechanism::ContinuousGraph,
+        neurons: std::collections::BTreeSet<crate::core::NeuronId>,
+    ) -> Result<(), RegistrationError>
+    where
+        E: From<crate::runtime::iterative::IterativeError>,
+    {
+        use crate::framework::mechanism::{MapMechanismError, bias_parameter_name};
+        let pullback_neurons = neurons.clone();
+        self.register_with_pullback::<Vec<(crate::core::NeuronId, f32)>, _>(
+            slot,
+            move |values| {
+                let offsets = neurons
+                    .iter()
+                    .map(|&id| values.require(&bias_parameter_name(id)).map(|value| (id, value)))
+                    .collect::<Result<_, _>>()?;
+                graph
+                    .with_bias_overrides(offsets)
+                    .map(|graph| MapMechanismError::new(graph, E::from))
+                    .map_err(|error| PlanBuildError::Mechanism(E::from(error)))
+            },
+            move |mapped, call| mapped.inner().pullback(call, Some(&pullback_neurons)),
+        )
+    }
+
     /// Register immutable predicates, joins or fixed mechanisms on each build.
     pub fn add_setup(
         &mut self,

@@ -865,3 +865,95 @@ fn graph_and_memory_pullbacks_compose_across_calls() {
         Some(IterativeError::UnknownNeuron(NeuronId(999)))
     ));
 }
+
+#[cfg(feature = "training")]
+#[test]
+fn continuous_graph_biases_train_in_a_materialized_plan() {
+    use nerva::{
+        core::continuous::ContinuousParams,
+        framework::mechanism::{
+            ContinuousGraph, ExecutionMode, PlanDocument, PlanSpec, PortCotangent,
+        },
+        training::{NamedGradients, PlanFactories, PlanParameters, Sgd},
+    };
+
+    type Drive = Vec<(NeuronId, f32)>;
+    let mut native = IterativeExecution::new_continuous(
+        cyclic_network(),
+        IterativeConfig {
+            persistent_state: true,
+            ..config(2)
+        },
+        ContinuousParams {
+            memory: 0.3,
+            ..ContinuousParams::default()
+        },
+    )
+    .unwrap();
+    native
+        .set_continuous_bias_offsets(BTreeMap::from([(NeuronId(2), -0.07)]))
+        .unwrap();
+    let mut factories = PlanFactories::<IterativeError>::default();
+    factories
+        .register_continuous_graph_biases(
+            "graph",
+            ContinuousGraph::new(&native, 9).unwrap(),
+            [NeuronId(1)].into(),
+        )
+        .unwrap();
+    let document = PlanDocument::V1(PlanSpec::Call("graph".into()));
+    let initial = |bias| {
+        let mut table = PlanParameters::default();
+        table
+            .register("graph", "bias_offset.1", bias, -1.0..=1.0)
+            .unwrap();
+        table
+    };
+    let inputs = || vec![vec![(NeuronId(1), 0.17)], vec![(NeuronId(2), 0.21)]];
+    let evaluate = |table: &PlanParameters| {
+        let generation = factories.materialize(&document, table).unwrap();
+        let plan = generation
+            .compile::<Drive, Vec<f32>>(ExecutionMode::Research, 1)
+            .unwrap();
+        let (outputs, recorded) = plan
+            .session()
+            .unwrap()
+            .record_checkpointed_sequence(inputs(), 2, std::num::NonZeroUsize::MIN)
+            .unwrap();
+        let gradients = recorded
+            .backward(
+                vec![None, Some(PortCotangent::new(vec![0.5_f32, 1.0]))],
+                BTreeMap::new(),
+            )
+            .unwrap();
+        (0.5 * outputs[1][0] + outputs[1][1], gradients.steps)
+    };
+
+    let table = initial(0.13);
+    let (before, steps) = evaluate(&table);
+    native
+        .set_continuous_bias_offsets(BTreeMap::from([(NeuronId(1), 0.13), (NeuronId(2), -0.07)]))
+        .unwrap();
+    for input in inputs() {
+        native.run_inference(&input).unwrap();
+    }
+    assert_eq!(before, 0.5 * native.outputs()[0] + native.outputs()[1]);
+    let analytic: f32 = steps
+        .iter()
+        .flat_map(|step| &step.parameters)
+        .map(|call| {
+            let named = call.gradient.downcast_ref::<NamedGradients>().unwrap();
+            assert_eq!(named.len(), 1);
+            named["bias_offset.1"].derivative
+        })
+        .sum();
+    let delta = 0.001;
+    let numeric =
+        (evaluate(&initial(0.13 + delta)).0 - evaluate(&initial(0.13 - delta)).0) / (2.0 * delta);
+    assert!((analytic - numeric).abs() < 0.0002);
+    let updated = Sgd::new(0.05)
+        .unwrap()
+        .update_plan_parameters(&table, &steps)
+        .unwrap();
+    assert!(evaluate(&updated).0 < before);
+}

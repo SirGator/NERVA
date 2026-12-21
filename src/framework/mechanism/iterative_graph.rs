@@ -14,7 +14,11 @@ use super::{
     RegistrationError,
 };
 #[cfg(feature = "training")]
-use crate::training::{GradientError, OutputGradient, StraightThroughBackward, Tape};
+use crate::training::{
+    GradientError, NamedGradient, NamedGradients, OutputGradient, StraightThroughBackward, Tape,
+};
+#[cfg(feature = "training")]
+use std::collections::{BTreeMap, BTreeSet};
 
 /// A bounded CPU inference transition over the shared continuous graph.
 /// Output rows follow the originating execution's neuron order. Each plan
@@ -68,14 +72,27 @@ impl ContinuousGraph {
         registry.register_with_pullback::<Vec<(NeuronId, f32)>, _>(
             name,
             MapMechanismError::new(self, E::from),
-            |mapped, call| mapped.inner().pullback(call),
+            |mapped, call| mapped.inner().pullback(call, None),
         )
     }
 
     #[cfg(feature = "training")]
-    fn pullback<E: From<IterativeError>>(
+    pub(crate) fn with_bias_overrides(
+        &self,
+        overrides: BTreeMap<NeuronId, f32>,
+    ) -> Result<Self, IterativeError> {
+        let mut execution = self.template.spawn(self.noise_seed)?;
+        let mut offsets = execution.continuous_bias_offsets().clone();
+        offsets.extend(overrides);
+        execution.set_continuous_bias_offsets(offsets)?;
+        Self::new(&execution, self.noise_seed)
+    }
+
+    #[cfg(feature = "training")]
+    pub(crate) fn pullback<E: From<IterativeError>>(
         &self,
         call: RegisteredCall<'_, [(NeuronId, f32)], ContinuousReplayPoint, Vec<f32>>,
+        trainable_biases: Option<&BTreeSet<NeuronId>>,
     ) -> Result<RegisteredCallGradients, RegisteredBackwardError<E>> {
         let runtime_error =
             |error| RegisteredBackwardError::ForwardValue(PortRunError::Operation(E::from(error)));
@@ -129,12 +146,36 @@ impl ContinuousGraph {
                 slow: gradients.initial_slow_seed,
             })
         });
+        let parameters = trainable_biases.map(|ids| {
+            let offsets = execution.continuous_bias_offsets();
+            let named: NamedGradients = execution
+                .neuron_ids()
+                .iter()
+                .zip(gradients.bias_rows)
+                .filter(|(id, _)| ids.contains(id))
+                .map(|(id, derivative)| {
+                    (
+                        bias_parameter_name(*id),
+                        NamedGradient {
+                            value: offsets[id],
+                            derivative,
+                        },
+                    )
+                })
+                .collect();
+            Box::new(named) as Box<dyn std::any::Any>
+        });
         Ok(CallCotangents {
             input: Some(PortCotangent::new(input)),
             previous_state,
-            parameters: None,
+            parameters,
         })
     }
+}
+
+#[cfg(feature = "training")]
+pub(crate) fn bias_parameter_name(id: NeuronId) -> String {
+    format!("bias_offset.{}", id.0)
 }
 
 impl Mechanism for ContinuousGraph {
