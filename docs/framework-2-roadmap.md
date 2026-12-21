@@ -2917,3 +2917,14 @@ Startprobe umfasst 1,728 Sekunden Modellzeit je Gast.
 Ein Leistungsvorteil gegenüber der Zufallsreferenz
 und die geplanten Langzeitphasen bleiben offen.
 [Mehrfunktionsumgebung, Sitzungen und Replay](https://github.com/SirGator/NERVA_Modell/blob/026d799/research/baby1_workbench/README.md)
+
+Im gepaarten Baby-1-Folgeversuch löste eine gespeicherte
+Zufallswahl 28 Gleichstände zwischen den frühesten
+Motorquoren auf. Die Warteentscheidungen sanken von
+58 auf 6 je 144 Schritte. Die sichtbaren Funktionsaufrufe
+stiegen von 14 auf 21 und erreichten damit den Wert
+der Zufallsreferenz. Gezielte Wiederverwendung blieb
+in beiden Netzstarts aus. Der Lauf mit Seed 90601
+setzte die VM und das native Modell nach Schritt 36
+aus dem gemeinsamen Checkpoint fort.
+[Motorprotokoll und Folgeversuch](https://github.com/SirGator/NERVA_Modell/blob/da1de60/research/baby1_workbench/TIE_BREAK.md)
