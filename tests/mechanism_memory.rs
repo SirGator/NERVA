@@ -269,3 +269,57 @@ fn multi_scale_reverse_steps_merge_direct_and_recurrent_cotangents() {
         (retention_gradient - first_grad.retentions[0] - last_grad.retentions[0]).abs() < 0.0002
     );
 }
+
+#[test]
+fn explicit_association_events_compose_with_memory_and_isolate_pending_keys() {
+    use nerva::framework::mechanism::{
+        AssociationEvent, AssociationEventError, AssociationEvents, AssociativeWriteRule,
+        LinearAssociativeMemory, MapMechanismError,
+    };
+    use AssociationEvent::{Key, Query, Value};
+
+    let width = NonZeroUsize::new(2).unwrap();
+    let mut registry = PortRegistry::<AssociationEventError>::default();
+    registry.register("events".into(), AssociationEvents::new(width, width)).unwrap();
+    registry
+        .register(
+            "memory".into(),
+            MapMechanismError::new(
+                LinearAssociativeMemory::new(width, width, 1.0)
+                    .unwrap()
+                    .with_write_rule(AssociativeWriteRule::Delta),
+                AssociationEventError::from,
+            ),
+        )
+        .unwrap();
+    let plan = registry.compile::<AssociationEvent, Vec<f32>>(
+        &PlanSpec::Sequence(vec![PlanSpec::Call("events".into()), PlanSpec::Call("memory".into())]),
+        ExecutionMode::TokenInference,
+        2,
+    ).unwrap();
+    let mut session = plan.session().unwrap();
+    let key = vec![1.0, 0.0];
+    session.run(Key(key.clone())).unwrap();
+    let mut branch = session.fork();
+    assert!(matches!(
+        session.run(Value(vec![1.0])),
+        Err(InstanceError::Mechanism(PortRunError::Operation(
+            AssociationEventError::InvalidRow(MemoryError::InputWidth { .. })
+        )))
+    ));
+    assert!(matches!(
+        session.run(Key(vec![0.0, 1.0])),
+        Err(InstanceError::Mechanism(PortRunError::Operation(AssociationEventError::PendingKey)))
+    ));
+    assert_eq!(&*session.run(Query(key.clone())).unwrap(), &[0.0, 0.0]);
+    session.run(Value(vec![0.0, 2.0])).unwrap();
+    branch.run(Value(vec![2.0, 0.0])).unwrap();
+    assert_eq!(&*session.run(Query(key.clone())).unwrap(), &[0.0, 1.0]);
+    assert_eq!(&*branch.run(Query(key.clone())).unwrap(), &[1.0, 0.0]);
+    session.reset().unwrap();
+    assert!(matches!(
+        session.run(Value(vec![2.0, 0.0])),
+        Err(InstanceError::Mechanism(PortRunError::Operation(AssociationEventError::MissingKey)))
+    ));
+    assert_eq!(&*session.run(Query(key)).unwrap(), &[0.0, 0.0]);
+}

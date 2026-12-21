@@ -236,6 +236,8 @@ mod window_memory;
 #[cfg(feature = "tensor")]
 pub use window_memory::{WindowMemory, WindowMemoryGradient};
 
+mod association_events;
+pub use association_events::{AssociationEvent, AssociationEventError, AssociationEvents};
 mod associative_memory;
 pub use associative_memory::{
     AssociationWriteGradients, AssociativeGradients, AssociativeInput, AssociativeState,
