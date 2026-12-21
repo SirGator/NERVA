@@ -174,6 +174,89 @@ impl<E> RegisteredRecording<'_, '_, E> {
     }
 }
 
+/// Failure at a sequence boundary or at an indexed recorded step.
+#[derive(Debug)]
+pub enum PlanSequenceError<E> {
+    Limit { requested: usize, limit: usize },
+    SeedCount { expected: usize, actual: usize },
+    Step { index: usize, error: E },
+}
+
+impl<E: fmt::Display> fmt::Display for PlanSequenceError<E> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Limit { requested, limit } => {
+                write!(
+                    formatter,
+                    "plan sequence of {requested} steps exceeds limit {limit}"
+                )
+            }
+            Self::SeedCount { expected, actual } => {
+                write!(
+                    formatter,
+                    "expected {expected} sequence seeds, received {actual}"
+                )
+            }
+            Self::Step { index, error } => write!(formatter, "plan sequence step {index}: {error}"),
+        }
+    }
+}
+
+impl<E: Error + 'static> Error for PlanSequenceError<E> {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Step { error, .. } => Some(error),
+            _ => None,
+        }
+    }
+}
+
+/// Consecutive runs of one typed plan, sharing a state boundary.
+pub struct RegisteredSequence<'r, 'a, E> {
+    pub(super) recordings: Vec<RegisteredRecording<'r, 'a, E>>,
+}
+
+pub struct RegisteredSequenceGradients {
+    /// Input gradients and named parameter contributions in forward order.
+    /// The per-step initial state maps are empty because those signals were
+    /// already propagated to the preceding step.
+    pub steps: Vec<RegisteredPlanGradients>,
+    pub initial_states: BTreeMap<String, PortCotangent>,
+}
+
+impl<E> RegisteredSequence<'_, '_, E> {
+    /// Backpropagate from the last recorded step through the entire sequence.
+    pub fn backward(
+        &self,
+        output_seeds: Vec<Option<PortCotangent>>,
+        mut final_states: BTreeMap<String, PortCotangent>,
+    ) -> Result<
+        RegisteredSequenceGradients,
+        PlanSequenceError<PlanBackwardError<RegisteredBackwardError<E>>>,
+    > {
+        if output_seeds.len() != self.recordings.len() {
+            return Err(PlanSequenceError::SeedCount {
+                expected: self.recordings.len(),
+                actual: output_seeds.len(),
+            });
+        }
+        let mut steps = Vec::with_capacity(self.recordings.len());
+        for (index, (recording, seed)) in self.recordings.iter().zip(output_seeds).enumerate().rev()
+        {
+            let mut gradients = recording
+                .backward(seed, final_states)
+                .map_err(|error| PlanSequenceError::Step { index, error })?;
+            final_states = std::mem::take(&mut gradients.initial_states);
+            steps.push(gradients);
+        }
+        steps.reverse();
+        Ok(RegisteredSequenceGradients {
+            steps,
+            initial_states: final_states,
+        })
+    }
+}
+
 struct Dispatch<'r, 'a, E>(&'r Pullbacks<'a, E>);
 
 impl<E> PlanPullback<Value, State> for Dispatch<'_, '_, E> {

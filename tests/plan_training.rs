@@ -689,3 +689,47 @@ fn shared_window_attention_bias_matches_finite_differences_and_trains() {
         Err(PlanParameterError::Stale { .. })
     ));
 }
+
+#[test]
+fn recorded_sequence_gradients_feed_the_existing_batch_optimizer() {
+    let mut parameters = PlanParameters::default();
+    parameters
+        .register("first", "weight", 0.5, 0.0..=1.0)
+        .unwrap();
+    parameters
+        .register("second", "weight", 2.0, 0.0..=4.0)
+        .unwrap();
+    let factories = training_factories();
+    let generation = factories
+        .materialize(&PlanDocument::V1(training_spec()), &parameters)
+        .unwrap();
+    let plan = generation
+        .compile::<Vec<f32>, Vec<f32>>(ExecutionMode::Research, 3)
+        .unwrap();
+    let (outputs, sequence) = plan
+        .session()
+        .unwrap()
+        .record_sequence(vec![vec![2.0], vec![4.0]], 2)
+        .unwrap();
+    assert_eq!((*outputs[0]).as_slice(), [1.0]);
+    assert_eq!((*outputs[1]).as_slice(), [2.0]);
+    let gradients = sequence
+        .backward(
+            vec![
+                Some(PortCotangent::new(vec![1.0_f32])),
+                Some(PortCotangent::new(vec![0.5_f32])),
+            ],
+            BTreeMap::new(),
+        )
+        .unwrap();
+    let optimizer = Sgd::new(0.025).unwrap();
+    let (_, reference) = run_batch(&parameters);
+    assert_eq!(
+        optimizer
+            .update_plan_parameters(&parameters, &gradients.steps)
+            .unwrap(),
+        optimizer
+            .update_plan_parameters(&parameters, &reference)
+            .unwrap(),
+    );
+}

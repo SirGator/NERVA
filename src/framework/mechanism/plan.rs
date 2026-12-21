@@ -493,6 +493,13 @@ impl<M: Mechanism> PlanSession<'_, '_, M>
 where
     M::Output: Borrow<M::Input>,
 {
+    pub(super) fn fork(&self) -> Self
+    where
+        M::State: Clone,
+    {
+        Self { plan: self.plan, states: self.states.clone() }
+    }
+
     pub fn run(&mut self, input: M::Output) -> Result<M::Output, InstanceError<M::Error>> {
         self.run_with_recorder(input, &mut None)
             .map(|(output, _)| output)

@@ -944,3 +944,19 @@ Orthogonalität und die Fehlerzerlegung mit Gleitkommatoleranz.
 Die Schranke gilt für die Rekonstruktion einzelner Blöcke.
 Die trainierten Token-Vergleiche bleiben davon eigenständige
 experimentelle Evidenz.
+
+`TypedSession::record_sequence` zeichnet mehrere Aufrufe
+eines kompilierten Plans innerhalb eines expliziten
+Schrittbudgets auf. Bei einem Fehler wird kein Zustandsupdate
+dieser Sequenz veröffentlicht. Der Rückwärtslauf verbindet
+die registrierten Pullbacks über die aufgezeichneten
+Zustandsgrenzen. Er liefert Eingabe- und Parametergradienten
+in Vorwärtsreihenfolge und die Gradienten des gemeinsamen
+Anfangszustands. Der vorhandene Batch-Optimierer kann die
+Parameterbeiträge pro Schritt direkt verarbeiten.
+
+Die Tests prüfen den atomaren Abbruch, falsche Seed-Anzahlen,
+den KV-Rückfluss über Ringpufferumläufe gegen zentrale
+Differenzen und die Gleichheit des SGD-Updates mit einzelnen
+Planaufzeichnungen. Die Aufzeichnung hält alle Schritt-Traces
+bis zum Rückwärtslauf im Speicher.

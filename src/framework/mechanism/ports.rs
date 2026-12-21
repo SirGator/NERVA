@@ -17,7 +17,8 @@ use std::{
 mod backward;
 pub use backward::{
     CotangentError, PortCotangent, PortGradient, RegisteredBackwardError, RegisteredCall,
-    RegisteredCallGradients, RegisteredPlanGradients, RegisteredRecording,
+    RegisteredCallGradients, RegisteredPlanGradients, RegisteredRecording, PlanSequenceError,
+    RegisteredSequence, RegisteredSequenceGradients,
 };
 use backward::{Pullbacks, recorded};
 
@@ -397,6 +398,11 @@ impl<'r, 'a, I: 'static, O: 'static, E> TypedPlan<'r, 'a, I, O, E> {
 type RegisteredRun<'r, 'a, O, E> =
     Result<(Rc<O>, RegisteredRecording<'r, 'a, E>), InstanceError<PortRunError<E>>>;
 
+type RegisteredSequenceRun<'r, 'a, O, E> = Result<
+    (Vec<Rc<O>>, RegisteredSequence<'r, 'a, E>),
+    PlanSequenceError<InstanceError<PortRunError<E>>>,
+>;
+
 pub struct TypedSession<'p, 'r, 'a, I, O, E> {
     session: PlanSession<'p, 'r, Erased<'a, E>>,
     pullbacks: &'r Pullbacks<'a, E>,
@@ -431,6 +437,37 @@ impl<'r, 'a, I: 'static, O: 'static, E> TypedSession<'_, 'r, 'a, I, O, E> {
                 pullbacks: self.pullbacks,
             },
         ))
+    }
+
+    /// Record consecutive inputs atomically with respect to session state.
+    /// Forward failure discards every state transition in the sequence.
+    pub fn record_sequence(
+        &mut self,
+        inputs: Vec<I>,
+        step_limit: usize,
+    ) -> RegisteredSequenceRun<'r, 'a, O, E> {
+        if inputs.len() > step_limit {
+            return Err(PlanSequenceError::Limit {
+                requested: inputs.len(),
+                limit: step_limit,
+            });
+        }
+        let mut pending = Self {
+            session: self.session.fork(),
+            pullbacks: self.pullbacks,
+            ports: PhantomData,
+        };
+        let mut outputs = Vec::with_capacity(inputs.len());
+        let mut recordings = Vec::with_capacity(inputs.len());
+        for (index, input) in inputs.into_iter().enumerate() {
+            let (output, recording) = pending
+                .run_for_backward(input)
+                .map_err(|error| PlanSequenceError::Step { index, error })?;
+            outputs.push(output);
+            recordings.push(recording);
+        }
+        self.session = pending.session;
+        Ok((outputs, RegisteredSequence { recordings }))
     }
 
     pub fn reset(&mut self) -> Result<(), InstanceError<PortRunError<E>>> {

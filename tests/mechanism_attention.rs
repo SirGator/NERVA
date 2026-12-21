@@ -2,8 +2,9 @@
 
 use nerva::compute::tensor::attention::{AttentionError, DiscardedMassBudget, KeyValueWindow};
 use nerva::framework::mechanism::{
-    ExecutionMode, InstanceError, KeyValueRow, Mechanism, PlanDocument, PlanSpec, PortRegistry,
-    PortRunError, WindowAttention, WindowAttentionInput, WindowAttentionSelection, WindowMemory,
+    ExecutionMode, InstanceError, KeyValueRow, Mechanism, PlanDocument, PlanSequenceError,
+    PlanSpec, PortRegistry, PortRunError, WindowAttention, WindowAttentionInput,
+    WindowAttentionSelection, WindowMemory,
 };
 use std::{num::NonZeroUsize, rc::Rc};
 
@@ -128,6 +129,17 @@ fn declarative_attention_branches_share_one_transactional_window() {
             AttentionError::NonFinite
         )))
     ));
+    assert!(matches!(
+        session.record_sequence(vec![row(0.0, 40.0), row(0.0, f32::NAN)], 2),
+        Err(PlanSequenceError::Step { index: 1, .. })
+    ));
+    assert!(matches!(
+        session.record_sequence(vec![row(0.0, 40.0)], 0),
+        Err(PlanSequenceError::Limit {
+            requested: 1,
+            limit: 0
+        })
+    ));
     assert_eq!(&*session.run(row(0.0, 4.0)).unwrap(), &[3.0]);
     assert_eq!(&*session.run(row(0.0, 8.0)).unwrap(), &[2.0]);
     assert_eq!(&*session.run(row(0.0, 16.0)).unwrap(), &[6.0]);
@@ -216,31 +228,40 @@ fn registered_attention_gradients_follow_surviving_cache_rows_across_runs() {
         };
 
         let mut session = plan.session().unwrap();
-        let recordings: Vec<_> = keys
-            .into_iter()
-            .zip(values)
-            .map(|(key, value)| session.run_for_backward(row(key, value)).unwrap().1)
-            .collect();
-        let mut state = BTreeMap::new();
-        let mut analytical = Vec::new();
-        for (recording, seed) in recordings.iter().zip(seeds).rev() {
-            let gradients = recording
-                .backward(Some(PortCotangent::new(vec![seed])), state)
-                .unwrap();
-            analytical.push(
-                gradients
-                    .input
+        let make_inputs =
+            |start: usize, end: usize| (start..end).map(|i| row(keys[i], values[i])).collect();
+        let (_, sequence) = session.record_sequence(make_inputs(0, 4), 4).unwrap();
+        assert!(matches!(
+            sequence.backward(vec![], BTreeMap::new()),
+            Err(PlanSequenceError::SeedCount {
+                expected: 4,
+                actual: 0
+            })
+        ));
+        let gradients = sequence
+            .backward(
+                seeds
+                    .into_iter()
+                    .map(|seed| Some(PortCotangent::new(vec![seed])))
+                    .collect(),
+                BTreeMap::new(),
+            )
+            .unwrap();
+        let analytical: Vec<_> = gradients
+            .steps
+            .iter()
+            .map(|step| {
+                step.input
+                    .as_ref()
                     .unwrap()
                     .get::<WindowMemoryGradient>()
                     .unwrap()
-                    .clone(),
-            );
-            state = gradients.initial_states;
-        }
-        analytical.reverse();
+            })
+            .collect();
+        let state = gradients.initial_states;
         assert_eq!(
             analytical[0],
-            WindowMemoryGradient {
+            &WindowMemoryGradient {
                 keys: vec![0.0],
                 values: vec![0.0]
             }
@@ -255,16 +276,20 @@ fn registered_attention_gradients_follow_surviving_cache_rows_across_runs() {
 
         // A terminal cache-only cotangent cannot pass two full
         // replacements in a two-row window.
-        let mut terminal = BTreeMap::from([(
+        let mut session = plan.session().unwrap();
+        session.record_sequence(make_inputs(0, 2), 2).unwrap();
+        let (_, suffix) = session.record_sequence(make_inputs(2, 4), 2).unwrap();
+        let terminal = BTreeMap::from([(
             "cache".into(),
             PortCotangent::new(WindowMemoryGradient {
                 keys: vec![1.0, 2.0],
                 values: vec![3.0, 4.0],
             }),
         )]);
-        for recording in recordings[2..].iter().rev() {
-            terminal = recording.backward(None, terminal).unwrap().initial_states;
-        }
+        let terminal = suffix
+            .backward(vec![None, None], terminal)
+            .unwrap()
+            .initial_states;
         let terminal = terminal["cache"].get::<WindowMemoryGradient>().unwrap();
         assert_eq!(terminal.keys, [0.0, 0.0]);
         assert_eq!(terminal.values, [0.0, 0.0]);
