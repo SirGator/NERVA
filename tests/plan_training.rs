@@ -973,3 +973,70 @@ fn explicit_associative_retention_trains_through_materialized_plan() {
     let updated = Sgd::new(0.1).unwrap().update_plan_parameters(&original, &steps).unwrap();
     assert!(measure(&updated).0 < before);
 }
+
+#[test]
+fn association_projection_shares_key_and_query_weights_in_training() {
+    use nerva::framework::mechanism::{
+        AssociationEvent::{Key, Query, Value},
+        AssociationEventError, AssociationEvents, AssociationProjectionShape, AssociativeWriteRule,
+    };
+    let one = NonZeroUsize::MIN;
+    let two = NonZeroUsize::new(2).unwrap();
+    let mut factories = PlanFactories::<AssociationEventError>::default();
+    factories.add_setup(move |registry| {
+        AssociationEvents::new(one, two).register(registry, "events".into())
+    });
+    factories.register_association_projection(
+        "projection",
+        AssociationProjectionShape { input: two, output: one },
+        AssociationProjectionShape { input: one, output: two },
+    ).unwrap();
+    factories.register_associative_memory("memory", one, two, AssociativeWriteRule::Delta).unwrap();
+    let document = PlanDocument::V1(PlanSpec::Sequence(
+        ["projection", "events", "memory"].map(|slot| PlanSpec::Call(slot.into())).into(),
+    ));
+    let names = ["key.0", "key.1", "value.0", "value.1"];
+    let parameters = |weights: [f32; 4]| {
+        let mut table = PlanParameters::default();
+        for (name, value) in names.into_iter().zip(weights) {
+            table.register("projection", name, value, -2.0..=2.0).unwrap();
+        }
+        table.register("memory", "retention", 0.8, 0.0..=1.0).unwrap();
+        table
+    };
+    let measure = |table: &PlanParameters| {
+        let generation = factories.materialize(&document, table).unwrap();
+        let plan = generation.compile::<nerva::framework::mechanism::AssociationEvent, Vec<f32>>(
+            ExecutionMode::Research, 3,
+        ).unwrap();
+        let (output, tape) = plan.session().unwrap().record_checkpointed_sequence(
+            vec![Key(vec![0.4, -0.3]), Value(vec![0.9]), Query(vec![0.2, 0.7])],
+            3,
+            two,
+        ).unwrap();
+        let value = output[2][0] - 0.3 * output[2][1];
+        let gradients = tape.backward(
+            vec![None, None, Some(PortCotangent::new(vec![1.0_f32, -0.3]))], BTreeMap::new(),
+        ).unwrap();
+        (value, gradients.steps)
+    };
+    let original = [0.6, -0.2, 0.7, 0.35];
+    let table = parameters(original);
+    let (before, steps) = measure(&table);
+    for (index, name) in names.into_iter().enumerate() {
+        let contributions: Vec<_> = steps.iter().flat_map(|step| &step.parameters)
+            .filter(|call| call.name == "projection")
+            .filter_map(|call| call.gradient.downcast_ref::<NamedGradients>().unwrap().get(name))
+            .collect();
+        assert_eq!(contributions.len(), if name.starts_with("key") { 2 } else { 1 });
+        let analytic: f32 = contributions.iter().map(|seed| seed.derivative).sum();
+        let mut plus = original;
+        let mut minus = original;
+        plus[index] += 0.001;
+        minus[index] -= 0.001;
+        let numeric = (measure(&parameters(plus)).0 - measure(&parameters(minus)).0) / 0.002;
+        assert!((analytic - numeric).abs() < 0.0001, "{name}: {analytic} vs {numeric}");
+    }
+    let updated = Sgd::new(0.1).unwrap().update_plan_parameters(&table, &steps).unwrap();
+    assert!(measure(&updated).0 < before);
+}

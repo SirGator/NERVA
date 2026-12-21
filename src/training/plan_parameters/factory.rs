@@ -298,6 +298,39 @@ impl<'a, E: 'a> PlanFactories<'a, E> {
         )
     }
 
+    /// Materialize an association projection from row-major `key.<index>`
+    /// and `value.<index>` coefficients. Queries share the key coefficients.
+    pub fn register_association_projection(
+        &mut self,
+        slot: impl Into<String>,
+        key: crate::framework::mechanism::AssociationProjectionShape,
+        value: crate::framework::mechanism::AssociationProjectionShape,
+    ) -> Result<(), RegistrationError>
+    where
+        E: From<crate::framework::mechanism::MemoryError>,
+    {
+        use crate::framework::mechanism::{
+            AssociationEvent, AssociationProjection, AssociationProjectionShape, MapMechanismError,
+        };
+        self.register_with_pullback::<AssociationEvent, _>(
+            slot,
+            move |values| {
+                let read = |prefix: &str, shape: AssociationProjectionShape|
+                    -> Result<Vec<f32>, PlanBuildError<E>> {
+                    let count = shape.coefficient_count()
+                        .map_err(|error| PlanBuildError::Mechanism(E::from(error)))?;
+                    (0..count)
+                        .map(|index| values.require(&format!("{prefix}.{index}")))
+                        .collect()
+                };
+                AssociationProjection::new(key, read("key", key)?, value, read("value", value)?)
+                    .map(|projection| MapMechanismError::new(projection, E::from))
+                    .map_err(|error| PlanBuildError::Mechanism(E::from(error)))
+            },
+            |mapped, call| mapped.inner().pullback(call),
+        )
+    }
+
     /// Materialize an associative memory with a named `retention` in [0, 1].
     /// Reads leave retention unused and only writes contribute its gradient.
     pub fn register_associative_memory(

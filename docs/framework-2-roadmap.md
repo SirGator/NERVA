@@ -1818,3 +1818,13 @@ und eine spätere Abfrage über Checkpoint-Grenzen hinweg, prüft
 ihn gegen zentrierte Differenzen und führt ein SGD-Update über
 die bestehende Parametertabelle aus. Der erneute Plan mit
 aktualisierter Retention senkt den Testzielfunktionswert.
+
+Der Mechanismus `AssociationProjection` bildet numerische
+Ereignisnutzwerte linear auf die Schreib- und Leseports des
+assoziativen Speichers ab. Schlüssel und Abfragen teilen eine
+Matrix. Werte verwenden eine eigene Matrix. Die Plan-Factories
+materialisieren beide Matrizen aus benannten Koeffizienten.
+Der Kompositionstest verwendet zwei rechteckige Projektionen,
+vergleicht alle Koeffizientengradienten mit zentrierten
+Differenzen über Checkpoint-Grenzen und prüft ein gemeinsames
+SGD-Update. Die Rollenwahl bleibt diskret und vorgegeben.

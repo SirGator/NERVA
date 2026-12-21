@@ -236,6 +236,8 @@ mod window_memory;
 #[cfg(feature = "tensor")]
 pub use window_memory::{WindowMemory, WindowMemoryGradient};
 
+mod association_projection;
+pub use association_projection::{AssociationProjection, AssociationProjectionShape};
 mod association_events;
 pub use association_events::{AssociationEvent, AssociationEventError, AssociationEvents};
 #[cfg(feature = "training")]
