@@ -2696,3 +2696,14 @@ An je einem Attention-, Delta- und Mehrskalenarchiv
 stimmen die ersten 64 generierten Zeichen mit
 der jeweiligen Benchmark-Ausgabe exakt überein.
 [Aufruf und Archivoptionen](https://github.com/SirGator/Nerva-Token/blob/9efa26a/README.md)
+
+Die Token-CLI verarbeitet mit `generate-stream` mehrere Prompts
+nacheinander durch ein einmal geladenes Archiv. Jeder Prompt startet
+mit eigenem Modellzustand und demselben konfigurierten Sampling-Seed.
+Bei 20 zurückgehaltenen Prompts und jeweils 32 Ausgabetokens stimmen
+die Ausgaben exakt mit den entsprechenden Einzelaufrufen überein.
+Die mediane Gesamtlaufzeit aus drei CPU-Messungen sinkt bei Attention
+von 1.075,6 auf 421,1 ms, beim assoziativen Readout von 1.092,4 auf
+429,0 ms und beim mehrskaligen Readout von 1.073,3 auf 404,2 ms.
+Die Messung umfasst Prozessstart, Archivladen und Generierung.
+[Aufruf und Messbedingungen](https://github.com/SirGator/Nerva-Token/blob/b5ef50b/README.md)
