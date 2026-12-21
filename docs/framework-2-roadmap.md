@@ -1402,3 +1402,15 @@ die angegebenen Zweigschranken voraus. Die Stabilität einer
 ganzen zustandsbehafteten Token-Sequenz ist davon eigenständig
 zu untersuchen. `lake build Token` war erfolgreich.
 [Lean-Nachweis](https://github.com/SirGator/NERVA_Math/commit/8ddc081)
+
+`DeclarativeReadout::SoftGate` mischt zwei Kontextzweige mit
+einer Sigmoid-Funktion aus Feature-RMS, Zentrum und positiver
+Breite. Beide Zweige lesen dieselben Features und aktualisieren
+bei jedem Token ihre privaten Zustände. Der Plan nutzt
+verschachteltes Fork/Join, um die ursprünglichen Features zur
+Mischung zu führen. Im Gegensatz zur bedingten Variante trägt
+das Budget beide Zweige. Die Tests prüfen die Mischung am
+Zentrum und darüber, verzweigte Speicherzustände über mehrere
+Aufrufe, Reset, Budget und verschachtelte Kontexte. Zentrum und
+Breite sind in der Inferenzkonfiguration fest.
+[Token-Implementierung](https://github.com/SirGator/Nerva-Token/commit/2547b4b)
