@@ -2901,3 +2901,19 @@ Prompts und drei Sampling-Seeds bleiben die exakten
 Erstworttreffer bei 0/72. Die Zahl der wiederholten
 Zeichen-Vierergruppen steigt von 62 auf 81 je 4.392.
 [Startverluste, Testbücher und Fortsetzungen](https://github.com/SirGator/Nerva-Token/blob/352bdfc/docs/benchmarks/scale-training.md)
+
+Baby-1 läuft auf einer Offline-VM-Arbeitsfläche mit
+zwölf Funktionen. Zwei Netzstarts wurden im plastischen,
+eingefrorenen und zufälligen Arm über sechs Blöcke mit
+wechselnden Ausgangspositionen verglichen. Alle 432
+physischen Entscheidungen wurden nativ reproduziert.
+Ein plastischer Lauf setzte den gemeinsamen VM- und
+Modellcheckpoint nach Schritt 36 in neuen Prozessen fort.
+Bei 144 Gelegenheiten je Arm gab es 14, 10 und 21
+sichtbare Funktionsaufrufe. Der plastische Arm nutzte
+erst in den späteren Blöcken Funktionen und zeigte
+keine Wiederverwendung einer frühen Funktion. Die
+Startprobe umfasst 1,728 Sekunden Modellzeit je Gast.
+Ein Leistungsvorteil gegenüber der Zufallsreferenz
+und die geplanten Langzeitphasen bleiben offen.
+[Mehrfunktionsumgebung, Sitzungen und Replay](https://github.com/SirGator/NERVA_Modell/blob/026d799/research/baby1_workbench/README.md)
