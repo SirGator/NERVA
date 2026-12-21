@@ -2020,3 +2020,13 @@ Die Ausgaben bleiben kaum lesbar. Das grenzt die Wiederholung
 als Decoderproblem ein, während der Aufbau zusammenhängender
 Ausgaben weiterhin eine bessere Modellqualität erfordert.
 [Versuch und vollständige Ausgaben](https://github.com/SirGator/Nerva-Token/blob/b36819e/docs/benchmarks/text-pilot.md#decodierung-mit-festen-gewichten)
+
+Der Token-Textpilot trainiert nun auch über mehrere separate
+Dokumente. Bei unveränderten 1.024 Updates und denselben
+Testfenstern sinkt der NERVA-Testverlust mit fünf englischen
+Fachdokumenten von 2,7480 auf 2,5487. Im selben Lauf erreicht der
+Transformer 2,6205 und das Bigramm 2,4964. Die Greedy-Ausgaben
+bleiben repetitiv. Der Befund stammt aus einem Seed und einem
+Fachgebiet. Ein Test prüft, dass Trainingsfenster keine
+Dokumentgrenzen überschreiten.
+[Versuch und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/798330c/docs/benchmarks/text-pilot.md#mehr-trainingsdokumente-bei-festem-budget)
