@@ -1655,3 +1655,14 @@ Alle zwölf Tests zur deklarativen Generierung bestanden. In jeweils
 zwischen einzeln ausgewerteten Prompts, sequenzieller
 Präfix-Wiederverwendung und gepackter Ausführung überein.
 [Benchmark und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/cfaf34a/docs/benchmarks/declarative-branches-cpu.md#gemischte-suffixlängen)
+
+Lean formalisiert die Arbeit eines Batches mit gemischten
+Fortsetzungslängen. Die Summe der aktiven Batchbreiten entspricht
+genau der Summe der Fortsetzungslängen, sofern der Horizont alle
+Fortsetzungen abdeckt. Gegenüber einem bis zum Horizont aufgefüllten
+Batch spart das Entfernen fertiger Fortsetzungen genau deren
+ungenutzte Positionen. Bei n Fortsetzungen spart ein geteilter
+Präfix zusätzlich n − 1 Präfixdurchläufe. Die Aussagen zählen
+Token-Übergänge und machen keine Aussage über interne Graph-Schritte
+oder Laufzeit. `lake build Token` war erfolgreich.
+[Lean-Beweise](https://github.com/SirGator/NERVA_Math/commit/eec4fd3)
