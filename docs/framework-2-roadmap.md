@@ -4170,3 +4170,22 @@ bytegleiche Archive. Der Laufzeittest fand auf einer parallel
 genutzten GPU statt. Alle 22 nativen Baby-1-Regressionen
 bestanden gegen den Framework-Stand mit dem neuen Kernel.
 [Vergleich und Reproduktion](https://github.com/SirGator/Nerva-Token/blob/e895b16/docs/benchmarks/scale-training.md#geb%C3%BCndelter-cuda-ausgabekopf-beim-ersten-replay-durchlauf)
+
+### Mehrere Schlüssel speichern, überschreiben und abrufen
+
+Die kombinierte Token-Aufgabe fragt drei Schlüssel nach einem
+Überschreibvorgang und bis zu 1.024 Fülltokens ab. Ein Gegenpräfix
+ändert die früheren Werte bei gleicher Abfrage und Füllstrecke.
+Mit gelernten Adressen gelangen 112 von 432 Fällen vollständig.
+Mit expliziten Adressen waren es 317 von 432. Beide Token-Adapter
+verwenden den gemeinsamen Delta-Speicher. Explizite Adressen trafen
+alle unveränderten Werte. Bei 115 von 432 Überschreibungen gab das
+Modell weiterhin den alten Wert aus.
+
+Lean zeigt für einen Einheitsvektor bei Retention eins das
+verbleibende Viertel des früheren Merkmals nach einem zweiten
+Schreibvorgang. Fremde orthogonale Koordinaten bleiben erhalten.
+Der Rust-Test prüft die Gradienten durch den Überschreibvorgang
+auch numerisch. Die Übertragung auf gelernte Adressen und Texte
+bleibt Gegenstand des nächsten Versuchs.
+[Aufgabe und Messwerte](https://github.com/SirGator/Nerva-Token/blob/c84a076/docs/architecture-research.md#mehrere-schl%C3%BCssel-mit-verz%C3%B6gerter-%C3%BCberschreibung) · [Lean-Beweis](https://github.com/SirGator/NERVA_Math/commit/c2b88e7)
