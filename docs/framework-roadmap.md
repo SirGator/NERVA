@@ -424,6 +424,14 @@ gewählte Spitzenlernrate 0,0012 und Large durchläuft die Kalibrierung.
 [Versuchsprotokoll](https://github.com/SirGator/Nerva-Token/blob/293fe9c/docs/benchmarks/scale-training.md#transformer-referenz-mit-swiglu-und-adamw-zeitplan)
 
 
+Beim segmentweisen NERVA-Training verwendet der Ausgabekopf jetzt
+auch die geräteresidente CUDA-Projektion aus dem gepackten Training.
+Sie summiert die Kopfgradienten in Tokenreihenfolge und liefert beim
+Replay die Eingabegradienten. In gepaarten Trainingsmessungen halbierte
+sich die Updatezeit für Medium und sank bei Large von 18,774 auf
+8,639 Sekunden. Die Modell- und Trainingsarchive der Messpaare waren
+bytegleich. [Messprotokoll](https://github.com/SirGator/Nerva-Token/blob/2891cc4/docs/benchmarks/scale-training.md#cuda-ausgabekopf-beim-exakten-segmenttraining)
+
 Für F17 führt [`for_each_ordered`](../src/compute/parallel.rs) unabhängige
 Batch-Elemente in begrenzten Gruppen parallel aus. NERVA Token teilt die
 Embedding- und Head-Parameter zwischen den Workern. Jede Sequenz hat
