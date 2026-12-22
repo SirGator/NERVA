@@ -4233,3 +4233,11 @@ Beobachtungslauf verifiziert den Nur-Lese-Status und bindet
 die Quellenprüfsumme an die gemeinsame Fortsetzung von
 Gast und Modell.
 [Quellenprofil und Ergebnis](https://github.com/SirGator/NERVA_Modell/blob/fa569b5/research/SENSORY_DESKTOP_RESEARCH.md#maus-tastatur-und-lokale-quellen)
+
+In einer freien Sitzung mit Quellenmedium öffneten die
+Modellhandlungen Thunar und Firefox. In 512 Fenstern gab es
+51 Zeigerpositionsänderungen. Weitere 159 Befehle nach unten
+trafen bereits den Bildschirmrand. Die Nutzung des angebotenen
+Quellentextes ist offen. Der nächste Motorvergleich kann an
+dieser gemessenen Randblockade ansetzen.
+[Freier Lauf mit Quellenmedium](https://github.com/SirGator/NERVA_Modell/blob/7df5689/research/SENSORY_DESKTOP_RESEARCH.md#freie-erkundung-mit-lokaler-bibliothek)
