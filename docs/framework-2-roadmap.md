@@ -4281,10 +4281,20 @@ Arms und den Modellcheckpoint bytegenau über einen Neustart.
 Die fortlaufende Diagnose erfasste in zehn Modellminuten
 4.137 sichtbare Aufrufe und acht erstmals verwendete Funktionen.
 Der erste Layoutwechsel lag unmittelbar vor dem Checkpoint.
-Die neue passende Gefrierkontrolle behält Zeitsperren,
+Die passende Gefrierkontrolle behält Latenzregler,
 Quorumfenster und lokale Motorrückmeldung bei. In der Kurzprobe
 mit Seed 90601 riefen beide Arme nach der Verschiebung je vier
 neue Funktionen auf. Der plastische Arm löste zusätzlich eine
 zuvor verwendete Funktion erneut aus. Aussagen über eine
 reproduzierbare Wiederverwendung benötigen weitere Zeitabschnitte
 und Seeds. [Baby-1-Gefrierkontrolle und Laufplan](https://github.com/SirGator/NERVA_Modell/blob/bee268c/research/baby1_workbench/README.md#zehn-modellminuten-und-passende-gefrierkontrolle)
+
+In der ersten vollen Minute nach der Feldverschiebung erreichte
+nur `b` ein Motorquorum. Der Kanal wurde 2.500-mal ausgegeben.
+In vier Gastproben vom selben Modellcheckpoint stellte die alte
+Anordnung an beiden Zeigerpositionen alle sieben Quoren wieder
+her. Bei verschobener Anordnung blieb `b` der einzige Kanal.
+Für diesen Zustand liegt der nächste Engpass in der Entstehung
+der Quoren. Lean zeigt, dass eine Zeitstrafe bei relativer
+Auswahl ein einzelnes Quorum in der Auswahl belässt.
+[Gastprobe und Checkpoint](https://github.com/SirGator/NERVA_Modell/blob/42be25f/research/baby1_workbench/README.md#erste-modellminute-nach-dem-layoutwechsel) · [Lean-Beweis](https://github.com/SirGator/NERVA_Math/commit/9892d15)
