@@ -11,8 +11,9 @@ pub struct AssociativeInput {
 }
 
 /// A read-only, value-major snapshot of the association matrix.
+/// Sharing the vector preserves its allocation across snapshots.
 #[derive(Clone, Debug)]
-pub struct AssociativeState(Rc<[f32]>);
+pub struct AssociativeState(Rc<Vec<f32>>);
 
 impl AsRef<[f32]> for AssociativeState {
     fn as_ref(&self) -> &[f32] {
@@ -169,7 +170,7 @@ impl LinearAssociativeMemory {
                 next.push(finite_f32(updated)?);
             }
         }
-        Ok(AssociativeState(next.into()))
+        Ok(AssociativeState(Rc::new(next)))
     }
 
     fn transition_with_strength(
@@ -219,7 +220,7 @@ impl Mechanism for LinearAssociativeMemory {
     }
 
     fn initial_state(&self) -> Result<Self::State, Self::Error> {
-        Ok(AssociativeState(vec![0.0; self.state_width].into()))
+        Ok(AssociativeState(Rc::new(vec![0.0; self.state_width])))
     }
 
     fn transition(
