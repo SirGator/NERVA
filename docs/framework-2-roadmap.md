@@ -4085,3 +4085,20 @@ Ersttokenverlust rund 0,1505 Nats. Die vollständige Viererfolge
 gelang in keiner Variante. Das Ergebnis grenzt den Beitrag der
 Schreibinterferenz gegenüber dem gezielten Lesen der Reihenfolge ein.
 [Ablation und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/cfd4920/docs/architecture-research.md#vollst%C3%A4ndig-unterdr%C3%BCckte-schreibzugriffe-bei-f%C3%BClltokens)
+
+### Ausgabegradienten im Segment-Replay
+
+Token speichert Ausgabegradienten zusammen mit den normalisierten
+Merkmalen des ersten Vorwärtsdurchgangs. Bitgleiche Replay-Merkmale
+erlauben die Wiederverwendung des Gradienten. Die lineare
+Rückwärtsprojektion und das rekurrente BPTT laufen wie bisher.
+Der zusätzliche Hostspeicher für diese Daten ist auf 32 MiB je
+Sequenz begrenzt. Bei abweichenden Merkmalen oder vollem Cache
+berechnet der bisherige Pfad die Vorhersage erneut.
+
+Je ein instrumentierter Medium- und Large-Lauf sparte 512
+Vorhersageprojektionen im Replay. Je zwei CUDA-Paarungen pro Modell
+lieferten bytegleiche Modell- und Trainingsarchive. Die Laufzeit
+streute bei paralleler GPU-Last. Die Messung bestätigt die
+eingesparten Operationen für die geprüften Checkpoints.
+[Benchmark, Rohdaten und Reproduktion](https://github.com/SirGator/Nerva-Token/blob/ca8d891/docs/benchmarks/scale-training.md#wiederverwendete-ausgabegradienten-beim-segment-replay)
