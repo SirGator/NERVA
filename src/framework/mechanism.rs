@@ -237,8 +237,12 @@ mod window_memory;
 pub use window_memory::{WindowMemory, WindowMemoryGradient};
 
 mod association_projection;
+mod ordered_addresses;
 pub use association_projection::{
     AssociationProjection, AssociationProjectionShape, LinearAssociationProjection,
+};
+pub use ordered_addresses::{
+    OrderedAddress, OrderedAddressEvent, OrderedAddressState, OrderedAddresses, OrderedReadOrder,
 };
 mod association_events;
 pub use association_events::{AssociationEvent, AssociationEventError, AssociationEvents};
