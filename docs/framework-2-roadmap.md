@@ -3896,3 +3896,30 @@ Archivladen und CPU/CUDA-Übereinstimmung.
   dreimal. Die Wiederverwendung des Zieltexts aus dem
   Gedächtnis blieb in diesem Intervall aus.
   [Zieltext-Stundenlauf](https://github.com/SirGator/NERVA_Modell/blob/0c1465b/research/baby1_workbench/LONG_RUN.md#zieltext-bei-31-modellminuten)
+
+### Verifikation der Trainings- und Langlaufänderungen
+
+Für die Rust-Prüfung wurden die versionierten Quellen und
+Cargo-Manifeste von Framework `9128dd4` und Token `98deaa7`
+mit dem isolierten Test-Workspace byteweise abgeglichen.
+Die Token-Suite mit `checkpoint,cuda` bestand mit 115
+regulären Tests. Alle acht standardmäßig übersprungenen
+Token-GPU-Tests bestanden in einem separaten Aufruf. Der
+Framework-Test `cuda_compute` bestand mit 13 GPU-Tests.
+Clippy mit `--all-targets --features checkpoint,cuda`
+beendete den Lauf mit Warnungen.
+
+Für Math `0d6dd57` wurden `NERVA`, `Token` und
+`Research.ActionChoice.QuorumWindow` aus einem sauberen
+Quellstand gebaut. Ein erster Token-Build endete mit
+Platzmangel im Host-Tmpfs. Nach dem Wechsel auf das
+Workspace-Dateisystem waren alle drei Lean-Ziele erfolgreich.
+
+Dasselbe volle Tmpfs unterbrach sieben Sensory-Arme.
+Sie wurden von ihren verifizierten Checkpoints mit den
+bisherigen Modellbinaries auf dem Workspace-Dateisystem
+fortgesetzt. Die weiterführenden 24-Stunden- und
+Replikationsläufe sind wieder an die Vorgänger-Endpunkte
+gebunden. Die Sensory-Tests des Storage-Fixes bestanden
+mit 34 Tests.
+[Wiederaufnahmebericht](https://github.com/SirGator/NERVA_Modell/blob/0c5ee61/research/baby1_workbench/LONG_RUN.md#wiederaufnahme-nach-vollem-tempor%C3%A4rem-dateisystem)
