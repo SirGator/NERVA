@@ -3671,3 +3671,35 @@ lokaler Lernkonfiguration. Der Lauf prüft, ob die
 zusätzlichen Auswahlmöglichkeiten im geschlossenen
 Sensory-Kreislauf mehr Funktionsnutzung ermöglichen.
 [Quorumsanalyse und Versuchsmodus](https://github.com/SirGator/NERVA_Modell/blob/c7d3a4f/research/baby1_workbench/LONG_RUN.md)
+
+Die gepackte CUDA-Auswertung nutzt die gemeinsame
+Vokabularprojektion jetzt auch zum Bewerten von
+Testfenstern. Bei Kontext 256 und vier Spuren
+stieg der Durchsatz am Large-Checkpoint von 117
+auf 379 bewertete Tokens pro Sekunde. Die Treffer
+stimmten mit der seriellen CPU-Referenz überein.
+Der maximale Verlustabstand lag unter 0,000001
+Nats pro Token.
+[Auswertungsprofil bei Kontext 256](https://github.com/SirGator/Nerva-Token/blob/db7ba86/docs/benchmarks/scale-training.md)
+
+Bei Update 2.048 bestätigte der zweite Medium-
+Trainingsseed den niedrigeren Testverlust gegenüber
+dem parametergleichen Transformer auf beiden
+Büchern. Large verbesserte sich bei Update 1.536
+auf beiden Büchern und blieb hinter Transformer
+und Bigramm. In der verdeckt bewerteten Large-
+Stichprobe erhielt keine der 16 Fortsetzungen
+Punkte für Verständlichkeit oder Zusammenhang.
+[Medium-Replikation und Large-Textbewertung](https://github.com/SirGator/Nerva-Token/blob/9951660/docs/benchmarks/scale-training.md)
+
+Der abgeschlossene Baby-1-Schwellenvergleich
+zeigte mit langsamer Motorschwelle eine breitere
+Funktionsauswahl bei weniger Aufrufen und mehr
+blockierten Bewegungen. Die beiden Zehn-Minuten-
+Versuche mit vorgegebenem Zieltext ergaben
+keine Zielsendung im plastischen Arm. In beiden
+Versuchen sendete die Zufallskontrolle den Zieltext
+je fünfmal. Die vollständige Folge mit
+Wiederherstellung blieb in allen Armen offen.
+[Motorschwellenvergleich](https://github.com/SirGator/NERVA_Modell/blob/d80f82f/research/baby1_workbench/LONG_RUN.md)
+[Zieltextversuche](https://github.com/SirGator/NERVA_Modell/blob/dbb8833/research/baby1_workbench/LONG_RUN.md)
