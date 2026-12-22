@@ -3725,3 +3725,30 @@ aufgezeichnete Entscheidungen mit einer
 Intervention. Die Prüfung umfasst die
 formalisierte Regel und den zugehörigen
 Replay, keine Aussage zum Lernerfolg in der VM.
+
+### Gemeinsame Quellgates für Soft und Sparse Routing
+
+Ein komponentenweises Profil der gepackten Large-
+Auswertung ordnete 13,556 s der Übernahme der
+Zustandsübergänge und der Gateberechnung zu.
+Für Soft und Sparse Routing mit mehr Kanten als
+Neuronen berechnet das Framework den Basisgatewert
+jetzt einmal pro Quellneuron. Kantenbezogene
+Aktivierung, Modulation, Schwellen und Budgets
+werden weiter auf dieselben Werte angewendet.
+
+Am Large-Checkpoint bei Update 1.536 wurden beide
+Testdateien mit Kontext 256 erneut ausgewertet.
+Die Gesamtlaufzeit sank von 21,884 s in der
+instrumentierten Ausgangsmessung auf 12,562 s im
+Median dreier Vergleichsläufe. Die Zustandsübernahme
+und Gateberechnung benötigten im Median 4,034 s.
+Die Testdateien mit Token- und Zeichenzählern
+sowie Verlusten blieben byteidentisch. Die
+Messung erfasst die Auswertung, keine Trainingsrate.
+
+21 Tests der iterativen Runtime und alle
+13 CUDA-Integrationstests bestanden. Der neue
+Routingtest prüft Soft und Sparse Gates mit
+deaktivierter Kante, Gate-Kanal und fehlendem
+Quelloutput gegen direkt berechnete Referenzwerte.

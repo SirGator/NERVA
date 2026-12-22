@@ -501,6 +501,18 @@ impl EdgeTable {
     }
 
     pub(super) fn raw_gates(&self, config: &RoutingConfig, outputs: &[f32]) -> Vec<f32> {
+        // Soft and sparse gates share the same score on all edges of a source.
+        if matches!(config.mode, RoutingMode::Soft | RoutingMode::Sparse) && self.len() > self.rows() {
+            let source_gates: Vec<_> = (0..self.rows())
+                .map(|row| logistic(config.gate_bias
+                    + config.gate_gain * outputs.get(row).copied().unwrap_or(0.0)))
+                .collect();
+            let mut gates = self.enabled.iter().zip(&self.sources)
+                .map(|(&enabled, &source)| if enabled { source_gates[source as usize] } else { 0.0 })
+                .collect::<Vec<_>>();
+            self.apply_gate_channels(&mut gates, outputs);
+            return gates;
+        }
         let mut gates: Vec<f32> = (0..self.len())
             .map(|edge| {
                 if !self.enabled[edge] {
@@ -712,6 +724,36 @@ mod tests {
             )
             .expect("endpoints exist");
         network
+    }
+
+    #[test]
+    fn shared_source_gates_preserve_soft_and_sparse_edge_values() {
+        let mut graph = network();
+        for (id, source, target, enabled) in [(2, 1, 1, true), (3, 2, 1, false), (4, 2, 2, true)] {
+            let mut synapse = Synapse::new(
+                SynapseId(id), NeuronId(source), NeuronId(target),
+                Weight::new(0.5).unwrap(), 1, true,
+            ).unwrap();
+            synapse.set_enabled(enabled);
+            graph.add_synapse(synapse).unwrap();
+        }
+        let channels = BTreeMap::from([(SynapseId(4), SignalChannel::Gate)]);
+        let table = EdgeTable::from_network(&graph, None, &channels).unwrap();
+        assert!(table.len() > table.rows());
+        for outputs in [&[-2.0, 3.0][..], &[-2.0][..]] {
+            let second_output = outputs.get(1).copied().unwrap_or(0.0);
+            let expected = [
+                logistic(-1.0) * logistic(second_output),
+                logistic(-1.0),
+                0.0,
+                logistic(0.5 * second_output),
+            ];
+            assert_eq!(table.gates(&RoutingConfig::soft(0.0, 0.5), outputs), expected);
+            assert_eq!(
+                table.gates(&RoutingConfig::sparse(0.0, 0.5, 0.25), outputs),
+                expected.map(|gate| if gate < 0.25 { 0.0 } else { gate }),
+            );
+        }
     }
 
     #[test]
