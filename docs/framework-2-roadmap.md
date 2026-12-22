@@ -4547,3 +4547,12 @@ nur die gewünschte Zelle die Schwelle erreicht. Im
 rekurrenten Gastlauf können sich die Ankünfte nach einer
 Ausgabe ändern.
 [Formale Schranken](https://github.com/SirGator/NERVA_Math/commit/a2089e5)
+
+In der gepaarten physischen Minute mit Seed 54 erhielt
+die lokale Ratenkorrektur die motorische Gewichtssumme
+bei 130,93 gegenüber 90,54 im Kontrollarm. Die Zahl
+verschiedener Handlungsmuster sank von 547 auf 341 und
+Abwärtsrollen wurde häufiger. Damit sind der Erhalt der
+Projektion und die Vielfalt der Erkundung getrennte
+Erfolgskriterien. Die Replikation mit Seed 55 läuft.
+[Physische Minutenmessung](https://github.com/SirGator/NERVA_Modell/blob/63c9a09/research/SENSORY_DESKTOP_RESEARCH.md#erste-physische-modellminute-mit-lokaler-ratenkorrektur)
