@@ -58,9 +58,12 @@ Funktionsprüfungen. Wende für größere Läufe die bestehende
 
 ## NERVA Sensory
 
-Entwickle Baby-1 in der vorhandenen kontrollierten VM mit lokalen Lernregeln.
-Die Umgebung darf Aufgaben und Rückmeldungen bereitstellen. Wahrnehmung,
-Handlungsauswahl, Adaption und Exploration müssen über das Modell laufen.
+Entwickle Sensory mit lokalen Lernregeln kontinuierlich im vollständigen
+Debian-Desktop und in echten Anwendungen. Verwende Baby-1 für kontrollierte
+Experimente und Fehleranalysen. Die Umgebung darf Aufgaben und Rückmeldungen
+bereitstellen. Wahrnehmung, Handlungsauswahl, Adaption und Exploration müssen
+über das Modell laufen.
+[Sensory-Forschungsplan für Debian](https://github.com/SirGator/NERVA_Modell/blob/c2cc979/research/SENSORY_DESKTOP_RESEARCH.md)
 
 | Stufe | Umgebung | Nachweis |
 | --- | --- | --- |
@@ -73,9 +76,11 @@ Handlungsauswahl, Adaption und Exploration müssen über das Modell laufen.
 | 7 | Anwendungen in der VM | In vorbereiteten Szenarien Browser, GIMP, Blender oder VS Code bedienen und mehrere Werkzeuge für eine Aufgabe kombinieren. |
 | 8 | Offene virtuelle Welt | Selbstständig erkunden und erworbene Fähigkeiten in wechselnden Situationen wiederverwenden. |
 
-Starte bei Stufen 2–3. Verwende bewegliche und interaktive Objekte mit
-unterschiedlichen beobachtbaren Wirkungen. Teste danach die Wiederverwendung
-bei veränderten Positionen. Bearbeite parallel die Motorik. Erfasse wirkungslose
+Starte im Debian-Desktop mit der Orientierung und kombiniere Dateimanager
+und Texteditor. Stelle lokale Quellen bereit und prüfe später die Anwendung
+ihres Inhalts in einem anderen Kontext. Verwende bewegliche und interaktive
+Objekte in Baby-1, um die bei der Desktop-Nutzung beobachteten Motorik-
+und Lernprobleme kontrolliert zu reproduzieren. Erfasse wirkungslose
 Handlungen am Rand, Zweierzyklen, den Abstand zwischen Klicksignal und
 Handlungsauswahl, übersehene Klicks, Zeit bis zur Entdeckung und Erfolg beim
 Wiederverwenden. Vergleiche bestehende Regulation, eine gezielte Änderung

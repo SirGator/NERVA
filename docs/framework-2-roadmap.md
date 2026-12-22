@@ -20,7 +20,7 @@ sind die beobachteten Engpässe.
 | Strang | Nächster Meilenstein | Erfolgsnachweis |
 | --- | --- | --- |
 | Token | Ein Modell mit 100.000 bis 1 Mio. Parametern auf echten Texten trainieren und als Inferenzmodell exportieren | Freie Generierung auf zurückgehaltenen Prompts, Validierungs- und Testverlust, Vergleich mit einem kleinen Transformer |
-| Sensory | Ein dauerhaft laufendes Modell in der kontrollierten VM integrieren | Lokal und ohne Backpropagation gelernte Fähigkeiten werden in neuen Situationen wiederverwendet und übertreffen eine Zufallsreferenz |
+| Sensory | Ein dauerhaft laufendes Modell im vollständigen Debian-Desktop mit echten Anwendungen integrieren | Über sichtbare Quellen erworbene Fähigkeiten werden in neuen Aufgaben wiederverwendet und übertreffen eingefrorene Modelle und eine Zufallsreferenz |
 | Math | Konkrete Engpässe aus den integrierten Läufen bearbeiten | Eine Abschätzung oder ein Beweis reduziert Kandidaten oder klärt eine beobachtete Fehlerursache |
 
 Token verwendet den vorhandenen Tokenizer, Cross-Entropy, AdamW und
@@ -28,6 +28,8 @@ Sequenz-BPTT. Die Qualitätsprüfung folgt auf den ersten durchgängigen
 Lauf. Skalierung auf 10 bis 100 Mio. Parameter folgt nach
 Qualitätsvergleich und gezielter Verbesserung. Sensory entwickelt
 die vorhandene VM- und Ereignisruntime mit lokalen Lernregeln weiter.
+Der [Debian-Desktop-Forschungsplan](https://github.com/SirGator/NERVA_Modell/blob/c2cc979/research/SENSORY_DESKTOP_RESEARCH.md)
+führt die App-Nutzung als primären Pfad und Baby-1 als kontrollierte Diagnose.
 Die nachfolgende Framework-Roadmap bleibt als Bestand und
 Arbeitsvorrat erhalten. Größere Erweiterungen werden von konkreten
 Anforderungen der integrierten Modelle ausgelöst. Stabilitätsprüfungen
@@ -4189,3 +4191,22 @@ Der Rust-Test prüft die Gradienten durch den Überschreibvorgang
 auch numerisch. Die Übertragung auf gelernte Adressen und Texte
 bleibt Gegenstand des nächsten Versuchs.
 [Aufgabe und Messwerte](https://github.com/SirGator/Nerva-Token/blob/c84a076/docs/architecture-research.md#mehrere-schl%C3%BCssel-mit-verz%C3%B6gerter-%C3%BCberschreibung) · [Lean-Beweis](https://github.com/SirGator/NERVA_Math/commit/c2b88e7)
+
+In einer fortgesetzten Sitzung mit drei Abfragen ohne erneute
+Eingabe des Schreibpräfixes gelangen bei expliziten Adressen
+295 von 432 Fällen vollständig. Geordnete Adressen erreichten
+15 und gelernte Adressen null vollständige Fälle. Im Training
+wurde jeweils eine einzelne Abfrage beaufsichtigt.
+[Probe mit fortgesetztem Zustand](https://github.com/SirGator/Nerva-Token/blob/67b1b9e/docs/architecture-research.md#drei-abfragen-in-einer-fortgesetzten-sitzung)
+
+### Baby-1-Diagnose nach einer Änderung der Umgebung
+
+Im selben Debian-Gast wechseln die zwölf Felder ihre Position.
+Der Gast behält ihre Inhalte, und das Modell behält seinen
+neuronalen Zustand. In drei Seeds erreichte die Motorregulation
+34 sichtbare Aufrufe nach der Verschiebung. Quorumfenster und
+Zufall erreichten 11 beziehungsweise 30. Die Zahl der erneut
+verwendeten Funktionen sank bei Motorregulation von sieben auf
+zwei gegenüber der festen Anordnung. Alle 972 Entscheidungen
+der verschobenen Läufe wurden aus den Bilddaten exakt wiederholt.
+[Versuch und Kontrollen](https://github.com/SirGator/NERVA_Modell/blob/5a728c3/research/baby1_workbench/README.md#funktionsfelder-an-neuen-positionen)
