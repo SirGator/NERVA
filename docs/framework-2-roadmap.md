@@ -3364,8 +3364,10 @@ Minuten Modellzeit ausgewertet. Kein Arm sendete
 oder restaurierte den Zieltext. Die eingefrorene
 Farbfeldkontrolle entdeckte fünf Funktionen und
 rief die Zählfunktion später erneut auf. Die
-Zufallskontrollen laufen weiter.
-[Zieltext-Audit](https://github.com/SirGator/NERVA_Modell/blob/f153ed5/research/baby1_workbench/LONG_RUN.md)
+vollständige Auswertung ergab in beiden
+Zufallskontrollen je fünf Zieltexttreffer. Keiner
+folgte auf das Wiederherstellen der passenden Notiz.
+[Zieltext-Audit](https://github.com/SirGator/NERVA_Modell/blob/faeb606/research/baby1_workbench/LONG_RUN.md)
 
 Im separaten Motoranpassungsversuch brach der
 Vergleichsarm nach Verlust der aktiven Gastoberfläche
@@ -3426,11 +3428,14 @@ und 8.388.608 vorhergesagte Tokens pro Modell. Der
 parametergleiche Transformer erzielte am letzten
 Trainingsstand auf beiden Testbüchern den niedrigeren
 Verlust. Die vollständige Validierung wählte den
-NERVA-Checkpoint bei Update 13.312. Die passende
-Transformer-Referenz wird separat gespeichert. Die
-Wiederholung mit Seed 37 hat die Fortsetzung ab
-Update 4.096 aufgenommen.
-[Small-Abschlussvergleich](https://github.com/SirGator/Nerva-Token/blob/9d081a6/docs/benchmarks/scale-training.md)
+NERVA-Checkpoint bei Update 13.312. Auch bei gleichem
+Budget an diesem Checkpoint lag die Transformer-
+Referenz auf beiden Testbüchern vorn. Die verblindete
+Sampling-Stichprobe zeigte einzelne verständliche
+Teilsätze und kurze Promptanschlüsse. Keine der
+acht Fortsetzungen je Modell war durchgehend
+zusammenhängend. Seed 37 läuft als Wiederholung.
+[Small-Abschlussvergleich und Bewertung](https://github.com/SirGator/Nerva-Token/blob/3f155c8/docs/benchmarks/scale-training.md)
 
 Das gemeinsame Baby-1-Audit aus vier identischen
 Gastkonfigurationen bestätigte bei Schritt 2.500
@@ -3439,3 +3444,25 @@ Motoranpassung. Die Zufallskontrolle erreichte 321
 Aufrufe über sechs Funktionen. Kein Arm erfüllte
 an diesem Messpunkt das Wiederverwendungskriterium.
 [Baby-1-Vergleich mit Zufallskontrolle](https://github.com/SirGator/NERVA_Modell/blob/6cdc55d/research/baby1_workbench/LONG_RUN.md)
+
+Alle vier Baby-1-Arme bestanden das Audit bei 25.000
+Schritten. Die native Motoranpassung erzielte 8.204
+Aufrufe über fünf Funktionen, die Zufallskontrolle
+3.105 Aufrufe über zwölf Funktionen. Alle vier Journale
+bestätigen die Wiederaufnahme nach diesem Checkpoint.
+Das gemeinsame Ziel liegt bei 150.000 Schritten.
+[Explorationsbericht und Stundenlauf](https://github.com/SirGator/NERVA_Modell/blob/186cd99/research/baby1_workbench/LONG_RUN.md)
+
+Die Vokabularprojektion im gepackten Trainingspfad
+wurde auf mehrere CPU-Arbeiter verteilt. Im Large-
+Benchmark mit einem Trainingsfenster sank die
+mediane Updatezeit von 5,999 s auf 5,230 s bei
+gleichem protokolliertem Trainingsverlust.
+[Large-Trainingsbenchmark](https://github.com/SirGator/Nerva-Token/blob/27e85b7/docs/benchmarks/scale-training.md)
+
+Bei Medium ergaben zwei CPU-Updates am Stück und
+die Wiederaufnahme nach dem ersten Update
+byteidentische Endarchive für beide Modelle.
+Das erste gepaarte Archiv der längeren CUDA-
+Fortsetzung wurde bei Update 768 geschrieben.
+[Medium-Wiederaufnahmeprüfung](https://github.com/SirGator/Nerva-Token/blob/679f562/docs/benchmarks/scale-training.md)
