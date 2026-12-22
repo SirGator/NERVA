@@ -35,8 +35,16 @@ pub enum AssociativeWriteRule {
     NormalizedDelta,
 }
 
+/// Select the matrix used to answer a query issued together with a write.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AssociativeReadOrder {
+    BeforeWrite,
+    #[default]
+    AfterWrite,
+}
+
 /// A fixed-size linear associative memory. A read returns the product
-/// of the updated matrix and the query. Without a write the query uses
+/// of the selected matrix and the query. Without a write the query uses
 /// the previous matrix unchanged.
 #[derive(Clone, Copy)]
 pub struct LinearAssociativeMemory {
@@ -44,6 +52,7 @@ pub struct LinearAssociativeMemory {
     value_width: NonZeroUsize,
     retention: f32,
     rule: AssociativeWriteRule,
+    read_order: AssociativeReadOrder,
     state_width: usize,
 }
 
@@ -66,6 +75,7 @@ impl LinearAssociativeMemory {
             value_width,
             retention,
             rule: AssociativeWriteRule::Additive,
+            read_order: AssociativeReadOrder::AfterWrite,
             state_width,
         })
     }
@@ -73,6 +83,18 @@ impl LinearAssociativeMemory {
     pub fn with_write_rule(mut self, rule: AssociativeWriteRule) -> Self {
         self.rule = rule;
         self
+    }
+
+    pub fn with_read_order(mut self, read_order: AssociativeReadOrder) -> Self {
+        self.read_order = read_order;
+        self
+    }
+
+    fn query_state<'a>(&self, previous: &'a AssociativeState, next: &'a AssociativeState) -> &'a AssociativeState {
+        match self.read_order {
+            AssociativeReadOrder::BeforeWrite => previous,
+            AssociativeReadOrder::AfterWrite => next,
+        }
     }
 
     pub fn write_rule(&self) -> AssociativeWriteRule {
@@ -170,7 +192,7 @@ impl LinearAssociativeMemory {
             Some(association) => self.write(association, state, strength)?,
             None => state.clone(),
         };
-        let output = next
+        let output = self.query_state(state, &next)
             .0
             .chunks_exact(self.key_width.get())
             .map(|row| {
@@ -261,6 +283,8 @@ impl LinearAssociativeMemory {
         let (_, next) = self.transition_with_strength(input, previous, a)?;
         let mut strength_gradient = 0.0;
 
+        let query_state = self.query_state(previous, &next);
+        let read_before = self.read_order == AssociativeReadOrder::BeforeWrite;
         let mut query = vec![0.0; self.key_width.get()];
         let mut state = Vec::with_capacity(self.state_width);
         for (row, &output_seed) in output_cotangent.iter().enumerate() {
@@ -268,10 +292,13 @@ impl LinearAssociativeMemory {
             let seed = f64::from(output_seed);
             for (column, accumulation) in query.iter_mut().enumerate() {
                 let index = start + column;
-                *accumulation += seed * f64::from(next.0[index]);
-                state.push(
-                    seed * f64::from(input.query[column]) + f64::from(next_state_cotangent[index]),
-                );
+                *accumulation += seed * f64::from(query_state.0[index]);
+                let state_seed = f64::from(next_state_cotangent[index]);
+                state.push(if read_before {
+                    state_seed
+                } else {
+                    seed * f64::from(input.query[column]) + state_seed
+                });
             }
         }
 
@@ -330,6 +357,16 @@ impl LinearAssociativeMemory {
             None
         };
 
+        if read_before {
+            // The current query reads the previous matrix directly, so its
+            // cotangent bypasses the update and never enters write gradients.
+            for (row, &seed) in state.chunks_exact_mut(self.key_width.get()).zip(output_cotangent) {
+                for (coefficient, &query) in row.iter_mut().zip(&input.query) {
+                    *coefficient += f64::from(seed) * f64::from(query);
+                }
+            }
+        }
+
         let gradients = AssociativeGradients {
             query: query
                 .into_iter()
@@ -354,7 +391,7 @@ pub struct GatedAssociativeInput {
 
 /// Interpolates between preserving the previous matrix and applying the
 /// configured write. Strength zero skips the matrix update. Reads use the
-/// resulting state, and an absent write never applies retention.
+/// matrix selected by the configured read order, and an absent write never applies retention.
 pub struct GatedAssociativeMemory(pub LinearAssociativeMemory);
 
 impl Mechanism for GatedAssociativeMemory {

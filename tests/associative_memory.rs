@@ -335,45 +335,47 @@ fn gated_writes_preserve_state_at_zero_and_match_one_at_full_strength() {
 #[test]
 fn gated_write_rule_pullbacks_match_centered_differences() {
     use nerva::framework::mechanism::{
-        AssociativeWriteRule, DifferentiableMechanism, GatedAssociativeInput, GatedAssociativeMemory,
+        AssociativeReadOrder, AssociativeWriteRule, DifferentiableMechanism, GatedAssociativeInput, GatedAssociativeMemory,
     };
 
     let width = NonZeroUsize::MIN;
     let base = LinearAssociativeMemory::new(width, width, 1.0).unwrap();
     let initial = base.initial_state().unwrap();
-    for (rule, key) in [
-        (AssociativeWriteRule::Additive, -0.75),
-        (AssociativeWriteRule::Delta, -0.75),
-        (AssociativeWriteRule::NormalizedDelta, -0.75),
-        (AssociativeWriteRule::NormalizedDelta, -1.25),
-    ] {
-        let evaluate = |[prior, retention, key, value, query, strength]: [f32; 6]| {
-            let (_, state) = base.transition(&request(&[0.0], Some((&[1.0], &[prior]))), &initial).unwrap();
-            let memory = GatedAssociativeMemory(LinearAssociativeMemory::new(width, width, retention)
-                .unwrap().with_write_rule(rule));
-            let input = GatedAssociativeInput {
-                association: request(&[query], Some((&[key], &[value]))),
-                strength: Some(strength),
+    for order in [AssociativeReadOrder::BeforeWrite, AssociativeReadOrder::AfterWrite] {
+        for (rule, key) in [
+            (AssociativeWriteRule::Additive, -0.75),
+            (AssociativeWriteRule::Delta, -0.75),
+            (AssociativeWriteRule::NormalizedDelta, -0.75),
+            (AssociativeWriteRule::NormalizedDelta, -1.25),
+        ] {
+            let evaluate = |[prior, retention, key, value, query, strength]: [f32; 6]| {
+                let (_, state) = base.transition(&request(&[0.0], Some((&[1.0], &[prior]))), &initial).unwrap();
+                let memory = GatedAssociativeMemory(LinearAssociativeMemory::new(width, width, retention)
+                    .unwrap().with_write_rule(rule).with_read_order(order));
+                let input = GatedAssociativeInput {
+                    association: request(&[query], Some((&[key], &[value]))),
+                    strength: Some(strength),
+                };
+                let (output, next) = memory.transition(&input, &state).unwrap();
+                let gradient = memory.backward(&input, &state, &[0.6], &[0.7]).unwrap();
+                let write = gradient.association.write.unwrap();
+                (
+                    0.6 * output[0] + 0.7 * next.as_ref()[0],
+                    [
+                        gradient.association.previous_state[0], write.retention,
+                        write.key[0], write.value[0], gradient.association.query[0], gradient.strength,
+                    ],
+                )
             };
-            let (output, next) = memory.transition(&input, &state).unwrap();
-            let gradient = memory.backward(&input, &state, &[0.6], &[0.7]).unwrap();
-            let write = gradient.association.write.unwrap();
-            (
-                0.6 * output[0] + 0.7 * next.as_ref()[0],
-                [
-                    gradient.association.previous_state[0], write.retention,
-                    write.key[0], write.value[0], gradient.association.query[0], gradient.strength,
-                ],
-            )
-        };
-        let inputs = [0.83, 0.58, key, 1.2, 0.4, 0.37];
-        let (_, analytic) = evaluate(inputs);
-        for (index, expected) in analytic.into_iter().enumerate() {
-            let (mut plus, mut minus) = (inputs, inputs);
-            plus[index] += 0.001;
-            minus[index] -= 0.001;
-            let numeric = (evaluate(plus).0 - evaluate(minus).0) / (plus[index] - minus[index]);
-            assert!((numeric - expected).abs() < 0.0002, "{rule:?}, {index}: {numeric} vs {expected}");
+            let inputs = [0.83, 0.58, key, 1.2, 0.4, 0.37];
+            let (_, analytic) = evaluate(inputs);
+            for (index, expected) in analytic.into_iter().enumerate() {
+                let (mut plus, mut minus) = (inputs, inputs);
+                plus[index] += 0.001;
+                minus[index] -= 0.001;
+                let numeric = (evaluate(plus).0 - evaluate(minus).0) / (plus[index] - minus[index]);
+                assert!((numeric - expected).abs() < 0.0002, "{order:?}, {rule:?}, {index}: {numeric} vs {expected}");
+            }
         }
     }
 }
@@ -446,4 +448,21 @@ fn normalized_delta_replaces_only_the_addressed_value() {
     let (read, updated) = memory.transition(&request(&[1.0, 0.0], Some((&[1.0, 0.0], &[10.0]))), &second).unwrap();
     assert_eq!(read, [10.0]);
     assert_eq!(updated.as_ref(), [10.0, 8.0]);
+}
+
+
+#[test]
+fn read_before_write_exposes_the_previous_addressed_value() {
+    use nerva::framework::mechanism::{AssociativeReadOrder, AssociativeWriteRule};
+    let memory = LinearAssociativeMemory::new(NonZeroUsize::MIN, NonZeroUsize::MIN, 1.0)
+        .unwrap()
+        .with_write_rule(AssociativeWriteRule::NormalizedDelta)
+        .with_read_order(AssociativeReadOrder::BeforeWrite);
+    let initial = memory.initial_state().unwrap();
+    let (read, first) = memory.transition(&request(&[1.0], Some((&[1.0], &[4.0]))), &initial).unwrap();
+    let (read_again, second) = memory.transition(&request(&[1.0], Some((&[1.0], &[9.0]))), &first).unwrap();
+    let (read_later, _) = memory.transition(&request(&[1.0], None), &second).unwrap();
+    assert_eq!(read, [0.0]);
+    assert_eq!(read_again, [4.0]);
+    assert_eq!(read_later, [9.0]);
 }
