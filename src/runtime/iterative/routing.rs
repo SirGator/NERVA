@@ -175,6 +175,7 @@ pub struct EdgeTable {
     quantized_amplitudes: Option<QuantizedAmplitudes>,
     weight_sensitivities: Vec<f32>,
     channels: Vec<SignalChannel>,
+    gate_edges: Vec<usize>,
     enabled: Vec<bool>,
     incoming_offsets: Vec<usize>,
     incoming_edges: Vec<usize>,
@@ -225,6 +226,7 @@ impl EdgeTable {
             quantized_amplitudes: None,
             weight_sensitivities: Vec::with_capacity(network.synapse_count()),
             channels: Vec::with_capacity(network.synapse_count()),
+            gate_edges: Vec::new(),
             enabled: Vec::with_capacity(network.synapse_count()),
             incoming_offsets: Vec::new(),
             incoming_edges: Vec::new(),
@@ -275,6 +277,9 @@ impl EdgeTable {
             table.synapse_ids.push(id);
             table.amplitudes.push(amplitude);
             table.weight_sensitivities.push(sensitivity);
+            if channel == SignalChannel::Gate {
+                table.gate_edges.push(table.channels.len());
+            }
             table.channels.push(channel);
             table.enabled.push(synapse.is_enabled());
         }
@@ -588,8 +593,8 @@ impl EdgeTable {
     /// backward pass reads the same factors to differentiate the modulation.
     pub fn gate_controls(&self, outputs: &[f32]) -> Vec<f32> {
         let mut control = vec![1.0_f32; self.rows()];
-        for edge in 0..self.len() {
-            if self.enabled[edge] && self.channels[edge] == SignalChannel::Gate {
+        for &edge in &self.gate_edges {
+            if self.enabled[edge] {
                 let source_output = self.output(outputs, self.sources[edge]);
                 control[self.targets[edge] as usize] *= logistic(source_output);
             }
@@ -598,7 +603,7 @@ impl EdgeTable {
     }
 
     fn apply_gate_channels(&self, gates: &mut [f32], outputs: &[f32]) {
-        if !self.channels.contains(&SignalChannel::Gate) {
+        if self.gate_edges.is_empty() {
             return;
         }
         let control = self.gate_controls(outputs);

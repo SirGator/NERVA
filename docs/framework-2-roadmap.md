@@ -3752,3 +3752,17 @@ Messung erfasst die Auswertung, keine Trainingsrate.
 Routingtest prüft Soft und Sparse Gates mit
 deaktivierter Kante, Gate-Kanal und fehlendem
 Quelloutput gegen direkt berechnete Referenzwerte.
+
+Die Kantentabelle erfasst Gate-Kanäle einmal in
+der bestehenden Kantenreihenfolge. So überspringen
+Graphen ohne Gate-Kanäle den bisherigen Scan pro
+Schritt. Graphen mit Gate-Kanälen behalten dieselbe
+Reihenfolge der Multiplikation.
+
+Bei der CUDA-Auswertung beider Large-Testdateien
+mit Kontext 256 sank der Median nach der
+Quellgate-Optimierung nochmals von 12,441 auf
+11,825 s. Gemessen wurden drei alternierende
+A/B-Paare am Checkpoint bei Update 1.536.
+Alle sechs Ergebnistabellen blieben byteidentisch.
+Elf Routingtests bestanden.
