@@ -4400,3 +4400,10 @@ eine messbare Abfolge aus eigener Handlung, Änderung der
 Umgebung und geänderter Motoraktivität. Die Ursache des
 Ausgabeeinbruchs wird im Replay isoliert.
 [Geprüfter Teilausschnitt](https://github.com/SirGator/NERVA_Modell/blob/5eb91ca/research/SENSORY_DESKTOP_RESEARCH.md#weniger-motoraktivit%C3%A4t-w%C3%A4hrend-eines-dialogs)
+
+Mit der getrennten Richtungswahl blieb die Bewegung in einem
+ersten Netzstart über eine gesamte Modellminute verfügbar.
+Von 1.200 Richtungsbefehlen führten 1.185 zu tatsächlicher
+Zeigerbewegung. Die Aufnahme enthält Thunar und mehrere
+Dialoge. Die Gefrierkontrolle übernimmt denselben
+Motorregler und dasselbe Startbild. [Minutenmessung und Prüfsummen](https://github.com/SirGator/NERVA_Modell/blob/d4842e1/research/observatory/DESKTOP_MOTOR.md#eine-modellminute-freie-exploration)
