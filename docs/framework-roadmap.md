@@ -194,7 +194,7 @@ NERVA/
 | F17 | Batching und parallele Ausführung | Parallele Token-Sequenzbatches mit geordneter Gradientenreduktion geprüft |
 | F18 | Checkpoints und Modellexport | Versionierte Trainingsdateien und Inferenzexport mit Vokabular geprüft |
 | F19 | Quantisierung und Inferenzoptimierung | INT8 für Token-Embedding und Readout, Inferenz ohne Schrittprotokoll |
-| F20 | Benchmarks und Architekturvergleiche | Vergleich gegen eine parameternahe SwiGLU-Referenz bei 1, 5 und 20 Mio. Parametern in Arbeit |
+| F20 | Benchmarks und Architekturvergleiche | SwiGLU-Vergleiche bei 1, 5 und 20 Mio. Parametern in Arbeit, Trainings- und Exportpfad bei 100 Mio. geprüft |
 
 ## 8. Mathematische Forschung und Skalierung
 
@@ -235,8 +235,12 @@ Der gepaarte Versuch mit zusätzlicher zellulärer Homöostase nutzt
 Die Zellen regulieren ihren intrinsischen Strom anhand ihrer eigenen
 Eingangs- und Feuerratenspuren. Der Rust-Test prüft die motorische
 Populationsgrenze und das Wiederherstellen der Wartungsereignisse.
-Die Wirkung auf Exploration und Funktionswiederverwendung prüft die VM-Studie.
-[Versuchsdesign](https://github.com/SirGator/NERVA_Modell/blob/88b3fe4/research/baby1_workbench/LONG_RUN.md#lokale-zelluläre-homöostase-an-den-motorneuronen)
+In der ersten gepaarten Modellminute stieg die Zahl linker
+Motorquoren von 72 auf 134. Die Wiedereintritte in Positionszweierzyklen
+sanken von 265 auf 127. Die Zahl sichtbarer Funktionsaufrufe war mit
+422 beziehungsweise 421 ähnlich, mit einer starken Konzentration auf
+`erase`. Die Funktionswiederverwendung wird im Stundenlauf geprüft.
+[Versuchsprotokoll](https://github.com/SirGator/NERVA_Modell/blob/740abed/research/baby1_workbench/LONG_RUN.md#erste-modellminute-mit-zellulärer-homöostase)
 
 ## 9. Zuständigkeit von NERVA Token
 
@@ -778,6 +782,14 @@ mittlere Trainingszeit um rund 37 Prozent stieg. Die gepaarten
 Testverluste stimmen auf sechs Dezimalstellen überein.
 Versuchsaufbau und Rohdaten stehen in
 `Nerva_Tokens/docs/benchmarks/architecture-prose.md`.
+
+Die segmentweise Neuberechnung ist im gepaarten Texttrainer über
+`--replay-segment` verfügbar. Der 100-Mio.-Funktionstest führte mit
+Segmentlänge zwölf und Kontext 256 je 512 Trainingsziele aus. Der
+NERVA-Export wurde erneut geladen und auf unveränderten Verlust
+geprüft. Der gesamte Trainer erreichte 7,56 GiB residenten Speicher.
+Eine vollständige Skalierungsreihe zur Sprachqualität steht aus.
+[Messprotokoll](https://github.com/SirGator/Nerva-Token/blob/e2dd1b6/docs/benchmarks/scale-training.md#segmentweise-neuberechnung-für-große-vergleichsläufe)
 
 `prose-int8` quantifiziert F19 an drei Modellgrößen bis 1.536 Neuronen.
 INT8 spart 71 bis 75 Prozent der Bytes im Embedding und linearen
