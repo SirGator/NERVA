@@ -242,6 +242,14 @@ sanken von 265 auf 127. Die Zahl sichtbarer Funktionsaufrufe war mit
 `erase`. Die Funktionswiederverwendung wird im Stundenlauf geprüft.
 [Versuchsprotokoll](https://github.com/SirGator/NERVA_Modell/blob/740abed/research/baby1_workbench/LONG_RUN.md#erste-modellminute-mit-zellulärer-homöostase)
 
+Der frühere Paarlauf zur lokalen Latenzregulation erreichte den
+Zehn-Minuten-Checkpoint. Bei Seed 90602 sank der Anteil der
+Positionswechsel mit Wiedereintritt in einen Zweierzyklus von
+72,6 auf 24,1 Prozent. Im regulierten Arm entfielen 4.129 von
+4.171 sichtbaren Aufrufen auf `erase`. In beiden Armen blieb das
+Textziel aus. Die Stundenläufe prüfen die spätere Wiederverwendung.
+[Zehn-Minuten-Audit](https://github.com/SirGator/NERVA_Modell/blob/0d84c89/research/baby1_workbench/LONG_RUN.md#gemeinsamer-zehn-minuten-checkpoint)
+
 ## 9. Zuständigkeit von NERVA Token
 
 Token verantwortet Tokenizer, Kontextfenster, Sprachmodellarchitektur,
