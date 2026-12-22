@@ -3795,3 +3795,27 @@ Elf Routingtests bestanden.
   zwischen dem spätesten gewünschten Ereignis und dem frühesten
   unerwünschten Ereignis eine strikte Lücke besteht.
   [Lean-Beweis](https://github.com/SirGator/NERVA_Math/blob/0d6dd57/research/lean/Research/ActionChoice/QuorumWindow.lean)
+
+Der Vierarm-Stundenlauf ist vollständig ausgewertet.
+Im Intervall nach der Exploration erzielte die lokale
+Motoranpassung 33 sichtbare Aufrufe und verwendete
+drei zuvor beobachtete Funktionen erneut. Die Zufallskontrolle
+erreichte 14.962 Aufrufe und alle zwölf Funktionen.
+Rund 95 Prozent der Positionswechsel der Motoranpassung
+waren Wiedereintritte in Zweierzyklen.
+[Wiederverwendungsintervall](https://github.com/SirGator/NERVA_Modell/blob/911596e/research/baby1_workbench/LONG_RUN.md)
+
+Im Sechs-Stunden-Lauf waren die aufgezeichneten Klick-Quoren
+des plastischen Arms in einem Messintervall genau 22 µs
+später als das erste Quorum. Der gepaarte 15/22-µs-Lauf
+prüft die beobachtete Schwelle mit demselben Build und
+derselben Zieltextaufgabe. Am ersten gemeinsamen Checkpoint
+erzielten die Arme fünf beziehungsweise sechs sichtbare
+Aufrufe und keine exakte Zielsendung.
+[Vergleich der Quorumsfenster](https://github.com/SirGator/NERVA_Modell/blob/09ba4f4/research/baby1_workbench/LONG_RUN.md)
+
+Medium mit Seed 91 bestätigte bei Update 4.096 den
+Loss-Vorsprung auf beiden zusätzlichen Buchabschnitten.
+Die Auswertung umfasste 77.364 Tokenübergänge und bleibt
+auf die zwei bisherigen Testbücher beschränkt.
+[Auswertung der langen Buchabschnitte](https://github.com/SirGator/Nerva-Token/blob/1ca0ff5/docs/benchmarks/scale-training.md)
