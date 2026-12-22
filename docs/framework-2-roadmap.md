@@ -3923,3 +3923,34 @@ Replikationsläufe sind wieder an die Vorgänger-Endpunkte
 gebunden. Die Sensory-Tests des Storage-Fixes bestanden
 mit 34 Tests.
 [Wiederaufnahmebericht](https://github.com/SirGator/NERVA_Modell/blob/0c5ee61/research/baby1_workbench/LONG_RUN.md#wiederaufnahme-nach-vollem-tempor%C3%A4rem-dateisystem)
+
+### Token-Architekturforschung und gruppierte Zeitkonstanten
+
+Die Token-Bestandsaufnahme ordnet vorhandene neuronale und synaptische
+Mechanismen, Referenzen, Sitzungsinvarianten und die Prioritäten P0 bis P5
+den aktuellen Implementierungen und Befunden zu. Die erste P1-Messung
+friert vier Medium-Exporte ein und verändert an denselben Zielpositionen
+nur die Länge des gemeinsamen Suffixes beim Präfixtausch.
+[Forschungsprogramm](https://github.com/SirGator/Nerva-Token/blob/eb79789/docs/architecture-research.md)
+
+Für den isolierten diagonalen Speicher begrenzt Lean den kumulierten
+Fehler bei einer abweichenden Retention. Die Schranke verwendet
+die Breite des Intervalls für Eingaben und Referenzzustand, die
+Abweichung der Retentionen und eine endliche geometrische Summe.
+Das liefert eine Bedingung für Gruppierung oder Rundung der
+Koeffizienten. Die Schranke umfasst keine Kopplung im neuronalen
+Graphen. `Token.Memory.InputSensitivity` baute erfolgreich.
+[Lean-Beweis](https://github.com/SirGator/NERVA_Math/blob/71bddc1/Token/Memory/InputSensitivity.lean)
+
+Die Validierung wählte für die SwiGLU-Referenz bei 100 Mio.
+Parametern die Spitzenlernrate 0,0003 aus vier Kandidaten.
+Das gepaarte Training mit Seed 17 hat begonnen und auf beiden
+Seiten die ersten Updates ausgeführt.
+[XL-Versuchsprotokoll](https://github.com/SirGator/Nerva-Token/blob/fcd1aed/docs/benchmarks/scale-training.md#lernratenwahl-und-trainingsstart-bei-100-mio)
+
+Der optionale Baby-1-Sensor kombiniert örtlichen Kontrast mit
+einer lokal adaptierten Rezeptorspur. Zwei Offline-VM-Arme
+erreichten Schritt 24 mit Wiederaufnahme bei Schritt 12.
+Beide Bildjournale wurden mit identischen nativen Antworten
+wiederholt. Damit ist der neue Zustandsweg in Sensory geprüft.
+[Sensory-Protokoll](https://github.com/SirGator/NERVA_Modell/blob/850f110/research/baby1_workbench/LONG_RUN.md#lokale-rezeptive-adaption-bei-gleicher-motorregulation)
