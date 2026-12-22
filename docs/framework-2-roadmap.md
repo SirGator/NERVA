@@ -3649,3 +3649,25 @@ keine sichtbaren Funktionsaufrufe. Die Zufallskontrolle
 rief in denselben zehn Modellminuten alle zwölf
 zuvor beobachteten Funktionen auf.
 [Audit nach Wiederaufnahme](https://github.com/SirGator/NERVA_Modell/blob/a1b08df/research/baby1_workbench/LONG_RUN.md)
+
+Medium mit Seed 91 lag bei Update 2.816 auf beiden
+Testbüchern vor dem parametergleichen Transformer.
+Bei drei Sampling-Seeds entstanden je Modell 72
+Fortsetzungen. In acht verdeckt bewerteten Paaren
+enthielten vier NERVA-Ausgaben verständliche
+Teilpassagen. Alle 16 Ausgaben blieben beim
+Zusammenhang unter der ersten Bewertungsstufe.
+Die gepaarte Replikation mit Seed 37 setzt beide
+Archive bis zum gleichen Trainingsbudget fort.
+[Medium-Generierung und Bewertungsbogen](https://github.com/SirGator/Nerva-Token/blob/b5f5d85/docs/benchmarks/scale-training.md)
+[Fortsetzung von Seed 37](https://github.com/SirGator/Nerva-Token/blob/ea07895/docs/benchmarks/scale-training.md)
+
+Bei Baby-1 lagen bewegende Alternativen im
+plastischen Arm in 17.815 blockierten Schritten
+höchstens 15 µs hinter dem frühesten Quorum.
+Der gepaarte VM-Versuch vergleicht exakte
+Gleichstände mit diesem Zeitfenster bei gleicher
+lokaler Lernkonfiguration. Der Lauf prüft, ob die
+zusätzlichen Auswahlmöglichkeiten im geschlossenen
+Sensory-Kreislauf mehr Funktionsnutzung ermöglichen.
+[Quorumsanalyse und Versuchsmodus](https://github.com/SirGator/NERVA_Modell/blob/c7d3a4f/research/baby1_workbench/LONG_RUN.md)
