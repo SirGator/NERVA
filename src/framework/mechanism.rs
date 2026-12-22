@@ -237,7 +237,9 @@ mod window_memory;
 pub use window_memory::{WindowMemory, WindowMemoryGradient};
 
 mod association_projection;
-pub use association_projection::{AssociationProjection, AssociationProjectionShape};
+pub use association_projection::{
+    AssociationProjection, AssociationProjectionShape, LinearAssociationProjection,
+};
 mod association_events;
 pub use association_events::{AssociationEvent, AssociationEventError, AssociationEvents};
 #[cfg(feature = "training")]

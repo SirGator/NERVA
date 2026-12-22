@@ -21,18 +21,28 @@ impl AssociationProjectionShape {
     }
 }
 
-struct Projection {
+/// A checked row-major linear map used by associative readers and writers.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LinearAssociationProjection {
     shape: AssociationProjectionShape,
     weights: Vec<f32>,
 }
 
-impl Projection {
-    fn new(shape: AssociationProjectionShape, weights: Vec<f32>) -> Result<Self, MemoryError> {
+impl LinearAssociationProjection {
+    pub fn new(shape: AssociationProjectionShape, weights: Vec<f32>) -> Result<Self, MemoryError> {
         validate_row(&weights, shape.coefficient_count()?)?;
         Ok(Self { shape, weights })
     }
 
-    fn forward(&self, input: &[f32]) -> Result<Vec<f32>, MemoryError> {
+    pub fn shape(&self) -> AssociationProjectionShape {
+        self.shape
+    }
+
+    pub fn coefficients(&self) -> &[f32] {
+        &self.weights
+    }
+
+    pub fn forward(&self, input: &[f32]) -> Result<Vec<f32>, MemoryError> {
         validate_row(input, self.shape.input.get())?;
         self.weights
             .chunks_exact(self.shape.input.get())
@@ -46,13 +56,57 @@ impl Projection {
             })
             .collect()
     }
+
+    /// Add this call's input and optional parameter cotangents to caller-owned buffers.
+    #[cfg(feature = "training")]
+    pub fn accumulate_pullback(
+        &self,
+        input: &[f32],
+        seed: &[f64],
+        input_gradient: &mut [f64],
+        mut coefficient_gradient: Option<&mut [f64]>,
+    ) -> Result<(), MemoryError> {
+        let inputs = self.shape.input.get();
+        validate_row(input, inputs)?;
+        let validate_width = |actual, expected| {
+            if actual == expected {
+                Ok(())
+            } else {
+                Err(MemoryError::InputWidth { expected, actual })
+            }
+        };
+        validate_width(seed.len(), self.shape.output.get())?;
+        validate_width(input_gradient.len(), inputs)?;
+        if let Some(gradient) = &coefficient_gradient {
+            validate_width(gradient.len(), self.weights.len())?;
+        }
+        if let Some(index) = seed.iter().position(|value| !value.is_finite()) {
+            return Err(MemoryError::NonFiniteInput { index });
+        }
+        for (row, (&gradient, weights)) in seed
+            .iter()
+            .zip(self.weights.chunks_exact(inputs))
+            .enumerate()
+        {
+            for (upstream, &weight) in input_gradient.iter_mut().zip(weights) {
+                *upstream += f64::from(weight) * gradient;
+            }
+            if let Some(values) = &mut coefficient_gradient {
+                for (derivative, &feature) in values[row * inputs..][..inputs].iter_mut().zip(input)
+                {
+                    *derivative += f64::from(feature) * gradient;
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 /// Project association payloads while retaining their discrete event roles.
 /// Keys and queries share one matrix. Values use a separate matrix.
 pub struct AssociationProjection {
-    key: Projection,
-    value: Projection,
+    key: LinearAssociationProjection,
+    value: LinearAssociationProjection,
 }
 
 impl AssociationProjection {
@@ -63,9 +117,41 @@ impl AssociationProjection {
         value_weights: Vec<f32>,
     ) -> Result<Self, MemoryError> {
         Ok(Self {
-            key: Projection::new(key_shape, key_weights)?,
-            value: Projection::new(value_shape, value_weights)?,
+            key: LinearAssociationProjection::new(key_shape, key_weights)?,
+            value: LinearAssociationProjection::new(value_shape, value_weights)?,
         })
+    }
+}
+
+#[cfg(all(test, feature = "training"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn linear_pullback_accumulates_and_checks_dimensions_before_mutating() -> Result<(), MemoryError>
+    {
+        let shape = AssociationProjectionShape {
+            input: NonZeroUsize::new(2).unwrap(),
+            output: NonZeroUsize::MIN,
+        };
+        let map = LinearAssociationProjection::new(shape, vec![2.0, -3.0])?;
+        let mut input = [2.0, 3.0];
+        let mut coefficients = [1.0, -1.0];
+        map.accumulate_pullback(&[1.0, 2.0], &[2.0], &mut input, Some(&mut coefficients))?;
+        assert_eq!(input, [6.0, -3.0]);
+        assert_eq!(coefficients, [3.0, 3.0]);
+        assert!(
+            map.accumulate_pullback(
+                &[1.0, 2.0],
+                &[1.0],
+                &mut input,
+                Some(&mut coefficients[..1])
+            )
+            .is_err()
+        );
+        assert_eq!(input, [6.0, -3.0]);
+        assert_eq!(coefficients, [3.0, 3.0]);
+        Ok(())
     }
 }
 
@@ -120,32 +206,28 @@ impl AssociationProjection {
         };
         let error =
             |error| RegisteredBackwardError::ForwardValue(PortRunError::Operation(E::from(error)));
-        validate_row(seed, matrix.shape.output.get()).map_err(error)?;
         let mut input_gradient = vec![0.0_f64; matrix.shape.input.get()];
+        let mut coefficient_gradient = vec![0.0_f64; matrix.weights.len()];
+        let seed: Vec<_> = seed.iter().copied().map(f64::from).collect();
+        matrix
+            .accumulate_pullback(
+                input,
+                &seed,
+                &mut input_gradient,
+                Some(&mut coefficient_gradient),
+            )
+            .map_err(error)?;
         let mut named = NamedGradients::new();
-        for (row, (&gradient, weights)) in seed
-            .iter()
-            .zip(matrix.weights.chunks_exact(matrix.shape.input.get()))
-            .enumerate()
+        for (index, (&value, gradient)) in
+            matrix.weights.iter().zip(coefficient_gradient).enumerate()
         {
-            for (column, ((&weight, &feature), upstream)) in weights
-                .iter()
-                .zip(input)
-                .zip(&mut input_gradient)
-                .enumerate()
-            {
-                *upstream += f64::from(weight) * f64::from(gradient);
-                let derivative =
-                    finite_f32(f64::from(feature) * f64::from(gradient)).map_err(error)?;
-                let index = row * matrix.shape.input.get() + column;
-                named.insert(
-                    format!("{prefix}.{index}"),
-                    NamedGradient {
-                        value: weight,
-                        derivative,
-                    },
-                );
-            }
+            named.insert(
+                format!("{prefix}.{index}"),
+                NamedGradient {
+                    value,
+                    derivative: finite_f32(gradient).map_err(error)?,
+                },
+            );
         }
         let input_gradient = input_gradient
             .into_iter()
