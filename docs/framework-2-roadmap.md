@@ -4067,3 +4067,21 @@ Für die XL-Konfiguration ergeben sich für diese beiden Felder
 gleichzeitig rekonstruierten 12-Token-Segment. Die gesamte
 Spitzenbelegung wird separat gemessen.
 [Skalierungsplan und Rechner](https://github.com/SirGator/Nerva-Token/blob/70d62b7/docs/scaling-roadmap.md) · [Formalisierte Ressourcenbudgets](https://github.com/SirGator/NERVA_Math/commit/3ce4ee3)
+
+### Lesezugriffe zwischen assoziativen Schreibereignissen
+
+Die Token-Schreibmaske verwendet den vorhandenen reinen Lesezugriff
+des gemeinsamen assoziativen Speichers. Bei maskierten Tokens
+bleibt die Matrix unverändert und der Backbone läuft weiter.
+Unabhängige Abfragen vermeiden die Projektion des Schreibschlüssels
+an diesen Positionen. Numerische Gradientenprüfungen decken die
+kombinierten Lese- und Schreibgradienten bei gemeinsamen und
+getrennten Adressen ab.
+
+Mit unterdrückten Füllwrites bei Training und Auswertung blieb die
+Reaktion auf die alte Nutzlast bei 64 und 256 Fülltokens gleich.
+Bei getrennter Adressierung betrug die Tauschdifferenz im mittleren
+Ersttokenverlust rund 0,1505 Nats. Die vollständige Viererfolge
+gelang in keiner Variante. Das Ergebnis grenzt den Beitrag der
+Schreibinterferenz gegenüber dem gezielten Lesen der Reihenfolge ein.
+[Ablation und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/cfd4920/docs/architecture-research.md#vollst%C3%A4ndig-unterdr%C3%BCckte-schreibzugriffe-bei-f%C3%BClltokens)
