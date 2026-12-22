@@ -4508,3 +4508,12 @@ Ausschnitt 309 Fenster ohne Geräteaktion. Die Kernaktivität
 blieb weitgehend erhalten, während die Motorspikes einbrachen.
 Der Geräte-Audit bestätigte alle 896 geprüften Fenster.
 [Beobachtung und Rekonstruktionsbefehl](https://github.com/SirGator/NERVA_Modell/blob/2f9d018/research/SENSORY_DESKTOP_RESEARCH.md#firefox-start-und-aktivit%C3%A4tseinbruch-im-fortgesetzten-gast)
+
+Die Gegenprobe im wiederhergestellten Zustand reproduzierte
+alle 128 Originalfenster. Eine Aufhellung der Dialogfolge auf
+den mittleren RGB-Wert des vorherigen Bildes erhöhte die Zahl
+aktiver Fenster von einem auf 18. Das unveränderte vorherige
+Bild ergab 31, seine abgedunkelte Version drei. Diese Replay-
+Ergebnisse zeigen einen teilweisen Helligkeitseffekt bei
+weiterhin schwacher Motoraktivität in der Dialogszene.
+[Bildvarianten und Ergebnisse](https://github.com/SirGator/NERVA_Modell/blob/5c839d7/research/SENSORY_DESKTOP_RESEARCH.md#helligkeitsgegenprobe-am-abmeldedialog)
