@@ -4298,3 +4298,20 @@ Für diesen Zustand liegt der nächste Engpass in der Entstehung
 der Quoren. Lean zeigt, dass eine Zeitstrafe bei relativer
 Auswahl ein einzelnes Quorum in der Auswahl belässt.
 [Gastprobe und Checkpoint](https://github.com/SirGator/NERVA_Modell/blob/42be25f/research/baby1_workbench/README.md#erste-modellminute-nach-dem-layoutwechsel) · [Lean-Beweis](https://github.com/SirGator/NERVA_Math/commit/9892d15)
+
+Die vorhandene Rezeptoradaption brachte im geschlossenen
+Versuch vom selben Checkpoint an beiden Startpositionen
+wieder mehrere Quoren und wirksame Bewegungen hervor.
+Bei einer Startposition kamen 16 sichtbare Funktionsaufrufe
+hinzu. Die Rezeptorspur war mit dem Bild vor der
+Feldverschiebung initialisiert. Der dritte Arm mit Spur
+aus dem bereits verschobenen Bild blieb in der Kurzprobe
+bei `b`. Der dauerhafte Effekt und die Robustheit über
+weitere Netzstarts bleiben Gegenstand der Laufversuche.
+[Physische Rezeptorprobe](https://github.com/SirGator/NERVA_Modell/blob/c1b2bb1/research/baby1_workbench/README.md#rezeptorspur-im-geschlossenen-gast)
+
+Die freie Debian-Erkundung wurde nach dem Verlust der
+QEMU-Verbindung am letzten gemeinsamen Checkpoint
+wiederaufgenommen. Der Sicherungsabstand beträgt jetzt
+zwei Modellminuten.
+[Wiederaufnahme der Debian-Erkundung](https://github.com/SirGator/NERVA_Modell/blob/b85d33a/research/SENSORY_DESKTOP_RESEARCH.md#fortlaufende-freie-erkundung)
