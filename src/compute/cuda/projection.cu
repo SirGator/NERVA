@@ -27,3 +27,18 @@ extern "C" __global__ void nerva_projection_input_gradients(
     }
     input_seed[index] = sum;
 }
+
+extern "C" __global__ void nerva_projection_weight_gradients(
+    const float *input, const float *seed, const unsigned *slots, float *gradient,
+    unsigned width, unsigned columns, unsigned count
+) {
+    unsigned index = blockIdx.x * blockDim.x + threadIdx.x;
+    if (index >= count) return;
+    unsigned matrix_size = width * columns;
+    unsigned lane = index / matrix_size;
+    unsigned weight = index % matrix_size;
+    unsigned column = weight / width;
+    unsigned feature = weight % width;
+    gradient[slots[lane] * matrix_size + weight] +=
+        seed[lane * columns + column] * input[lane * width + feature];
+}

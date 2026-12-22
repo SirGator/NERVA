@@ -9,6 +9,8 @@ pub struct CudaProjection {
     stream: Arc<CudaStream>,
     kernel: CudaFunction,
     input_gradient_kernel: CudaFunction,
+    weight_gradient_kernel: CudaFunction,
+    weight_gradients: Option<WeightGradientBuffers>,
     weights: CudaSlice<f32>,
     bias: CudaSlice<f32>,
     input: CudaSlice<f32>,
@@ -16,6 +18,11 @@ pub struct CudaProjection {
     width: u32,
     columns: u32,
     capacity: usize,
+}
+
+struct WeightGradientBuffers {
+    slots: CudaSlice<u32>,
+    values: CudaSlice<f32>,
 }
 
 impl CudaCompute {
@@ -60,6 +67,8 @@ impl CudaCompute {
             stream: self.stream.clone(),
             kernel: self.projection.clone(),
             input_gradient_kernel: self.projection_input_gradients.clone(),
+            weight_gradient_kernel: self.projection_weight_gradients.clone(),
+            weight_gradients: None,
             weights: self.stream.clone_htod(&transposed).map_err(upload)?,
             bias: self.stream.clone_htod(bias).map_err(upload)?,
             input: self.stream.alloc_zeros(input_len).map_err(allocate)?,
@@ -125,6 +134,84 @@ impl CudaProjection {
         self.stream
             .clone_dtoh(&self.input.slice(..count as usize))
             .map_err(|error| failure("projection input gradient download", error))
+    }
+
+    /// Accumulates one outer product per distinct persistent lane slot.
+    /// Slots remain valid across calls with different active rows.
+    pub fn accumulate_weight_gradients(
+        &mut self,
+        input: &[f32],
+        seed: &[f32],
+        slots: &[usize],
+    ) -> Result<(), ComputeError> {
+        let rows = self.validate_rows(input, self.width)?;
+        if self.validate_rows(seed, self.columns)? != rows
+            || slots.len() != rows as usize
+            || slots
+                .iter()
+                .enumerate()
+                .any(|(index, slot)| *slot >= self.capacity || slots[..index].contains(slot))
+        {
+            return Err(ComputeError::InvalidBatch {
+                reason: "invalid CUDA projection gradient rows or slots",
+            });
+        }
+        if rows == 0 {
+            return Ok(());
+        }
+        let matrix_size = self.width * self.columns;
+        let allocate = |error| failure("projection weight gradient allocation", error);
+        if self.weight_gradients.is_none() {
+            let count = matrix_size.checked_mul(self.capacity as u32).ok_or(
+                ComputeError::InvalidBatch {
+                    reason: "projection weight gradients exceed CUDA indexing range",
+                },
+            )?;
+            self.weight_gradients = Some(WeightGradientBuffers {
+                slots: self.stream.alloc_zeros(self.capacity).map_err(allocate)?,
+                values: self.stream.alloc_zeros(count as usize).map_err(allocate)?,
+            });
+        }
+        let buffers = self.weight_gradients.as_mut().unwrap();
+        let slots: Vec<_> = slots.iter().map(|&slot| slot as u32).collect();
+        let upload = |error| failure("projection weight gradient upload", error);
+        self.stream
+            .memcpy_htod(input, &mut self.input.slice_mut(..input.len()))
+            .map_err(upload)?;
+        self.stream
+            .memcpy_htod(seed, &mut self.output.slice_mut(..seed.len()))
+            .map_err(upload)?;
+        self.stream
+            .memcpy_htod(&slots, &mut buffers.slots.slice_mut(..slots.len()))
+            .map_err(upload)?;
+        let count = rows * matrix_size;
+        let mut launch = self.stream.launch_builder(&self.weight_gradient_kernel);
+        launch
+            .arg(&self.input)
+            .arg(&self.output)
+            .arg(&buffers.slots)
+            .arg(&mut buffers.values)
+            .arg(&self.width)
+            .arg(&self.columns)
+            .arg(&count);
+        // SAFETY: checked dimensions fit all retained buffers. Distinct slots
+        // ensure unique writes and the stream orders successive accumulations.
+        unsafe { launch.launch(LaunchConfig::for_num_elems(count)) }
+            .map_err(|error| failure("projection weight gradient launch", error))?;
+        Ok(())
+    }
+
+    /// Downloads accumulated row-major gradients in persistent slot order.
+    /// Returns None until a nonempty accumulation succeeds.
+    pub fn weight_gradients(&self) -> Result<Option<Vec<f32>>, ComputeError> {
+        self.weight_gradients
+            .as_ref()
+            .map(|buffers| {
+                self.stream
+                    .clone_dtoh(&buffers.values)
+                    .map_err(|error| failure("projection weight gradient download", error))
+            })
+            .transpose()
     }
 
     fn validate_rows(&self, values: &[f32], width: u32) -> Result<u32, ComputeError> {

@@ -1022,4 +1022,27 @@ fn affine_projection_preserves_rows_across_batch_sizes() {
         }).collect();
         assert_eq!(projection.input_gradients(seed).unwrap(), expected_input);
     }
+    assert!(projection.weight_gradients().unwrap().is_none());
+    assert!(projection.accumulate_weight_gradients(
+        &input[..2 * width.get()], &seed[..2 * bias.len()], &[1, 1],
+    ).is_err());
+    let mut expected = vec![0.0; capacity.get() * weights.len()];
+    for slots in [&[2, 0][..], &[1][..], &[2, 1][..], &[][..]] {
+        let input = &input[..slots.len() * width.get()];
+        let seed = &seed[..slots.len() * bias.len()];
+        projection.accumulate_weight_gradients(input, seed, slots).unwrap();
+        for ((&slot, features), derivatives) in slots.iter()
+            .zip(input.chunks_exact(width.get())).zip(seed.chunks_exact(bias.len()))
+        {
+            for (row, &derivative) in expected[slot * weights.len()..(slot + 1) * weights.len()]
+                .chunks_exact_mut(width.get()).zip(derivatives)
+            {
+                for (gradient, &feature) in row.iter_mut().zip(features) {
+                    *gradient += derivative * feature;
+                }
+            }
+        }
+        assert_eq!(projection.weight_gradients().unwrap().unwrap(), expected);
+    }
+
 }
