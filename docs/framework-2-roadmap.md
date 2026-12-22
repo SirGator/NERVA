@@ -3344,10 +3344,16 @@ stimmte mit dem Abschlusscheckpoint überein. Alle
 trainiert als dritte Wiederholung.
 [Medium-Replikation mit Seed 37](https://github.com/SirGator/Nerva-Token/blob/5e7c378/docs/benchmarks/scale-training.md)
 
-Die beiden plastischen Baby-1-Zieltextläufe erreichten
-zehn Minuten Modellzeit ohne Sendung des Zieltexts.
-Die Kontrollen setzen bis zum gemeinsamen Endpunkt
-fort. Im separaten Motoranpassungsversuch brach der
+Beide Baby-1-Zieltextoberflächen wurden für den
+plastischen und den eingefrorenen Arm bis zehn
+Minuten Modellzeit ausgewertet. Kein Arm sendete
+oder restaurierte den Zieltext. Die eingefrorene
+Farbfeldkontrolle entdeckte fünf Funktionen und
+rief die Zählfunktion später erneut auf. Die
+Zufallskontrollen laufen weiter.
+[Zieltext-Audit](https://github.com/SirGator/NERVA_Modell/blob/f153ed5/research/baby1_workbench/LONG_RUN.md)
+
+Im separaten Motoranpassungsversuch brach der
 Vergleichsarm nach Verlust der aktiven Gastoberfläche
 ab, der 5.000-Schritte-Checkpoint blieb erhalten.
 Beide Arme wurden bei 5.000 Schritten erneut gemeinsam
@@ -3400,3 +3406,14 @@ Update 13.312 die verbleibende Zustandsdifferenz nach
 16 gemeinsamen Tokens auf 2,15 % in reeller Arithmetik.
 Die beiden zugehörigen Lean-Module wurden gebaut.
 [Small-Stabilitätsmessung](https://github.com/SirGator/Nerva-Token/blob/059c140/docs/benchmarks/scale-training.md)
+
+Small erreichte mit Seed 17 insgesamt 16.384 Updates
+und 8.388.608 vorhergesagte Tokens pro Modell. Der
+parametergleiche Transformer erzielte am letzten
+Trainingsstand auf beiden Testbüchern den niedrigeren
+Verlust. Die vollständige Validierung wählte den
+NERVA-Checkpoint bei Update 13.312. Die passende
+Transformer-Referenz wird separat gespeichert. Die
+Wiederholung mit Seed 37 hat die Fortsetzung ab
+Update 4.096 aufgenommen.
+[Small-Abschlussvergleich](https://github.com/SirGator/Nerva-Token/blob/9d081a6/docs/benchmarks/scale-training.md)
