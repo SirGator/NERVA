@@ -27,6 +27,10 @@ mod attention;
 #[cfg(feature = "tensor")]
 pub use attention::{CudaAttention, CudaAttentionWindow};
 #[cfg(feature = "tensor")]
+mod linear;
+#[cfg(feature = "tensor")]
+pub use linear::CudaLinear;
+#[cfg(feature = "tensor")]
 mod normalization;
 #[cfg(feature = "tensor")]
 mod projection;

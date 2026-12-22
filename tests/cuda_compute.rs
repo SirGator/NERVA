@@ -14,6 +14,33 @@ use nerva::{
     runtime::Simulation,
 };
 
+#[cfg(feature = "tensor")]
+#[test]
+#[ignore = "requires NVIDIA GPU and cuBLAS; run explicitly with --ignored"]
+fn rectangular_linear_projection_and_accumulated_gradients() {
+    use nerva::compute::cuda::CudaLinear;
+
+    let linear = CudaLinear::new(0).expect("CUDA linear validation requires cuBLAS");
+    let input = [1.0, 2.0, 3.0, -1.0, 0.0, 2.0];
+    let weights = [2.0, -1.0, 0.0, 1.0, 1.0, -1.0, 0.0, 2.0, 3.0, -2.0, 1.0, 1.0];
+    let seed = [1.0, -2.0, 3.0, 4.0, 0.0, 1.0, -1.0, 2.0];
+    let mut gradient = [0.5; 12];
+    assert_eq!(
+        linear.forward(&input, &weights, 3).unwrap(),
+        [0., 0., 13., 3., -2., -3., 6., 4.]
+    );
+    assert_eq!(
+        linear.backward(&input, &weights, 3, &seed, &mut gradient).unwrap(),
+        [-8., 7., 15., -3., 1., -2.]
+    );
+    assert_eq!(
+        gradient,
+        [1.5, 2.5, 3.5, -2.5, -3.5, -3.5, 4.5, 6.5, 7.5, 2.5, 8.5, 16.5]
+    );
+    assert!(linear.forward(&input, &weights, 4).is_err());
+    assert!(linear.backward(&input, &weights, 3, &seed[..7], &mut gradient).is_err());
+}
+
 fn floats(s: &ComputeNeuronState) -> [f32; 12] {
     [
         s.membrane_potential,
