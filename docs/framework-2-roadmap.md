@@ -4620,10 +4620,9 @@ Motorische Homöostase mit Eingangs-Sollwert 35 und einer
 Eigenstromgrenze von null erzeugte beim gehaltenen
 Abmeldedialog 66, 62 und 63 aktive Fenster von je 72 an
 drei Blockgrenzen derselben Trajektorie. Bei 50 und mit
-schwarzem Kontrollbild blieb die Ausgabe aus. Die Wirkung
-bei physischer Rückkopplung bleibt offen. Der physische
-Vergleichslauf blieb über die beiden jüngsten Blöcke stumm
-und wurde vom gesicherten Stand nach 638,4 Modellsekunden
+schwarzem Kontrollbild blieb die Ausgabe aus. Der physische
+Vergleichslauf blieb im zweiten und dritten Block stumm und
+wurde vom gesicherten Stand nach 638,4 Modellsekunden
 fortgesetzt.
 [Szenenvergleich und lokale Regel](https://github.com/SirGator/NERVA_Modell/blob/81c9938/research/SENSORY_DESKTOP_RESEARCH.md#szenenwechsel-und-motorische-erregbarkeit-nach-l%C3%A4ngerer-stille)
 
@@ -4633,3 +4632,19 @@ Bei ausreichendem Eingang, positiver Anpassungsrate und
 negativem Eigenstrom nähert ein Wartungsschritt den Strom
 der Null, wenn sie als Obergrenze eingestellt ist.
 [Formale Bedingungen](https://github.com/SirGator/NERVA_Math/commit/bb8d248)
+
+Im gepaarten Offline-Gastversuch mit echten Geräteereignissen
+erzeugte der Sollwert 35 in 146 von 160 Fenstern einen Befehl,
+bei Sollwert 50 war es ein Fenster. Der Ausgangscheckpoint
+und die Startpixel waren gleich. Beide Kamerafolgen ergaben
+im Replay bytegleiche Endcheckpoints. Die Probe belegt eine
+kurzfristige Reaktivierung unter physischer Rückkopplung.
+Der Nutzen für kontinuierliches Lernen bleibt offen.
+[Physische Motorprobe](https://github.com/SirGator/NERVA_Modell/blob/ec81b63/research/SENSORY_DESKTOP_RESEARCH.md#motorische-hom%C3%B6ostase-mit-realer-desktop-r%C3%BCckkopplung)
+
+Die halbierte motorische LTD erhöhte bei Seed 54 nach einer
+physischen Modellminute die Motorgewichtssumme von 90,544
+auf 130,004. Die Zahl verschiedener Handlungsmuster sank
+von 547 auf 280. Die weitere Prüfung umfasst einen zweiten
+Seed und die adaptive Variante.
+[Physische Plastizitätsprobe](https://github.com/SirGator/NERVA_Modell/blob/ec81b63/research/SENSORY_DESKTOP_RESEARCH.md#feste-motorische-ltd-im-ersten-gepaarten-gastlauf)
