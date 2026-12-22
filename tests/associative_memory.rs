@@ -333,7 +333,7 @@ fn gated_writes_preserve_state_at_zero_and_match_one_at_full_strength() {
 }
 
 #[test]
-fn gated_additive_and_delta_pullbacks_match_centered_differences() {
+fn gated_write_rule_pullbacks_match_centered_differences() {
     use nerva::framework::mechanism::{
         AssociativeWriteRule, DifferentiableMechanism, GatedAssociativeInput, GatedAssociativeMemory,
     };
@@ -341,7 +341,12 @@ fn gated_additive_and_delta_pullbacks_match_centered_differences() {
     let width = NonZeroUsize::MIN;
     let base = LinearAssociativeMemory::new(width, width, 1.0).unwrap();
     let initial = base.initial_state().unwrap();
-    for rule in [AssociativeWriteRule::Additive, AssociativeWriteRule::Delta] {
+    for (rule, key) in [
+        (AssociativeWriteRule::Additive, -0.75),
+        (AssociativeWriteRule::Delta, -0.75),
+        (AssociativeWriteRule::NormalizedDelta, -0.75),
+        (AssociativeWriteRule::NormalizedDelta, -1.25),
+    ] {
         let evaluate = |[prior, retention, key, value, query, strength]: [f32; 6]| {
             let (_, state) = base.transition(&request(&[0.0], Some((&[1.0], &[prior]))), &initial).unwrap();
             let memory = GatedAssociativeMemory(LinearAssociativeMemory::new(width, width, retention)
@@ -361,7 +366,7 @@ fn gated_additive_and_delta_pullbacks_match_centered_differences() {
                 ],
             )
         };
-        let inputs = [0.83, 0.58, -0.75, 1.2, 0.4, 0.37];
+        let inputs = [0.83, 0.58, key, 1.2, 0.4, 0.37];
         let (_, analytic) = evaluate(inputs);
         for (index, expected) in analytic.into_iter().enumerate() {
             let (mut plus, mut minus) = (inputs, inputs);
@@ -426,4 +431,19 @@ fn block_mean_collisions_survive_normalization_on_a_fixed_memory() {
             .0[0]
     };
     assert!(read(&first) > 0.0 && read(&second) < 0.0);
+}
+
+
+#[test]
+fn normalized_delta_replaces_only_the_addressed_value() {
+    use nerva::framework::mechanism::AssociativeWriteRule;
+    let memory = LinearAssociativeMemory::new(
+        NonZeroUsize::new(2).unwrap(), NonZeroUsize::MIN, 1.0,
+    ).unwrap().with_write_rule(AssociativeWriteRule::NormalizedDelta);
+    let initial = memory.initial_state().unwrap();
+    let (_, first) = memory.transition(&request(&[0.0, 0.0], Some((&[1.0, 0.0], &[4.0]))), &initial).unwrap();
+    let (_, second) = memory.transition(&request(&[0.0, 0.0], Some((&[0.0, 1.0], &[8.0]))), &first).unwrap();
+    let (read, updated) = memory.transition(&request(&[1.0, 0.0], Some((&[1.0, 0.0], &[10.0]))), &second).unwrap();
+    assert_eq!(read, [10.0]);
+    assert_eq!(updated.as_ref(), [10.0, 8.0]);
 }

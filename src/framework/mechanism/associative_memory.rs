@@ -29,6 +29,10 @@ pub enum AssociativeWriteRule {
     /// Correct the retained prediction using the residual and the smooth
     /// divisor `1 + ||key||²`. A zero key leaves only the retention step.
     Delta,
+    /// Correct the retained prediction with divisor `max(1, ||key||²)`.
+    /// A full-strength write replaces the addressed value for unit keys.
+    /// At the clamp boundary the pullback takes the constant-side derivative.
+    NormalizedDelta,
 }
 
 /// A fixed-size linear associative memory. A read returns the product
@@ -75,11 +79,14 @@ impl LinearAssociativeMemory {
         self.rule
     }
 
-    fn write_divisor(&self, key: &[f32]) -> f64 {
+    fn write_divisor(&self, key: &[f32]) -> (f64, bool) {
+        let squared_norm = || key.iter().map(|&x| f64::from(x).powi(2)).sum::<f64>();
         match self.rule {
-            AssociativeWriteRule::Additive => 1.0,
-            AssociativeWriteRule::Delta => {
-                1.0 + key.iter().map(|&x| f64::from(x).powi(2)).sum::<f64>()
+            AssociativeWriteRule::Additive => (1.0, false),
+            AssociativeWriteRule::Delta => (1.0 + squared_norm(), true),
+            AssociativeWriteRule::NormalizedDelta => {
+                let norm = squared_norm();
+                (norm.max(1.0), norm > 1.0)
             }
         }
     }
@@ -87,7 +94,7 @@ impl LinearAssociativeMemory {
     fn write_coefficient(&self, value: f32, key: &[f32], previous: &[f32], divisor: f64) -> f64 {
         let residual = match self.rule {
             AssociativeWriteRule::Additive => f64::from(value),
-            AssociativeWriteRule::Delta => {
+            AssociativeWriteRule::Delta | AssociativeWriteRule::NormalizedDelta => {
                 let prediction = previous
                     .iter()
                     .zip(key)
@@ -128,7 +135,7 @@ impl LinearAssociativeMemory {
             (1.0 - strength) + strength * f64::from(self.retention)
         };
         let mut next = Vec::with_capacity(self.state_width);
-        let divisor = self.write_divisor(&association.key);
+        let (divisor, _) = self.write_divisor(&association.key);
         for (&value, previous) in association
             .value
             .iter()
@@ -272,7 +279,7 @@ impl LinearAssociativeMemory {
             let mut key = vec![0.0; self.key_width.get()];
             let mut value = vec![0.0; self.value_width.get()];
             let mut retention = 0.0;
-            let divisor = self.write_divisor(&association.key);
+            let (divisor, differentiate_divisor) = self.write_divisor(&association.key);
             let r = f64::from(self.retention);
             let width = self.key_width.get();
             for (row, (gradient, &written_value)) in
@@ -298,8 +305,9 @@ impl LinearAssociativeMemory {
                     }
                     let mut coefficient = a * state_seed;
                     *accumulation += coefficient * write;
-                    if self.rule == AssociativeWriteRule::Delta {
-                        *accumulation -= *gradient * (r * old_weight + 2.0 * write * feature);
+                    if self.rule != AssociativeWriteRule::Additive {
+                        let divisor_gradient = if differentiate_divisor { 2.0 * write * feature } else { 0.0 };
+                        *accumulation -= *gradient * (r * old_weight + divisor_gradient);
                         coefficient -= *gradient * feature;
                     }
                     retention += coefficient * old_weight;
