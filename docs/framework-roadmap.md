@@ -427,9 +427,12 @@ im Token-Trainer nutzt diesen Pfad für ihre dichten Schichten. Auf der RTX
 Parametern 9,30-mal schneller als auf der CPU. Die Messung umfasst die
 Updates einschließlich Transfers und Optimierer. Bei 20 Mio. Parametern
 unterschieden sich die Validierungsverluste um 0,000005 Nats pro Token.
-Die Small-Paarung läuft, die Medium-Paarung nutzt die aus vier Kandidaten
-gewählte Spitzenlernrate 0,0012 und Large durchläuft die Kalibrierung.
-[Versuchsprotokoll](https://github.com/SirGator/Nerva-Token/blob/293fe9c/docs/benchmarks/scale-training.md#transformer-referenz-mit-swiglu-und-adamw-zeitplan)
+Die Medium- und Large-Paare laufen mit den per Validierung gewählten
+Spitzenlernraten 0,0012 beziehungsweise 0,0006. Bei Small erzielte die
+SwiGLU-Referenz nach 4.096 Updates für die Seeds 17 und 37 auf beiden
+Testabschnitten den niedrigeren Verlust. Jedes Endarchiv wurde auf
+denselben 77.364 separaten Zielübergängen geprüft.
+[Versuchsprotokoll](https://github.com/SirGator/Nerva-Token/blob/815f907/docs/benchmarks/scale-training.md#small-vergleich-mit-der-swiglu-referenz)
 
 
 Beim segmentweisen NERVA-Training verwendet der Ausgabekopf jetzt
