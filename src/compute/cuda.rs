@@ -81,6 +81,8 @@ pub struct CudaCompute {
     #[cfg(feature = "tensor")]
     projection_weight_gradients: CudaFunction,
     #[cfg(feature = "tensor")]
+    projection_weight_gradients_in_order: CudaFunction,
+    #[cfg(feature = "tensor")]
     compact_synapse_scratch: Option<Arc<Mutex<Option<synapse_aggregation::DeviceGraph>>>>,
     device_name: String,
 }
@@ -209,6 +211,9 @@ impl CudaCompute {
             #[cfg(feature = "tensor")]
             projection_weight_gradients: module.load_function("nerva_projection_weight_gradients")
                 .map_err(|e| failure("projection weight gradient kernel load", e))?,
+            #[cfg(feature = "tensor")]
+            projection_weight_gradients_in_order: module.load_function("nerva_projection_weight_gradients_in_order")
+                .map_err(|e| failure("ordered projection weight gradient kernel load", e))?,
             device_name,
         })
     }

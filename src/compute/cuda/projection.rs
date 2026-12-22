@@ -20,6 +20,7 @@ pub struct CudaProjection {
     kernel: CudaFunction,
     input_gradient_kernel: CudaFunction,
     weight_gradient_kernel: CudaFunction,
+    ordered_weight_gradient_kernel: CudaFunction,
     weight_gradients: Option<WeightGradientBuffers>,
     weights: CudaSlice<f32>,
     input_gradient_weights: Option<CudaSlice<f32>>,
@@ -117,6 +118,7 @@ impl CudaCompute {
             kernel: self.projection.clone(),
             input_gradient_kernel: self.projection_input_gradients.clone(),
             weight_gradient_kernel: self.projection_weight_gradients.clone(),
+            ordered_weight_gradient_kernel: self.projection_weight_gradients_in_order.clone(),
             weight_gradients: None,
             weights: self.stream.clone_htod(&transposed).map_err(upload)?,
             input_gradient_weights: weight_slots
@@ -221,31 +223,10 @@ impl CudaProjection {
             return Ok(());
         }
         let matrix_size = self.width * self.columns;
-        let allocate = |error| failure("projection weight gradient allocation", error);
-        if self.weight_gradients.is_none() {
-            let count = u32::try_from(self.weight_slots)
-                .ok()
-                .and_then(|slots| matrix_size.checked_mul(slots))
-                .ok_or(ComputeError::InvalidBatch {
-                    reason: "projection weight gradients exceed CUDA indexing range",
-                })?;
-            self.weight_gradients = Some(WeightGradientBuffers {
-                slots: self
-                    .stream
-                    .alloc_zeros(self.weight_slots)
-                    .map_err(allocate)?,
-                values: self.stream.alloc_zeros(count as usize).map_err(allocate)?,
-            });
-        }
+        self.push_weight_gradient_rows(input, seed)?;
         let buffers = self.weight_gradients.as_mut().unwrap();
         let slots: Vec<_> = slots.iter().map(|&slot| slot as u32).collect();
         let upload = |error| failure("projection weight gradient upload", error);
-        self.stream
-            .memcpy_htod(input, &mut self.input.slice_mut(..input.len()))
-            .map_err(upload)?;
-        self.stream
-            .memcpy_htod(seed, &mut self.output.slice_mut(..seed.len()))
-            .map_err(upload)?;
         self.stream
             .memcpy_htod(&slots, &mut buffers.slots.slice_mut(..slots.len()))
             .map_err(upload)?;
@@ -263,6 +244,78 @@ impl CudaProjection {
         // ensure unique writes and the stream orders successive accumulations.
         unsafe { launch.launch(LaunchConfig::for_num_elems(count)) }
             .map_err(|error| failure("projection weight gradient launch", error))?;
+        Ok(())
+    }
+
+    /// Accumulate multiple rows into one persistent slot in their original order.
+    /// Each coefficient rounds after every outer product, as in successive one-row calls.
+    pub fn accumulate_weight_gradients_in_order(
+        &mut self,
+        input: &[f32],
+        seed: &[f32],
+        slot: usize,
+    ) -> Result<(), ComputeError> {
+        let rows = self.validate_rows(input, self.width)?;
+        if self.validate_rows(seed, self.columns)? != rows || slot >= self.weight_slots {
+            return Err(ComputeError::InvalidBatch {
+                reason: "invalid CUDA projection gradient rows or slots",
+            });
+        }
+        if rows == 0 {
+            return Ok(());
+        }
+        self.push_weight_gradient_rows(input, seed)?;
+        let buffers = self.weight_gradients.as_mut().unwrap();
+        let matrix_size = self.width * self.columns;
+        let slot = slot as u32;
+        let mut launch = self
+            .stream
+            .launch_builder(&self.ordered_weight_gradient_kernel);
+        launch
+            .arg(&self.input)
+            .arg(&self.output)
+            .arg(&mut buffers.values)
+            .arg(&self.width)
+            .arg(&self.columns)
+            .arg(&rows)
+            .arg(&slot)
+            .arg(&matrix_size);
+        // SAFETY: gradient storage, the slot and the input rows were checked.
+        // Each thread owns one coefficient and visits the rows in order.
+        unsafe { launch.launch(LaunchConfig::for_num_elems(matrix_size)) }
+            .map_err(|error| failure("ordered projection weight gradient launch", error))?;
+        Ok(())
+    }
+
+    fn push_weight_gradient_rows(
+        &mut self,
+        input: &[f32],
+        seed: &[f32],
+    ) -> Result<(), ComputeError> {
+        if self.weight_gradients.is_none() {
+            let matrix_size = self.width * self.columns;
+            let count = u32::try_from(self.weight_slots)
+                .ok()
+                .and_then(|slots| matrix_size.checked_mul(slots))
+                .ok_or(ComputeError::InvalidBatch {
+                    reason: "projection weight gradients exceed CUDA indexing range",
+                })?;
+            let allocate = |error| failure("projection weight gradient allocation", error);
+            self.weight_gradients = Some(WeightGradientBuffers {
+                slots: self
+                    .stream
+                    .alloc_zeros(self.weight_slots)
+                    .map_err(allocate)?,
+                values: self.stream.alloc_zeros(count as usize).map_err(allocate)?,
+            });
+        }
+        let upload = |error| failure("projection weight gradient upload", error);
+        self.stream
+            .memcpy_htod(input, &mut self.input.slice_mut(..input.len()))
+            .map_err(upload)?;
+        self.stream
+            .memcpy_htod(seed, &mut self.output.slice_mut(..seed.len()))
+            .map_err(upload)?;
         Ok(())
     }
 

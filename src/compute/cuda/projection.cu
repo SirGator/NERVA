@@ -42,3 +42,20 @@ extern "C" __global__ void nerva_projection_weight_gradients(
     gradient[slots[lane] * matrix_size + weight] +=
         seed[lane * columns + column] * input[lane * width + feature];
 }
+
+extern "C" __global__ void nerva_projection_weight_gradients_in_order(
+    const float *input, const float *seed, float *gradient,
+    unsigned width, unsigned columns, unsigned rows, unsigned slot, unsigned matrix_size
+) {
+    unsigned weight = blockIdx.x * blockDim.x + threadIdx.x;
+    if (weight >= matrix_size) return;
+    unsigned column = weight / width;
+    unsigned feature = weight % width;
+    unsigned offset = slot * matrix_size + weight;
+    float sum = gradient[offset];
+    for (unsigned row = 0; row < rows; ++row) {
+        // Match consecutive one-row accumulations, including their rounding order.
+        sum = __fadd_rn(sum, __fmul_rn(seed[row * columns + column], input[row * width + feature]));
+    }
+    gradient[offset] = sum;
+}

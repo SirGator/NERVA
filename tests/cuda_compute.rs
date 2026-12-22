@@ -1104,4 +1104,20 @@ fn affine_projection_preserves_rows_across_batch_sizes() {
     assert_eq!(replay.weight_gradients().unwrap().unwrap().len(), weights.len());
     assert!(replay.accumulate_weight_gradients(&input[..width.get()], &seed[..bias.len()], &[1]).is_err());
 
+    let mut ordered = gpu.prepare_projection_with_weight_slots(
+        &weights, &bias, width, capacity, NonZeroUsize::MIN,
+    ).unwrap();
+    ordered.accumulate_weight_gradients_in_order(&[], &[], 0).unwrap();
+    assert!(ordered.weight_gradients().unwrap().is_none());
+    assert!(ordered.accumulate_weight_gradients_in_order(&input[..width.get()], &[], 0).is_err());
+    assert!(ordered.accumulate_weight_gradients_in_order(&input[..width.get()], &seed[..bias.len()], 1).is_err());
+    ordered.accumulate_weight_gradients_in_order(&input[..capacity.get() * width.get()], batch_seed, 0).unwrap();
+    assert_eq!(ordered.weight_gradients().unwrap(), replay.weight_gradients().unwrap());
+
+    // The existing accumulator is part of the ordered sum and cannot be added at the end.
+    let mut ordered = gpu.prepare_projection(&[0.0], &[0.0], NonZeroUsize::MIN, capacity).unwrap();
+    ordered.accumulate_weight_gradients(&[1.0], &[1.0], &[0]).unwrap();
+    ordered.accumulate_weight_gradients_in_order(&[1.0e20, -1.0e20, 2.0], &[1.0; 3], 0).unwrap();
+    assert_eq!(ordered.weight_gradients().unwrap().unwrap(), [2.0, 0.0, 0.0]);
+
 }
