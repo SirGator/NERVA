@@ -4407,3 +4407,15 @@ Von 1.200 Richtungsbefehlen führten 1.185 zu tatsächlicher
 Zeigerbewegung. Die Aufnahme enthält Thunar und mehrere
 Dialoge. Die Gefrierkontrolle übernimmt denselben
 Motorregler und dasselbe Startbild. [Minutenmessung und Prüfsummen](https://github.com/SirGator/NERVA_Modell/blob/d4842e1/research/observatory/DESKTOP_MOTOR.md#eine-modellminute-freie-exploration)
+
+Vier Replays vom selben Zustand vor dem dunklen
+Firefox-Dialog hielten die Aktionskopien fest. Das
+aufgezeichnete Bild führte zu 36 aktiven Fenstern von
+128. Bei erhaltener Dialogzone und aufgehelltem
+Hintergrund waren es 127. Auch das Bild vor der
+Dialogöffnung erzeugte bei halbierter Helligkeit nur
+23 aktive Fenster. Damit ist die Helligkeitsabhängigkeit
+in diesem Zustand unabhängig vom sichtbaren Dialog
+messbar. Die geschlossene Ausführung und die Robustheit
+über weitere Netzstarts bleiben die nächsten Prüfungen.
+[Rekonstruktion und Gegenproben](https://github.com/SirGator/NERVA_Modell/blob/b3f21e6/research/SENSORY_DESKTOP_RESEARCH.md#gegenprobe-zur-abdunkelung)
