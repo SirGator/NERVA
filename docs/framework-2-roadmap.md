@@ -3466,3 +3466,44 @@ byteidentische Endarchive für beide Modelle.
 Das erste gepaarte Archiv der längeren CUDA-
 Fortsetzung wurde bei Update 768 geschrieben.
 [Medium-Wiederaufnahmeprüfung](https://github.com/SirGator/Nerva-Token/blob/679f562/docs/benchmarks/scale-training.md)
+
+Medium mit Seed 91 unterschritt bei Update 1.024
+auf beiden Testbüchern den Verlust der Bigramm-
+Referenz. Der kalibrierte Transformer lag auf
+Buch 16 ebenfalls darunter. Die Wiederholung mit
+Seed 37 läuft. Seed 91 speicherte das nächste
+vollständige Archivpaar bei Update 1.280.
+[Medium-Zwischenstand](https://github.com/SirGator/Nerva-Token/blob/bdf7bd5/docs/benchmarks/scale-training.md)
+
+Bei Small, Medium und Large entsprach der
+vollständig geladene BPE-Tokenizer derselben
+Token-ID-Zuordnung. Auf je 64 identischen
+Testpositionen pro Buch änderte sich der Verlust
+bei keinem der drei geprüften Exporte zwischen
+16 und 2.048 Historientokens. Die Messung
+verwendete Checkpoints mit unterschiedlichen
+Trainingsbudgets.
+[Tokenizer- und Horizontprüfung](https://github.com/SirGator/Nerva-Token/blob/9cd531e/docs/benchmarks/scale-training.md)
+
+Das Framework hält für große, gepackte CUDA-
+Projektionen die Gewichte auf der GPU und
+berechnet dort den Vorwärtslauf sowie die
+Eingabegradienten des Ausgabekopfs. Ein
+Large-Update mit zwei Fenstern ergab
+byteidentische Modell- und Trainingsarchive
+gegenüber der parallelen Host-Projektion.
+Im gemessenen Zweifenster-Benchmark blieb
+der vollständige CPU-Updatepfad schneller.
+[Large-Archivprüfung und Trainingsbenchmark](https://github.com/SirGator/Nerva-Token/blob/75e88e4/docs/benchmarks/scale-training.md)
+
+Alle vier Arme des Baby-1-Motorversuchs
+bestanden das erste gemeinsame Audit nach der
+Wiederaufnahme. Zwischen Schritt 25.000 und
+30.000 waren es elf Aufrufe über drei zuvor
+beobachtete Funktionen mit Motoranpassung
+und 587 über zwölf Funktionen mit Zufall.
+Im ursprünglichen Dreiervergleich erreichte
+die eingefrorene Kontrolle bereits 150.000
+Schritte. Der gemeinsame Stundenendpunkt
+steht in beiden Vergleichen noch aus.
+[Wiederaufnahme und Kontrollläufe](https://github.com/SirGator/NERVA_Modell/blob/61365aa/research/baby1_workbench/LONG_RUN.md)
