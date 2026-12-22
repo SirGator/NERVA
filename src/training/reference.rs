@@ -181,6 +181,26 @@ impl StraightThroughBackward {
         seed: &OutputGradient,
         final_slow_seed: &[f32],
     ) -> Result<ContinuousBackward, GradientError> {
+        self.backward_continuous_impl::<true>(tape, seed, final_slow_seed)
+    }
+
+    /// Propagates through the recorded gates and differentiates synapse weights.
+    /// The routing scalars are fixed parameters and their gradients are zero.
+    pub fn backward_continuous_with_fixed_routing(
+        &self,
+        tape: &Tape,
+        seed: &OutputGradient,
+        final_slow_seed: &[f32],
+    ) -> Result<ContinuousBackward, GradientError> {
+        self.backward_continuous_impl::<false>(tape, seed, final_slow_seed)
+    }
+
+    fn backward_continuous_impl<const ROUTING_GRADIENTS: bool>(
+        &self,
+        tape: &Tape,
+        seed: &OutputGradient,
+        final_slow_seed: &[f32],
+    ) -> Result<ContinuousBackward, GradientError> {
         let rows = self.edges.rows();
         for found in [seed.rows.len(), final_slow_seed.len()] {
             if found != rows {
@@ -273,7 +293,7 @@ impl StraightThroughBackward {
         {
             return Err(GradientError::NonFinite);
         }
-        let graph = self.parameter_gradients(tape, &input_seeds)?;
+        let graph = self.parameter_gradients::<ROUTING_GRADIENTS>(tape, &input_seeds)?;
         Ok(ContinuousBackward {
             graph,
             input_seeds,
@@ -410,12 +430,12 @@ pub struct ContinuousBackward {
 impl BackwardKernel for StraightThroughBackward {
     fn backward(&self, tape: &Tape, seed: &OutputGradient) -> Result<Gradients, GradientError> {
         let row_seeds = self.row_seeds(tape, seed)?;
-        self.parameter_gradients(tape, &row_seeds)
+        self.parameter_gradients::<true>(tape, &row_seeds)
     }
 }
 
 impl StraightThroughBackward {
-    fn parameter_gradients(
+    fn parameter_gradients<const ROUTING_GRADIENTS: bool>(
         &self,
         tape: &Tape,
         row_seeds: &[Vec<f32>],
@@ -430,8 +450,8 @@ impl StraightThroughBackward {
         let mut scalars = [0.0_f32; 3];
         for (step, rows_seed) in tape.steps().iter().zip(row_seeds) {
             let outputs = &step.outputs_before;
-            let controls = self.edges.gate_controls(outputs);
-            let source_slopes = self.source_slopes(outputs);
+            let controls = ROUTING_GRADIENTS.then(|| self.edges.gate_controls(outputs));
+            let source_slopes = ROUTING_GRADIENTS.then(|| self.source_slopes(outputs)).flatten();
 
             for (edge, (((channel, gate), (source, target)), (amplitude, sensitivity))) in channels
                 .iter()
@@ -450,6 +470,9 @@ impl StraightThroughBackward {
 
                 gradients.edge_weights_mut()[edge] += row_seed * gate * source_output * sensitivity;
 
+                let Some(controls) = &controls else {
+                    continue;
+                };
                 let slope = self.edge_slope(outputs, source_row, target_row, source_slopes.as_deref())
                     * controls[target_row];
                 if slope == 0.0 {

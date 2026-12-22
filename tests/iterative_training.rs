@@ -1567,3 +1567,28 @@ fn continuous_replay_points_restore_a_noisy_slow_state_run() {
     assert!(replay.restore_continuous_replay_point(&point).is_err());
     assert_eq!(replay.state(), &state);
 }
+
+#[test]
+fn fixed_routing_preserves_continuous_state_and_weight_gradients() {
+    use nerva::core::continuous::ContinuousParams;
+
+    let mut execution = IterativeExecution::new_continuous(
+        cyclic_network(),
+        IterativeConfig {
+            halting: HaltingConfig::fixed(4),
+            routing: RoutingConfig::soft(0.0, 0.7),
+            ..IterativeConfig::default()
+        },
+        ContinuousParams { memory: 0.3, ..ContinuousParams::default() },
+    ).unwrap();
+    let run = execution.run(&[(NeuronId(1), 0.25)]).unwrap();
+    let tape = Tape::from_report(&run, &[0.0; 2]);
+    let kernel = kernel(&execution);
+    let output = OutputGradient::new(vec![0.4, 1.0]);
+    let slow = [0.0; 2];
+    let mut expected = kernel.backward_continuous_with_state(&tape, &output, &slow).unwrap();
+    assert!(expected.graph.scalars().iter().any(|&value| value != 0.0));
+    *expected.graph.scalars_mut() = [0.0; 3];
+    let actual = kernel.backward_continuous_with_fixed_routing(&tape, &output, &slow).unwrap();
+    assert_eq!(expected, actual);
+}
