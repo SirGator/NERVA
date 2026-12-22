@@ -4378,3 +4378,25 @@ Rangfolge bei mindestens zwei Spikes Vorsprung. Der
 native Replay reproduzierte in allen vier Armen die
 gesamte Beobachtungsreihe und den finalen CPU-Checkpoint
 über einen Neustart. [Formale Ausleseschranke](https://github.com/SirGator/NERVA_Math/commit/beb5429)
+
+Der Beobachter kann wiederkehrende sichtbare Dialoge anhand
+eines verifizierten Bildausschnitts und der protokollierten
+Geräteaktionen erfassen. Im fortlaufenden Debian-Lauf erschien
+der Firefox-Dialog zur Tastaturnavigation zwölfmal innerhalb
+von zwei Fenstern nach einer F7-Ausgabe. Ein weiterer Pixeltreffer
+entstand durch das Ende einer Verdeckung. Das liefert eine
+messbare Umweltreaktion für die frühen Entwicklungsphasen.
+Ob das Modell die Wirkung gelernt hat, bleibt anhand von
+Vergleichsverläufen zu prüfen. [Dialogereignisse und Prüfkommando](https://github.com/SirGator/NERVA_Modell/blob/04c3b97/research/SENSORY_DESKTOP_RESEARCH.md#wiederkehrender-firefox-dialog)
+
+Der Geräte-Audit kann jetzt auch einen begrenzten Teil eines
+laufenden Abschnitts prüfen. Nach einer F7-Ausgabe öffnete
+Firefox den Dialog und dunkelte den Hintergrund ab. Die
+aktive Ausgabe sank von 64 auf 18 Fenster je Abschnitt mit
+64 Fenstern und erreichte nach einer eigenen
+Escape-Ausgabe und der sichtbaren Rückkehr des hellen
+Hintergrunds wieder 64. Der laufende Versuch lieferte damit
+eine messbare Abfolge aus eigener Handlung, Änderung der
+Umgebung und geänderter Motoraktivität. Die Ursache des
+Ausgabeeinbruchs wird im Replay isoliert.
+[Geprüfter Teilausschnitt](https://github.com/SirGator/NERVA_Modell/blob/5eb91ca/research/SENSORY_DESKTOP_RESEARCH.md#weniger-motoraktivit%C3%A4t-w%C3%A4hrend-eines-dialogs)
