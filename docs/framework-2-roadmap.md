@@ -3862,3 +3862,37 @@ bestanden. Das Framework bestand zusätzlich alle neun
 GPU-Tests aus `cuda_compute`. Damit umfasst die Prüfung
 unter anderem Training, Weitergabe des Inferenzzustands,
 Archivladen und CPU/CUDA-Übereinstimmung.
+
+### Integrierter Stand nach den CUDA- und Langpräfix-Vergleichen
+
+- **Token-Training.** Medium bei Update 4.096 lag auf beiden
+  Testauszügen in den Seeds 37 und 91 vor dem parametergleichen
+  Transformer. Large bei Update 1.024 lag in beiden Seeds
+  auf den zwei längeren Testabschnitten hinter Transformer
+  und Bigramm. Bei Medium erhielt die Stichprobe von
+  Update 5.120 durchgängig null Punkte für Zusammenhang.
+  [Vergleiche und Textstichprobe](https://github.com/SirGator/Nerva-Token/blob/2535983/docs/benchmarks/scale-training.md)
+- **CUDA-Durchsatz.** Der Medium-Head verwendet die vorhandene
+  CUDA-Projektion. Die Rückwärtsrechnung für unabhängige
+  Sequenzen läuft an BPTT-Fenstergrenzen parallel. Bei gepaarten
+  Vier-Update-Vergleichen mit Kontext 256 und 1.024 stimmten
+  Modell- und Optimiererarchive bytegenau überein. Im Vergleich
+  mit Kontext 1.024 sank die Updatezeit von 19,621 auf 16,213 s.
+  [Checkpoint- und Durchsatzmessung](https://github.com/SirGator/Nerva-Token/blob/4a4faa0/docs/benchmarks/scale-training.md#archivvergleich-%C3%BCber-vier-medium-updates-mit-parallelem-bptt)
+- **Gedächtnis.** Die Weitergabe des üblichen Zustands über
+  Abschnittsgrenzen brachte in der kontrollierten Stichprobe
+  keinen messbaren Vorteil für ältere Präfix-Token. Der
+  explizit langsame Zustand senkte bei 73 gemeinsamen Fenstern
+  auf den disjunkten Buchabschnitten den mittleren Verlust
+  gegenüber seinen eigenen 16-Token-Präfixen. Der mittlere
+  Vorsprung vor der jeweils besten Kontrolle bei 2.048 Tokens
+  lag bei 0,0012 und 0,0014 Nats pro Token. Die Wiederholung
+  mit Seed 37 läuft.
+  [Gepaarter Langpräfix-Vergleich](https://github.com/SirGator/Nerva-Token/blob/6746a52/docs/benchmarks/scale-training.md#langpr%C3%A4fixe-auf-den-disjunkten-abschnitten-bei-update-4224)
+- **Sensory.** Der Zieltext-Stundenlauf ist auf 31 gemeinsame
+  Modellminuten verifiziert. Im jüngsten Intervall riefen
+  beide Modellarme keine Funktion auf. Die Zufallskontrolle
+  erreichte 865 Aufrufe und sendete den exakten Zieltext
+  dreimal. Die Wiederverwendung des Zieltexts aus dem
+  Gedächtnis blieb in diesem Intervall aus.
+  [Zieltext-Stundenlauf](https://github.com/SirGator/NERVA_Modell/blob/0c1465b/research/baby1_workbench/LONG_RUN.md#zieltext-bei-31-modellminuten)
