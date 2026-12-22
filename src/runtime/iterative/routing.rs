@@ -561,6 +561,12 @@ impl EdgeTable {
             }
             return;
         }
+        if budget == 4 {
+            for incoming in self.incoming_amplitude_rows().filter(|row| row.len() > 4) {
+                keep_four_best_incoming(incoming, gates);
+            }
+            return;
+        }
         let mut candidates = Vec::new();
         for incoming in self.incoming_amplitude_rows() {
             if incoming.len() <= budget {
@@ -699,6 +705,31 @@ pub fn logistic(score: f32) -> f32 {
     1.0 / (1.0 + (-score).exp())
 }
 
+fn keep_four_best_incoming(incoming: &[usize], gates: &mut [f32]) {
+    const EMPTY: (usize, f32) = (usize::MAX, 0.0);
+    let mut best = [EMPTY; 4];
+    for &edge in incoming {
+        let gate = gates[edge];
+        if gate <= 0.0 || gate.is_nan() {
+            continue;
+        }
+        let outranks = |(index, score)| gate > score || (gate == score && edge < index);
+        if !outranks(best[3]) {
+            gates[edge] = 0.0;
+            continue;
+        }
+        if best[3] != EMPTY {
+            gates[best[3].0] = 0.0;
+        }
+        let mut position = 3;
+        while position > 0 && outranks(best[position - 1]) {
+            best[position] = best[position - 1];
+            position -= 1;
+        }
+        best[position] = (edge, gate);
+    }
+}
+
 fn keep_best_incoming(incoming: &[usize], gates: &mut [f32]) {
     let mut best: Option<(usize, f32)> = None;
     for &edge in incoming {
@@ -825,6 +856,27 @@ mod tests {
             table.channels(),
             [SignalChannel::Excitatory, SignalChannel::Inhibitory]
         );
+    }
+
+    #[test]
+    fn four_incoming_edges_match_sorted_selection_with_ties_and_sparse_rows() {
+        let incoming = [9, 8, 7, 2, 4, 6, 0, 3, 5, 1];
+        for mut gates in [
+            [0.1, 0.6, 0.6, 0.6, 0.6, 0.6, 0.9, 0.0, -0.0, 0.9],
+            [0.0, 0.0, 0.6, 0.0, 0.6, 0.0, 0.0, 0.0, -0.0, 0.9],
+        ] {
+            let mut reference = gates;
+            let mut ranked = incoming.iter().copied().filter(|&edge| reference[edge] > 0.0)
+                .collect::<Vec<_>>();
+            ranked.sort_by(|&left, &right| {
+                f32::total_cmp(&reference[right], &reference[left]).then_with(|| left.cmp(&right))
+            });
+            for &edge in ranked.iter().skip(4) {
+                reference[edge] = 0.0;
+            }
+            keep_four_best_incoming(&incoming, &mut gates);
+            assert_eq!(gates.map(f32::to_bits), reference.map(f32::to_bits));
+        }
     }
 
     #[test]
