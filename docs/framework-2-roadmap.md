@@ -4575,5 +4575,34 @@ gepaarten Replay-Fenstern erhielten beide Netzstarts
 mehr Motorgewicht und erzeugten mehr Klickvorschläge.
 Die Zahl verschiedener Handlungsmuster entwickelte sich
 in den beiden Seeds unterschiedlich. Dynamisch gelernte
-Faktoren über mehrere Ebenen bleiben offen.
+Faktoren über mehrere Ebenen wurden anschließend im
+motorischen Modell erprobt.
 [Replay und Versuchseinstellung](https://github.com/SirGator/NERVA_Modell/blob/2a73af3/research/SENSORY_DESKTOP_RESEARCH.md#getrennte-plastizit%C3%A4t-f%C3%BCr-motorische-verst%C3%A4rkung-und-abschw%C3%A4chung) · [Lean-Schranken](https://github.com/SirGator/NERVA_Math/commit/57f8523)
+
+Die optionale Regel speichert einen lernenden LTP- und
+LTD-Faktor je aktiver motorischer Afferenz. Eine
+postsynaptische Feuerratenspur und der konfigurierte
+motorische Grundfaktor gehen getrennt in den effektiven
+Lernfaktor ein. Nach 1.200 Replay-Fenstern hatte die
+adaptive Variante mehr Motorgewicht und mehr Muster
+als die feste LTD-Skalierung. Der bisherige Kontrollarm
+hatte in beiden Seeds die größte Vielfalt. Die geplante
+physische Prüfung bleibt als separates Experiment
+eingeordnet.
+[Adaptive Motorplastizität und Replay](https://github.com/SirGator/NERVA_Modell/blob/daca504/research/SENSORY_DESKTOP_RESEARCH.md#lokale-anpassung-der-motorischen-lernempfindlichkeit)
+
+Lean prüft, dass die Anpassung im vorgegebenen Intervall
+bleibt und bei konstantem lokalem Lernvorschlag der
+gewichtete Fehler pro Vorschlag schrumpft. Die realen
+CPU-Checkpoints der Versionen 1 bis 4 wurden mit der
+erweiterten Lernregel bytegenau erneut gespeichert.
+[Kontraktionsschranke](https://github.com/SirGator/NERVA_Math/commit/9a2ef4c)
+
+Der unabhängige Debian-Lauf ist bei 518,4 kumulierten
+Modellsekunden gesichert und läuft im dritten Block.
+Im zweiten Block traten in 2.400 geprüften Fenstern
+keine Gerätebefehle auf. Im getrennten physischen
+Vergleich mit Seed 54 steigerte die Nutzungshemmung
+die Klickzahl über 1.200 Fenster von 142 auf 425.
+Gleichzeitig sank die Zahl der wirksamen Ortsänderungen
+von 1.165 auf 855. [Gastlauf](https://github.com/SirGator/NERVA_Modell/blob/daca504/research/SENSORY_DESKTOP_RESEARCH.md#vollst%C3%A4ndiger-120-sekunden-block-und-dosierte-motorprobe) · [Physischer Vergleich](https://github.com/SirGator/NERVA_Modell/blob/daca504/research/observatory/DESKTOP_MOTOR.md#lokale-nutzungshemmung-f%C3%BCr-klicks-und-radaktionen)
