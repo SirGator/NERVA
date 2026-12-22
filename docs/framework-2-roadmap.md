@@ -3972,3 +3972,21 @@ prüfen zwei unterschiedliche Retentionen in einem Zyklus über zwei
 Sequenzabschnitte. CPU-Batch-Lanes und CUDA-Übergänge unterstützen
 dieselben Offsets. Kompakte CUDA-Graphen verwenden mit aktiven
 Offsets die gewöhnliche Aggregation und den CUDA-Zellübergang.
+
+Token speichert disjunkte Retentionsgruppen und deren gelernte
+Offsets in Trainings- und Inferenzarchiven. Der Gruppengradient
+summiert die Zeilenableitungen der zugeordneten Neuronen. Auf CPU
+und CUDA stimmten die Gruppenupdates innerhalb der geprüften
+numerischen Toleranz überein. Bei je einem normalen Replay-Update
+ab Medium- und Large-Checkpoint blieben Modell- und Trainingsarchive
+bytegleich zur vorherigen Version. Der neue Übergangsdatensatz
+speichert einen zusätzlichen Retentionswert. Die 22 nativen
+Baby-1-Regressionstests bestanden gegen den neuen Framework-Stand.
+
+Beim synthetischen Delayed Recall mit 64 Fülltokens traf die
+Variante mit vier Gruppen das erste Zieltoken in 22 von 45 Fällen.
+Die Variante mit einer Gruppe traf es in 13 von 45 Fällen. Die
+vollständige Viererfolge gelang in keiner der beiden Varianten.
+Der gepaarte Medium-Vergleich auf Buchtext läuft über 65.536
+zusätzliche Zielübergänge je Arm.
+[P1-Messung und Reproduktion](https://github.com/SirGator/Nerva-Token/blob/f31483f/docs/architecture-research.md#kontrollierter-abruf-mit-retentionsgruppen)
