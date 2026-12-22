@@ -3434,8 +3434,12 @@ Referenz auf beiden Testbüchern vorn. Die verblindete
 Sampling-Stichprobe zeigte einzelne verständliche
 Teilsätze und kurze Promptanschlüsse. Keine der
 acht Fortsetzungen je Modell war durchgehend
-zusammenhängend. Seed 37 läuft als Wiederholung.
-[Small-Abschlussvergleich und Bewertung](https://github.com/SirGator/Nerva-Token/blob/3f155c8/docs/benchmarks/scale-training.md)
+zusammenhängend. Bei derselben Updatezahl bestätigte
+Seed 37 den niedrigeren Testverlust des Transformers
+und die geringere Wiederholungshäufigkeit bei NERVA.
+Die verblindete Stichprobe ergab bei Seed 37 keinen
+Unterschied im Zusammenhang der Fortsetzungen.
+[Small-Abschlussvergleich und Bewertung](https://github.com/SirGator/Nerva-Token/blob/2c3ceae/docs/benchmarks/scale-training.md)
 
 Das gemeinsame Baby-1-Audit aus vier identischen
 Gastkonfigurationen bestätigte bei Schritt 2.500
@@ -3470,10 +3474,14 @@ Fortsetzung wurde bei Update 768 geschrieben.
 Medium mit Seed 91 unterschritt bei Update 1.024
 auf beiden Testbüchern den Verlust der Bigramm-
 Referenz. Der kalibrierte Transformer lag auf
-Buch 16 ebenfalls darunter. Die Wiederholung mit
-Seed 37 läuft. Seed 91 speicherte das nächste
-vollständige Archivpaar bei Update 1.280.
-[Medium-Zwischenstand](https://github.com/SirGator/Nerva-Token/blob/bdf7bd5/docs/benchmarks/scale-training.md)
+Buch 16 ebenfalls darunter. Seed 37 bestätigte den
+NERVA-Vorsprung auf Buch 16. Auf Buch 55 hatte der
+Transformer mit diesem Seed den niedrigeren Verlust.
+Bei Update 1.536 lagen für Seed 91 beide Modelle
+unter dem Bigramm-Verlust. NERVA lag auf beiden
+Testbüchern vor der Transformer-Referenz und traf
+im Sampling eines von 24 erwarteten Erstwörtern.
+[Medium-Zwischenstände und Replikation](https://github.com/SirGator/Nerva-Token/blob/101e953/docs/benchmarks/scale-training.md)
 
 Bei Small, Medium und Large entsprach der
 vollständig geladene BPE-Tokenizer derselben
@@ -3507,3 +3515,34 @@ die eingefrorene Kontrolle bereits 150.000
 Schritte. Der gemeinsame Stundenendpunkt
 steht in beiden Vergleichen noch aus.
 [Wiederaufnahme und Kontrollläufe](https://github.com/SirGator/NERVA_Modell/blob/61365aa/research/baby1_workbench/LONG_RUN.md)
+
+Der Large-Lauf erreichte das gemeinsame Budget von
+262.144 Trainingsübergängen. Sein nach Validierung
+gewählter Export entspricht bytegenau dem Kandidaten
+bei Update 1.024. Bei diesem Budget lagen Small und
+Medium auf beiden Testbüchern jeweils vor ihrer
+Transformer-Referenz. Bei Large lag der Transformer
+vorn. Die Bigramm-Referenz erreichte die niedrigsten
+Verluste. Alle Modelle nutzten denselben BPE-Tokenizer
+und Kontext 256. Lernraten, Batchgrößen und
+Rechenaufwand unterschieden sich über die Größen.
+[Größenvergleich am gemeinsamen Tokenbudget](https://github.com/SirGator/Nerva-Token/blob/97035fe/docs/benchmarks/scale-training.md)
+
+Die gepackte CUDA-Projektion berechnet nun auch die
+Gewichtsgradienten pro Spur auf dem Gerät. Die
+Archive eines gepaarten Large-Updates blieben
+byteidentisch. Im Large-Benchmark mit zwei, vier und
+acht Fenstern blieb die CPU am jeweiligen Batchpunkt
+schneller als CUDA. Biasgradienten und Optimierer
+laufen auf dem Host.
+[Large-Batch- und Archivvergleich](https://github.com/SirGator/Nerva-Token/blob/0421102/docs/benchmarks/scale-training.md)
+
+Der Baby-1-Motoranpassungsversuch zeigte einen
+Zweierzyklus über 2.500 Schritte mit verfügbaren
+Ausweichquoren. Der Intervallbericht erfasst diese
+Quoren aus dem Journal. Ein zusätzlicher
+Kontrollarm mit Host-Pendelregel nutzt dieselbe
+Motoranpassung und dieselbe Gastkonfiguration.
+Die Verhaltenswirkung wird bis zur gemeinsamen
+Explorationsgrenze geprüft.
+[Baby-1-Zyklusaudit und Kontrollarm](https://github.com/SirGator/NERVA_Modell/blob/e073958/research/baby1_workbench/LONG_RUN.md)
