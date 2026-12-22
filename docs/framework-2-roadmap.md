@@ -4617,12 +4617,15 @@ Der Vergleich derselben Bilder in zwei gesicherten
 Modellzuständen zeigte, dass sowohl die Szene als auch der
 fortgeschriebene Zustand zur motorischen Stille beitrugen.
 Motorische Homöostase mit Eingangs-Sollwert 35 und einer
-Eigenstromgrenze von null erzeugte im späten Modellzustand
-62 aktive Fenster beim gehaltenen Abmeldedialog. Bei 50
-und beim schwarzen Kontrollbild blieb die Ausgabe aus.
-Die Motorgewichte blieben im Replay erhalten. Die Wirkung
-bei physischer Rückkopplung bleibt offen.
-[Szenenvergleich und lokale Regel](https://github.com/SirGator/NERVA_Modell/blob/a39a754/research/SENSORY_DESKTOP_RESEARCH.md#szenenwechsel-und-motorische-erregbarkeit-nach-l%C3%A4ngerer-stille)
+Eigenstromgrenze von null erzeugte beim gehaltenen
+Abmeldedialog 66, 62 und 63 aktive Fenster von je 72 an
+drei Blockgrenzen derselben Trajektorie. Bei 50 und mit
+schwarzem Kontrollbild blieb die Ausgabe aus. Die Wirkung
+bei physischer Rückkopplung bleibt offen. Der physische
+Vergleichslauf blieb über die beiden jüngsten Blöcke stumm
+und wurde vom gesicherten Stand nach 638,4 Modellsekunden
+fortgesetzt.
+[Szenenvergleich und lokale Regel](https://github.com/SirGator/NERVA_Modell/blob/81c9938/research/SENSORY_DESKTOP_RESEARCH.md#szenenwechsel-und-motorische-erregbarkeit-nach-l%C3%A4ngerer-stille)
 
 Für die exakte lokale Regel zeigt Lean, dass eine leise
 Zelle bei zu geringem Eingang ihren Eigenstrom erhält.
