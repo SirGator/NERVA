@@ -4419,3 +4419,12 @@ in diesem Zustand unabhängig vom sichtbaren Dialog
 messbar. Die geschlossene Ausführung und die Robustheit
 über weitere Netzstarts bleiben die nächsten Prüfungen.
 [Rekonstruktion und Gegenproben](https://github.com/SirGator/NERVA_Modell/blob/b3f21e6/research/SENSORY_DESKTOP_RESEARCH.md#gegenprobe-zur-abdunkelung)
+
+Vier Bildpaare vor und nach selbst ausgelösten
+Firefox-Dialogen änderten die Motorausgabe nach
+plastischer wie nach eingefrorener Vorgeschichte.
+Nach dem Unterbrechen der Sehsynapsen verschwanden
+die paarweisen Unterschiede. Die gezielte Zuordnung
+der F7-Aktion zur Wirkung bleibt anhand
+helligkeitsgleicher Bilder und neuer Szenen zu prüfen.
+[Neuronale Replay-Gegenprobe](https://github.com/SirGator/NERVA_Modell/blob/3918558/research/SENSORY_DESKTOP_RESEARCH.md#neuronale-reaktion-auf-die-sichtbare-%C3%A4nderung)
