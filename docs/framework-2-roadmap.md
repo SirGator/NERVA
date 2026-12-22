@@ -3987,6 +3987,32 @@ Beim synthetischen Delayed Recall mit 64 Fülltokens traf die
 Variante mit vier Gruppen das erste Zieltoken in 22 von 45 Fällen.
 Die Variante mit einer Gruppe traf es in 13 von 45 Fällen. Die
 vollständige Viererfolge gelang in keiner der beiden Varianten.
-Der gepaarte Medium-Vergleich auf Buchtext läuft über 65.536
-zusätzliche Zielübergänge je Arm.
+Der gepaarte Medium-Vergleich auf Buchtext endete nach 65.536
+zusätzlichen Zielübergängen je Arm. Die vier Gruppen lagen in
+beiden Seeds innerhalb von 0,00002 Nats pro Token zur Einzelgruppe.
 [P1-Messung und Reproduktion](https://github.com/SirGator/Nerva-Token/blob/f31483f/docs/architecture-research.md#kontrollierter-abruf-mit-retentionsgruppen)
+
+### Selektive assoziative Schreibzugriffe
+
+Der gemeinsame assoziative Speicher akzeptiert eine optionale
+Schreibstärke für additive und normalisierte Delta-Updates. Bei
+Schreibstärke null bleibt die Matrix erhalten. Volle Stärke
+reproduziert das bisherige Update. Die Rückwärtsrechnung liefert
+zusätzlich den Gradienten der Schreibstärke. Finite Differenzen
+prüfen diesen Gradienten, ebenso die Ableitungen nach Retention,
+Schlüssel, Wert, Abfrage und vorheriger Matrix.
+[Framework-Implementierung](https://github.com/SirGator/NERVA/commit/335fbcd)
+
+Lean beweist im idealen Delta-Modell die Update-Endpunkte, die
+Skalierung orthogonaler Abfragen und eine Kontraktionsschranke
+unter gemeinsamen Schreibdaten und gemeinsamer Schreibstärke.
+[Lean-Beweis](https://github.com/SirGator/NERVA_Math/commit/f79a761)
+
+NERVA Token trainiert die Schreibstärke kausal aus der Ausgabe
+des Backbones. Ein Integrations- und Archivtest prüft denselben
+Verlust für native, deklarative und geladene Inferenz sowie
+das Zurücksetzen des temporären Zustands. Beim verzögerten
+Abruf mit 64 und 256 Fülltokens schrieb das gelernte Gate die
+Nutzlast stärker als Fülltokens. Über drei Seeds und drei
+Schreibvarianten gab es keinen vollständigen freien Abruf.
+[Token-Versuch, Medium-Ergebnisse und Reproduktion](https://github.com/SirGator/Nerva-Token/blob/5d1cb40/docs/architecture-research.md#selektives-schreiben-in-den-assoziativen-speicher)
