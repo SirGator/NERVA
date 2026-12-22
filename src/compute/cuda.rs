@@ -29,6 +29,10 @@ pub use attention::{CudaAttention, CudaAttentionWindow};
 #[cfg(feature = "tensor")]
 mod normalization;
 #[cfg(feature = "tensor")]
+mod projection;
+#[cfg(feature = "tensor")]
+pub use projection::CudaProjection;
+#[cfg(feature = "tensor")]
 mod synapse_aggregation;
 
 /// Tested comparison envelope; discrete state and spike decisions are checked exactly.
@@ -64,6 +68,8 @@ pub struct CudaCompute {
     normalize_affine: CudaFunction,
     #[cfg(feature = "tensor")]
     compact_synapse_kernel: CudaFunction,
+    #[cfg(feature = "tensor")]
+    projection: CudaFunction,
     #[cfg(feature = "tensor")]
     compact_synapse_scratch: Option<Arc<Mutex<Option<synapse_aggregation::DeviceGraph>>>>,
     device_name: String,
@@ -112,7 +118,9 @@ impl CudaCompute {
                 "\n",
                 include_str!("cuda/attention.cu"),
                 "\n",
-                include_str!("cuda/synapse_aggregation.cu")
+                include_str!("cuda/synapse_aggregation.cu"),
+                "\n",
+                include_str!("cuda/projection.cu")
             ),
             CompileOptions {
                 fmad: Some(false),
@@ -182,6 +190,9 @@ impl CudaCompute {
                 .map_err(|e| failure("compact synapse kernel load", e))?,
             #[cfg(feature = "tensor")]
             compact_synapse_scratch: None,
+            #[cfg(feature = "tensor")]
+            projection: module.load_function("nerva_project_rows")
+                .map_err(|e| failure("projection kernel load", e))?,
             device_name,
         })
     }

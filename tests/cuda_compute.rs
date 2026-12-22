@@ -981,3 +981,32 @@ fn continuous_row_offsets_match_cpu_on_cuda() {
         }
     }
 }
+
+#[cfg(feature = "tensor")]
+#[test]
+#[ignore = "requires NVIDIA GPU and NVRTC; run explicitly with --ignored --nocapture"]
+fn affine_projection_preserves_rows_across_batch_sizes() {
+    use std::num::NonZeroUsize;
+
+    let gpu = CudaCompute::new(0).expect("working CUDA");
+    let width = NonZeroUsize::new(31).unwrap();
+    let capacity = NonZeroUsize::new(3).unwrap();
+    let mut random = Random(647);
+    let weights: Vec<_> = (0..259 * width.get()).map(|_| random.next() - 0.5).collect();
+    let bias: Vec<_> = (0..259).map(|_| random.next() - 0.5).collect();
+    let input: Vec<_> = (0..4 * width.get()).map(|_| random.next() - 0.5).collect();
+    assert!(gpu.prepare_projection(&weights[..weights.len() - 1], &bias, width, capacity).is_err());
+    let mut projection = gpu.prepare_projection(&weights, &bias, width, capacity).unwrap();
+    assert!(projection.project(&input).is_err());
+    assert!(projection.project(&input[..1]).is_err());
+    assert!(projection.project(&[f32::NAN; 31]).is_err());
+    for rows in [3, 1, 0, 2, 3] {
+        let input = &input[..rows * width.get()];
+        let expected: Vec<_> = input.chunks_exact(width.get()).flat_map(|features| {
+            weights.chunks_exact(width.get()).zip(&bias).map(move |(row, bias)| {
+                bias + row.iter().zip(features).map(|(a, b)| a * b).sum::<f32>()
+            })
+        }).collect();
+        assert_eq!(projection.project(input).unwrap(), expected);
+    }
+}
