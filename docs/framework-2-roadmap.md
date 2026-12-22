@@ -8,6 +8,10 @@ gemeinsamen Stand fest.
 
 ## Entwicklungsprioritäten
 
+Das [Codex-Goal für den Komplexitätsausbau](complexity-expansion-goal.md)
+beschreibt integrierte Aufgaben für Token und Baby-1 sowie die Kriterien
+für die nächsten Stufen.
+
 Das nächste Ziel ist ein nutzbares integriertes Modell pro Strang.
 Als Startwerte für den Entwicklungsaufwand gelten 50 % für Token,
 35 % für Sensory und 15 % für Math. Der Maßstab für die Verteilung
