@@ -4137,3 +4137,17 @@ erzeugten bytegleiche Modell- und Trainingsarchive. Die Laufzeit
 streute auf der parallel genutzten GPU. Alle 22 nativen
 Baby-1-Regressionstests bestanden gegen diesen Framework-Stand.
 [CUDA-Benchmark und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/e0b1e66/docs/benchmarks/scale-training.md#geb%C3%BCndelte-cuda-r%C3%BCckw%C3%A4rtsprojektion-im-segment-replay)
+
+### Variable Abruflänge und gelerntes Endtoken
+
+Eine begrenzte Greedy-Sitzung kann am gelernten Endtoken stoppen.
+Der Versuch trainierte Nutzlasten mit vier und sechs Symbolen.
+Trainings-, Validierungs- und Testgruppen blieben anhand der ersten
+drei Symbole getrennt. Bei sieben ungesehenen Nutzlasttokens und
+1.024 Fülltokens kopierte der geordnete Speicher bei vorgegebener
+Länge 19 von 72 Folgen exakt. Mit selbst gewähltem Endtoken gelang
+dies bei 6 von 72 Folgen. Backbone und fester Speicherabruf kamen
+in beiden Messungen auf null. Die drei Seeds wurden je Arm mit
+demselben Zieltokenbudget trainiert. Abrufmarker und Schreibmaske
+waren in dieser Aufgabe vorgegeben.
+[Versuch und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/e4548ed/docs/architecture-research.md#variable-abrufl%C3%A4nge-und-gelerntes-endtoken)
