@@ -430,7 +430,10 @@ Sie summiert die Kopfgradienten in Tokenreihenfolge und liefert beim
 Replay die Eingabegradienten. In gepaarten Trainingsmessungen halbierte
 sich die Updatezeit für Medium und sank bei Large von 18,774 auf
 8,639 Sekunden. Die Modell- und Trainingsarchive der Messpaare waren
-bytegleich. [Messprotokoll](https://github.com/SirGator/Nerva-Token/blob/2891cc4/docs/benchmarks/scale-training.md#cuda-ausgabekopf-beim-exakten-segmenttraining)
+bytegleich. Beim fortgesetzten 100-Mio.-Checkpoint sank die Updatezeit
+von 99,367 auf 40,379 Sekunden. Beide NERVA-Archive und das Referenzarchiv
+waren bytegleich. Die Validierungsauswahl für den größeren
+100-Mio.-Vergleich läuft. [Messprotokoll](https://github.com/SirGator/Nerva-Token/blob/ab3016c/docs/benchmarks/scale-training.md#cuda-ausgabekopf-beim-100-mio-checkpoint)
 
 Für F17 führt [`for_each_ordered`](../src/compute/parallel.rs) unabhängige
 Batch-Elemente in begrenzten Gruppen parallel aus. NERVA Token teilt die
