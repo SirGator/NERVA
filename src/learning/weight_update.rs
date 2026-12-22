@@ -1,11 +1,15 @@
 //! Weight publication policy, independent of pair timing and neuronal dynamics.
 use super::WeightBounds;
+use super::metaplasticity::LocalMetaplasticity;
 use crate::{core::NeuronRole, primitives::Weight};
 
 /// Independent fractions of proposed potentiation and depression.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "checkpoint", serde(try_from = "[f32; 2]", into = "[f32; 2]"))]
+#[cfg_attr(
+    feature = "checkpoint",
+    serde(try_from = "[f32; 2]", into = "[f32; 2]")
+)]
 pub struct PlasticityScale {
     potentiation: f32,
     depression: f32,
@@ -98,6 +102,48 @@ impl WeightContribution {
         match self {
             Self::PostsynapticRole { role, scale } if target == Some(role) => scale.scale(delta),
             _ => self.retain(delta),
+        }
+    }
+}
+
+// The first four tags and payloads are the previous WeightContribution wire format.
+#[derive(Clone, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
+pub(crate) enum ContributionPolicy {
+    #[default]
+    All,
+    PotentiatingOnly,
+    DepressingOnly,
+    PostsynapticRole {
+        role: NeuronRole,
+        scale: PlasticityScale,
+    },
+    Adaptive(LocalMetaplasticity),
+}
+
+impl From<WeightContribution> for ContributionPolicy {
+    fn from(filter: WeightContribution) -> Self {
+        match filter {
+            WeightContribution::All => Self::All,
+            WeightContribution::PotentiatingOnly => Self::PotentiatingOnly,
+            WeightContribution::DepressingOnly => Self::DepressingOnly,
+            WeightContribution::PostsynapticRole { role, scale } => {
+                Self::PostsynapticRole { role, scale }
+            }
+        }
+    }
+}
+
+impl ContributionPolicy {
+    pub(crate) const fn fixed(&self) -> WeightContribution {
+        match self {
+            Self::All | Self::Adaptive(_) => WeightContribution::All,
+            Self::PotentiatingOnly => WeightContribution::PotentiatingOnly,
+            Self::DepressingOnly => WeightContribution::DepressingOnly,
+            Self::PostsynapticRole { role, scale } => WeightContribution::PostsynapticRole {
+                role: *role,
+                scale: *scale,
+            },
         }
     }
 }

@@ -20,6 +20,8 @@ pub mod context_support;
 pub mod excitatory_utility;
 /// Per-neuron cellular and structural homeostasis.
 pub mod homeostasis;
+/// Local adaptation of learning gains.
+pub mod metaplasticity;
 /// Pair-based spike-timing-dependent plasticity.
 pub mod pair_stdp;
 /// Runtime-facing local plasticity trait.
@@ -45,6 +47,7 @@ pub use context_contact::ContextContact;
 pub use context_support::ContextSupport;
 pub use excitatory_utility::{ExcitatoryCausalUtility, ExcitatoryRecruitmentUtility};
 pub use homeostasis::{HomeostasisError, HomeostaticChange, LocalHomeostasis};
+pub use metaplasticity::{MetaplasticityConfig, MetaplasticityFactors};
 pub use pair_stdp::{PairStdp, PairStdpError, SubthresholdPlasticity, ThreeFactorConfig};
 pub use rule::{DelayedLearningUpdate, NoPlasticity, PlasticityRule};
 pub use sensory_trace::{SensoryTrace, SensoryTransition};

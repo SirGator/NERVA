@@ -19,9 +19,10 @@ use crate::{
 use super::{
     arrival_confirmation::{ArrivalConfirmation, ArrivalConfirmationConfig, ArrivalUpdate},
     bounds::{WeightBounds, WeightBoundsError},
+    metaplasticity::{LocalMetaplasticity, MetaplasticityConfig, MetaplasticityFactors},
     rule::{DelayedLearningUpdate, PlasticityRule},
     traces::{DecayingTrace, decay_value},
-    weight_update::{WeightContribution, WeightUpdateMode, publish},
+    weight_update::{ContributionPolicy, WeightContribution, WeightUpdateMode, publish},
 };
 
 /// Share of the pair window in which the kernel is tapered towards zero.
@@ -121,6 +122,8 @@ pub enum PairStdpError {
     InvalidArrivalConfirmation,
     /// The weight interval is not a valid non-negative magnitude interval.
     InvalidWeightBounds(WeightBoundsError),
+    /// Invalid metaplasticity configuration or an incompatible delayed rule.
+    InvalidMetaplasticity,
 }
 
 impl fmt::Display for PairStdpError {
@@ -149,7 +152,7 @@ pub struct PairStdp {
     subthreshold: Option<SubthresholdPlasticity>,
     #[cfg_attr(feature = "checkpoint", serde(default))]
     modulate_pair_steps: bool,
-    contribution: WeightContribution,
+    contribution: ContributionPolicy,
     weight_update_mode: WeightUpdateMode,
     a_plus: f32,
     a_minus: f32,
@@ -310,7 +313,7 @@ impl PairStdp {
             learning_signal_gain: 1.,
             subthreshold: None,
             modulate_pair_steps: false,
-            contribution: WeightContribution::All,
+            contribution: ContributionPolicy::All,
             weight_update_mode: WeightUpdateMode::DirectF32,
             a_plus: config.a_plus,
             a_minus: config.a_minus,
@@ -329,6 +332,9 @@ impl PairStdp {
     /// pair timing rule. The default constructor remains immediate Pair-STDP.
     pub fn with_three_factor(mut self, config: ThreeFactorConfig) -> Result<Self, PairStdpError> {
         config.validate()?;
+        if self.metaplasticity_config().is_some() {
+            return Err(PairStdpError::InvalidMetaplasticity);
+        }
         self.three_factor = Some(config);
         Ok(self)
     }
@@ -384,12 +390,46 @@ impl PairStdp {
 
     /// Select or scale requested weight contributions, before rounding or carry.
     pub fn with_contribution_filter(mut self, filter: WeightContribution) -> Self {
-        self.contribution = filter;
+        self.contribution = filter.into();
         self
     }
 
+    /// Returns the fixed filter. The adaptive mode has no separate fixed filter.
     pub const fn contribution_filter(&self) -> WeightContribution {
-        self.contribution
+        self.contribution.fixed()
+    }
+
+    /// Enable local gain adaptation while keeping immediate pair timing.
+    pub fn with_metaplasticity(
+        mut self,
+        config: MetaplasticityConfig,
+    ) -> Result<Self, PairStdpError> {
+        if self.three_factor.is_some() {
+            return Err(PairStdpError::InvalidMetaplasticity);
+        }
+        self.contribution = ContributionPolicy::Adaptive(
+            LocalMetaplasticity::new(config).map_err(|_| PairStdpError::InvalidMetaplasticity)?,
+        );
+        Ok(self)
+    }
+
+    pub fn metaplasticity_config(&self) -> Option<MetaplasticityConfig> {
+        match &self.contribution {
+            ContributionPolicy::Adaptive(state) => Some(state.config()),
+            _ => None,
+        }
+    }
+
+    pub fn metaplasticity_factors(
+        &self,
+        id: SynapseId,
+        post: &Neuron,
+        time: SimTime,
+    ) -> Option<MetaplasticityFactors> {
+        match &self.contribution {
+            ContributionPolicy::Adaptive(state) => state.factors(id, post, time),
+            _ => None,
+        }
     }
 
     /// Active delayed-learning parameters, or none on the original baseline.
@@ -424,11 +464,21 @@ impl PairStdp {
         Ok(())
     }
 
-    fn apply_weight_delta(&self, synapse: &mut Synapse, post: &Neuron, delta: f64) {
+    fn apply_weight_delta(
+        &mut self,
+        synapse: &mut Synapse,
+        post: &Neuron,
+        time: SimTime,
+        delta: f64,
+    ) {
+        let delta = match &mut self.contribution {
+            ContributionPolicy::Adaptive(state) => state.apply(synapse.id(), post, time, delta),
+            fixed => fixed.fixed().retain_for(delta, post.role()),
+        };
         let update = publish(
             synapse.weight,
             synapse.learning_weight_residual,
-            self.contribution.retain_for(delta, post.role()),
+            delta,
             self.bounds,
             self.weight_update_mode,
         );
@@ -436,7 +486,13 @@ impl PairStdp {
         synapse.learning_weight_residual = update.residual;
     }
 
-    fn apply_pair_delta(&self, synapse: &mut Synapse, post: &Neuron, time: SimTime, delta: f32) {
+    fn apply_pair_delta(
+        &mut self,
+        synapse: &mut Synapse,
+        post: &Neuron,
+        time: SimTime,
+        delta: f32,
+    ) {
         if let Some(config) = self.three_factor {
             self.advance_eligibility(synapse, post, time, true);
             synapse.learning_eligibility = (synapse.learning_eligibility + delta)
@@ -447,7 +503,7 @@ impl PairStdp {
             } else {
                 1.
             };
-            self.apply_weight_delta(synapse, post, f64::from(delta) * gain);
+            self.apply_weight_delta(synapse, post, time, f64::from(delta) * gain);
         }
     }
 
@@ -518,6 +574,9 @@ impl PairStdp {
         self.post_traces.clear();
         self.last_pre_spikes.clear();
         self.last_post_spikes.clear();
+        if let ContributionPolicy::Adaptive(state) = &mut self.contribution {
+            state.clear();
+        }
         self.on_learning_disabled();
         if let Some(state) = &mut self.rate_correction {
             state.pre.clear();
@@ -646,7 +705,9 @@ impl PlasticityRule for PairStdp {
         } else {
             0.
         };
-        let unrounded_delta = self.contribution.retain_for(unfiltered_delta, post.role());
+        let unrounded_delta = self
+            .contribution_filter()
+            .retain_for(unfiltered_delta, post.role());
         let publication = if apply_weight {
             publish(
                 synapse.weight,
@@ -696,6 +757,9 @@ impl PlasticityRule for PairStdp {
 
     fn on_synapse_removed(&mut self, synapse_id: SynapseId) {
         self.last_pre_spikes.remove(&synapse_id);
+        if let ContributionPolicy::Adaptive(state) = &mut self.contribution {
+            state.remove_synapse(synapse_id);
+        }
         if let Some(state) = &mut self.arrival_confirmation {
             state.remove_synapse(synapse_id);
         }
@@ -719,6 +783,9 @@ impl PlasticityRule for PairStdp {
     }
 
     fn on_neuron_removed(&mut self, neuron_id: NeuronId) {
+        if let ContributionPolicy::Adaptive(state) = &mut self.contribution {
+            state.remove_neuron(neuron_id);
+        }
         if let Some(state) = &mut self.arrival_confirmation {
             state.remove_neuron(neuron_id);
         }
@@ -736,7 +803,7 @@ impl PlasticityRule for PairStdp {
                 ArrivalUpdate::Unrelated => {}
                 ArrivalUpdate::Recorded => return,
                 ArrivalUpdate::WeightDelta(delta) => {
-                    self.apply_weight_delta(synapse, post, f64::from(delta));
+                    self.apply_weight_delta(synapse, post, time, f64::from(delta));
                     return;
                 }
             }
@@ -855,6 +922,9 @@ impl PlasticityRule for PairStdp {
         // Recording is idempotent for a given neuron and timestamp, while every
         // locally supplied incoming synapse receives its own LTP update above.
         if self.last_post_spikes.get(&neuron_id) != Some(&time) {
+            if let ContributionPolicy::Adaptive(state) = &mut self.contribution {
+                state.record_spike(neuron, time);
+            }
             self.post_traces
                 .entry(neuron_id)
                 .or_insert_with(|| DecayingTrace::new(time))
@@ -1046,7 +1116,10 @@ mod tests {
             let mut edge = synapse(10, 0.5);
             rule.on_pre_arrival(&mut edge, &post, SimTime(100));
             rule.on_post_spike(&post, std::slice::from_mut(&mut edge), SimTime(150));
-            close(edge.weight().get(), soft_weight(0.5, 0.2 * (-0.5_f32).exp(), 0.2, 0.8));
+            close(
+                edge.weight().get(),
+                soft_weight(0.5, 0.2 * (-0.5_f32).exp(), 0.2, 0.8),
+            );
         }
     }
 
@@ -1059,12 +1132,13 @@ mod tests {
             .unwrap()
             .with_learning_signal_override(1.0)
             .unwrap();
-        let scoped = native.clone().with_contribution_filter(
-            WeightContribution::PostsynapticRole {
-                role: NeuronRole::Motor,
-                scale: PlasticityScale::new(1.0, 0.25).unwrap(),
-            },
-        );
+        let scoped =
+            native
+                .clone()
+                .with_contribution_filter(WeightContribution::PostsynapticRole {
+                    role: NeuronRole::Motor,
+                    scale: PlasticityScale::new(1.0, 0.25).unwrap(),
+                });
         let post = neuron_with_role(2, Some(NeuronRole::Motor));
         let mut edge = synapse(10, 0.5);
         edge.learning_eligibility = -0.5;
@@ -1079,6 +1153,89 @@ mod tests {
         assert_eq!(after.unrounded_delta, 0.25 * before.unrounded_delta);
         assert_eq!(after.unfiltered_delta, before.unfiltered_delta);
         assert_eq!(after.decayed_tag, before.decayed_tag);
+    }
+
+    #[test]
+    fn metaplasticity_consolidates_repeated_proposals_and_reacts_locally_to_change() {
+        use crate::{core::NeuronRole, learning::PlasticityScale};
+
+        let setup = MetaplasticityConfig {
+            role: NeuronRole::Motor,
+            floor: PlasticityScale::new(0.25, 0.125).unwrap(),
+            ceiling: PlasticityScale::new(1.0, 0.5).unwrap(),
+            regional: PlasticityScale::new(0.5, 0.5).unwrap(),
+            adaptation: 0.5,
+            reference_step: 0.125,
+            firing_tau_us: 1_000_000.0,
+            firing_target_hz: 0.5,
+        };
+        let mut rule = PairStdp::new(&config()).with_metaplasticity(setup).unwrap();
+        let post = neuron_with_role(2, Some(NeuronRole::Motor));
+        let mut first = synapse(10, 0.5);
+        let second = synapse(11, 0.5);
+        rule.apply_weight_delta(&mut first, &post, SimTime(1), -0.03125);
+        close(
+            first.weight().get(),
+            soft_weight(0.5, -0.03125 * 0.25, 0.2, 0.8),
+        );
+        for now in 2..18 {
+            rule.apply_weight_delta(&mut first, &post, SimTime(now), -0.03125);
+        }
+        let settled = rule
+            .metaplasticity_factors(first.id(), &post, SimTime(18))
+            .unwrap();
+        assert!(<[f32; 2]>::from(settled.synapse)[1] < 0.126);
+        assert_eq!(<[f32; 2]>::from(settled.synapse)[0], 1.0);
+        rule.apply_weight_delta(&mut first, &post, SimTime(18), -0.125);
+        let changed = rule
+            .metaplasticity_factors(first.id(), &post, SimTime(18))
+            .unwrap();
+        assert!(<[f32; 2]>::from(changed.synapse)[1] > 0.25);
+        assert_eq!(
+            rule.metaplasticity_factors(second.id(), &post, SimTime(18))
+                .unwrap()
+                .synapse,
+            setup.ceiling
+        );
+
+        rule.on_post_spike(&post, &mut [], SimTime(20));
+        rule.on_post_spike(&post, &mut [], SimTime(20));
+        let active = rule
+            .metaplasticity_factors(first.id(), &post, SimTime(20))
+            .unwrap();
+        assert_eq!(active.neuron, PlasticityScale::new(0.5, 0.5).unwrap());
+        assert_eq!(
+            active.effective(),
+            active
+                .synapse
+                .compose(active.neuron)
+                .compose(setup.regional)
+        );
+        assert_eq!(
+            rule.metaplasticity_factors(second.id(), &post, SimTime(20))
+                .unwrap()
+                .neuron,
+            active.neuron
+        );
+
+        rule.on_synapse_removed(first.id());
+        assert_eq!(
+            rule.metaplasticity_factors(first.id(), &post, SimTime(20))
+                .unwrap()
+                .synapse,
+            setup.ceiling
+        );
+        rule.on_neuron_removed(post.id());
+        assert_eq!(
+            rule.metaplasticity_factors(second.id(), &post, SimTime(20))
+                .unwrap()
+                .neuron,
+            PlasticityScale::new(1.0, 1.0).unwrap()
+        );
+        assert!(
+            rule.with_three_factor(ThreeFactorConfig::default())
+                .is_err()
+        );
     }
 
     #[test]
