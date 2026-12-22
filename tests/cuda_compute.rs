@@ -1027,10 +1027,15 @@ fn affine_projection_preserves_rows_across_batch_sizes() {
         &input[..2 * width.get()], &seed[..2 * bias.len()], &[1, 1],
     ).is_err());
     let mut expected = vec![0.0; capacity.get() * weights.len()];
+    let mut backward = gpu.prepare_projection(&weights, &bias, width, capacity).unwrap();
     for slots in [&[2, 0][..], &[1][..], &[2, 1][..], &[][..]] {
         let input = &input[..slots.len() * width.get()];
         let seed = &seed[..slots.len() * bias.len()];
         projection.accumulate_weight_gradients(input, seed, slots).unwrap();
+        assert_eq!(
+            backward.backward(input, seed, slots).unwrap(),
+            projection.input_gradients(seed).unwrap(),
+        );
         for ((&slot, features), derivatives) in slots.iter()
             .zip(input.chunks_exact(width.get())).zip(seed.chunks_exact(bias.len()))
         {
@@ -1043,6 +1048,7 @@ fn affine_projection_preserves_rows_across_batch_sizes() {
             }
         }
         assert_eq!(projection.weight_gradients().unwrap().unwrap(), expected);
+        assert_eq!(backward.weight_gradients().unwrap().unwrap(), expected);
     }
 
 }

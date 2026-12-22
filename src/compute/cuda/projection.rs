@@ -115,10 +115,14 @@ impl CudaProjection {
         if rows == 0 {
             return Ok(Vec::new());
         }
-        let count = rows * self.width;
         self.stream
             .memcpy_htod(seed, &mut self.output.slice_mut(..seed.len()))
             .map_err(|error| failure("projection seed upload", error))?;
+        self.input_gradients_from_uploaded_seed(rows)
+    }
+
+    fn input_gradients_from_uploaded_seed(&mut self, rows: u32) -> Result<Vec<f32>, ComputeError> {
+        let count = rows * self.width;
         let mut launch = self.stream.launch_builder(&self.input_gradient_kernel);
         launch
             .arg(&self.weights)
@@ -212,6 +216,21 @@ impl CudaProjection {
                     .map_err(|error| failure("projection weight gradient download", error))
             })
             .transpose()
+    }
+
+    /// Accumulates weight gradients and returns input gradients for the same
+    /// rows. The output-gradient rows are uploaded only once.
+    pub fn backward(
+        &mut self,
+        input: &[f32],
+        seed: &[f32],
+        slots: &[usize],
+    ) -> Result<Vec<f32>, ComputeError> {
+        self.accumulate_weight_gradients(input, seed, slots)?;
+        if slots.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.input_gradients_from_uploaded_seed(slots.len() as u32)
     }
 
     fn validate_rows(&self, values: &[f32], width: u32) -> Result<u32, ComputeError> {
