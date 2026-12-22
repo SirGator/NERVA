@@ -4606,3 +4606,27 @@ Vergleich mit Seed 54 steigerte die Nutzungshemmung
 die Klickzahl über 1.200 Fenster von 142 auf 425.
 Gleichzeitig sank die Zahl der wirksamen Ortsänderungen
 von 1.165 auf 855. [Gastlauf](https://github.com/SirGator/NERVA_Modell/blob/daca504/research/SENSORY_DESKTOP_RESEARCH.md#vollst%C3%A4ndiger-120-sekunden-block-und-dosierte-motorprobe) · [Physischer Vergleich](https://github.com/SirGator/NERVA_Modell/blob/daca504/research/observatory/DESKTOP_MOTOR.md#lokale-nutzungshemmung-f%C3%BCr-klicks-und-radaktionen)
+
+Im vollständigen physischen Vergleich nahm die Vielfalt
+in beiden Seeds zu (341 auf 447 und 356 auf 527 Muster).
+Die Klickhäufigkeit und die Zahl wirksamer Zeigerbewegungen
+änderten sich je nach Seed in unterschiedliche Richtungen.
+[Beide Gerätevergleiche](https://github.com/SirGator/NERVA_Modell/blob/a39a754/research/observatory/DESKTOP_MOTOR.md#lokale-nutzungshemmung-f%C3%BCr-klicks-und-radaktionen)
+
+Der Vergleich derselben Bilder in zwei gesicherten
+Modellzuständen zeigte, dass sowohl die Szene als auch der
+fortgeschriebene Zustand zur motorischen Stille beitrugen.
+Motorische Homöostase mit Eingangs-Sollwert 35 und einer
+Eigenstromgrenze von null erzeugte im späten Modellzustand
+62 aktive Fenster beim gehaltenen Abmeldedialog. Bei 50
+und beim schwarzen Kontrollbild blieb die Ausgabe aus.
+Die Motorgewichte blieben im Replay erhalten. Die Wirkung
+bei physischer Rückkopplung bleibt offen.
+[Szenenvergleich und lokale Regel](https://github.com/SirGator/NERVA_Modell/blob/a39a754/research/SENSORY_DESKTOP_RESEARCH.md#szenenwechsel-und-motorische-erregbarkeit-nach-l%C3%A4ngerer-stille)
+
+Für die exakte lokale Regel zeigt Lean, dass eine leise
+Zelle bei zu geringem Eingang ihren Eigenstrom erhält.
+Bei ausreichendem Eingang, positiver Anpassungsrate und
+negativem Eigenstrom nähert ein Wartungsschritt den Strom
+der Null, wenn sie als Obergrenze eingestellt ist.
+[Formale Bedingungen](https://github.com/SirGator/NERVA_Math/commit/bb8d248)
