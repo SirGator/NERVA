@@ -3593,3 +3593,35 @@ Positionsalternation und verringerte die Zahl
 sichtbarer Funktionsaufrufe von 1.036 auf drei.
 Die Wirkung bis zur Explorationsgrenze bleibt offen.
 [Stationäre Schleifen und native Hemmung](https://github.com/SirGator/NERVA_Modell/blob/6a3b07e/research/baby1_workbench/LONG_RUN.md)
+
+### Gemeinsamer Stand nach dem Medium-Replikat und der Baby-1-Modellstunde
+
+Medium erzielte in zwei Seeds auf beiden Testbüchern
+einen niedrigeren Verlust als der jeweilige Transformer.
+Im Stichprobentest von Seed 37 verfehlten beide Modelle
+alle 24 erwarteten Erstwörter. Large lag bei 327.680
+Trainingsübergängen auf beiden Büchern hinter dem
+Transformer und der Bigramm-Referenz. Die gepaarte
+Large-Fortsetzung übernahm den neueren CUDA-Build am
+gespeicherten Checkpoint. Modell- und Trainingsarchiv
+des NERVA-Kandidaten wurden dabei bytegenau reproduziert.
+[Medium-Replikat und CUDA-Übergabe](https://github.com/SirGator/Nerva-Token/blob/025eb47/docs/benchmarks/scale-training.md)
+[Large-Testverluste](https://github.com/SirGator/Nerva-Token/blob/e72a591/docs/benchmarks/scale-training.md)
+
+Die Kontrolle mit kaltem Präfix ergänzt den gepaarten
+Medium-Gedächtnisvergleich. Sie variiert den Startzustand
+während des Readout-Trainings bei gleichen Zielübergängen.
+Die Auswertung nutzt identische Testpositionen über
+drei Historienlängen.
+[Versuchsaufbau der Präfixkontrolle](https://github.com/SirGator/Nerva-Token/blob/a3b70d9/docs/benchmarks/scale-training.md)
+
+Baby-1 und beide Kontrollen schlossen eine Modellstunde
+ab. In den 50 Minuten nach der Exploration rief der
+plastische Arm keine Funktion auf. Der eingefrorene Arm
+blieb ebenfalls bei null. Der Zufallsarm erreichte
+15.001 Aufrufe und rief alle zwölf zuvor beobachteten
+Funktionen erneut auf. Das Wiederverwendungsziel bleibt
+offen. Alle drei Arme setzten von ihren Stunden-Snapshots
+zum Sechs-Stunden-Messpunkt fort.
+[Stundenvergleich](https://github.com/SirGator/NERVA_Modell/blob/2a0af8b/research/baby1_workbench/LONG_RUN.md)
+[Fortsetzung aus den Snapshots](https://github.com/SirGator/NERVA_Modell/blob/a97f078/research/baby1_workbench/LONG_RUN.md)
