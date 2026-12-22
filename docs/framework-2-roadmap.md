@@ -4640,11 +4640,24 @@ und die Startpixel waren gleich. Beide Kamerafolgen ergaben
 im Replay bytegleiche Endcheckpoints. Die Probe belegt eine
 kurzfristige Reaktivierung unter physischer Rückkopplung.
 Der Nutzen für kontinuierliches Lernen bleibt offen.
-[Physische Motorprobe](https://github.com/SirGator/NERVA_Modell/blob/ec81b63/research/SENSORY_DESKTOP_RESEARCH.md#motorische-hom%C3%B6ostase-mit-realer-desktop-r%C3%BCckkopplung)
+Im ersten Arm des Minutenvergleichs mit Sollwert 35 und
+eingefrorenen Gewichten blieben 1.184 von 1.200 Fenstern
+aktiv. Der längere Gegenarm mit Sollwert 50 läuft.
+[Physische Motorproben](https://github.com/SirGator/NERVA_Modell/blob/96c775f/research/SENSORY_DESKTOP_RESEARCH.md#motorische-hom%C3%B6ostase-mit-realer-desktop-r%C3%BCckkopplung)
 
-Die halbierte motorische LTD erhöhte bei Seed 54 nach einer
-physischen Modellminute die Motorgewichtssumme von 90,544
-auf 130,004. Die Zahl verschiedener Handlungsmuster sank
-von 547 auf 280. Die weitere Prüfung umfasst einen zweiten
-Seed und die adaptive Variante.
-[Physische Plastizitätsprobe](https://github.com/SirGator/NERVA_Modell/blob/ec81b63/research/SENSORY_DESKTOP_RESEARCH.md#feste-motorische-ltd-im-ersten-gepaarten-gastlauf)
+Die halbierte motorische LTD erhöhte nach je einer physischen
+Modellminute die Motorgewichtssumme in beiden Netzstarts.
+Die Zahl verschiedener Handlungsmuster sank von 547 auf
+280 und von 583 auf 342. Die adaptive Variante wird im Gast
+überprüft.
+[Beide Plastizitätsproben](https://github.com/SirGator/NERVA_Modell/blob/96c775f/research/SENSORY_DESKTOP_RESEARCH.md#feste-motorische-ltd-in-zwei-gepaarten-gastl%C3%A4ufen)
+
+Die motorische Rückkopplungsprobe unterstützt jetzt die
+bereits aktive lokale STDP-Regel bei fester Topologie.
+Im kontrollierten Replay erzeugte der Lernarm bei Sollwert 35
+in 147 von 160 Fenstern Befehle. Bei Sollwert 50 blieb er
+stumm. Ein Neustart nach Fenster 80 erhielt im Lernarm die
+identische Befehlsfolge und den identischen Endzustand.
+Der Gastversuch mit aktiver Lernregel und fortgesetzten
+Wartungsuhren ist als Folgeexperiment vorbereitet.
+[Lernvergleich und Checkpoint-Test](https://github.com/SirGator/NERVA_Modell/blob/6ee92ad/research/SENSORY_DESKTOP_RESEARCH.md#motorische-hom%C3%B6ostase-mit-aktivem-lokalem-lernen)
