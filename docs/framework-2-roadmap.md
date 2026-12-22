@@ -3766,3 +3766,32 @@ Quellgate-Optimierung nochmals von 12,441 auf
 A/B-Paare am Checkpoint bei Update 1.536.
 Alle sechs Ergebnistabellen blieben byteidentisch.
 Elf Routingtests bestanden.
+
+### Skalierung und Zielverhalten in den integrierten Läufen
+
+- **Token Medium.** Nach 2.097.152 Trainingsübergängen lag Seed 91
+  auf beiden zurückgehaltenen Auszügen vor dem parametergleichen
+  Transformer. Die verblindete Stichprobe enthielt drei
+  verständliche NERVA-Teilpassagen und keine zusammenhängende
+  Fortsetzung. Die gepaarte Fortsetzung auf 8.192 Updates
+  hat beide Archive bei Update 4.096 übernommen.
+  [Loss und Generierungsprüfung](https://github.com/SirGator/Nerva-Token/blob/dccbb28/docs/benchmarks/scale-training.md)
+- **Token Large.** Nach 524.288 Trainingsübergängen lag Seed 17
+  auf beiden Auszügen hinter der parametergleichen Referenz.
+  Der Rückstand wuchs gegenüber dem vorigen Checkpoint.
+  Die verblindete Stichprobe ergab bei beiden Modellen null
+  Punkte für Verständlichkeit und Zusammenhang.
+  [Large-Vergleich](https://github.com/SirGator/Nerva-Token/blob/52c49eb/docs/benchmarks/scale-training.md)
+- **Sensory.** Der gepaarte Zieltextversuch unterscheidet sichtbare
+  Funktionsaufrufe, exakte Zielsendungen und wiederhergestellte
+  Zielsendungen. Zwischen Modellminute vier und sechs blieb der
+  plastische Arm an der Positionsgrenze. Der Zufallsarm sendete
+  den Zieltext einmal. Die vollständige Zielsequenz wurde in
+  diesem Intervall in keinem der drei Arme beobachtet.
+  [Baby-1-Zieltextversuch](https://github.com/SirGator/NERVA_Modell/blob/9a0395e/research/baby1_workbench/LONG_RUN.md)
+- **Math.** Für ein festes inklusives Motor-Quorumsfenster
+  formalisiert Lean die Trennbarkeit aufgezeichneter, klassifizierter
+  Ereignisse. Eine passende Schwelle existiert genau dann, wenn
+  zwischen dem spätesten gewünschten Ereignis und dem frühesten
+  unerwünschten Ereignis eine strikte Lücke besteht.
+  [Lean-Beweis](https://github.com/SirGator/NERVA_Math/blob/0d6dd57/research/lean/Research/ActionChoice/QuorumWindow.lean)
