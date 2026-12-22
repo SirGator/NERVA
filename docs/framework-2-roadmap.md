@@ -3365,10 +3365,15 @@ deaktivierter Leerlaufabschaltung in Xorg und ohne
 die beiden zuvor geprüften Energie- und Sperrdienste.
 Die Aktionsfreigabe prüft weiterhin die aktive
 Gastoberfläche. Ein VM-Funktionstest mit Neustart
-bei Schritt 12 erreichte Schritt 24. Die neue
-Leerlaufprobe läuft über die bisher auffällige
-600-Sekunden-Marke hinaus.
-[Startkonfiguration und VM-Prüfung](https://github.com/SirGator/NERVA_Modell/blob/bdc778a/research/baby1_workbench/LONG_RUN.md)
+bei Schritt 12 erreichte Schritt 24. Die
+Leerlaufprobe im frischen Gast lieferte gültige
+Bilder an allen Messpunkten bis Sekunde 720.
+Daraufhin startete der Vergleich von Losregel und
+Motoranpassung in zwei frischen Gästen mit derselben
+Gastkonfiguration. Beide Arme laufen für Seed 90602
+bis zum gemeinsamen Explorationsendpunkt bei
+25.000 Schritten.
+[Startkonfiguration und VM-Prüfung](https://github.com/SirGator/NERVA_Modell/blob/aa561d4/research/baby1_workbench/LONG_RUN.md)
 
 Der gepaarte Small-Fortsetzungslauf ab Update 8.192
 prüfte die Zustandsweitergabe zwischen BPTT-Abschnitten.
