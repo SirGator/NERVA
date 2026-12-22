@@ -3703,3 +3703,25 @@ je fünfmal. Die vollständige Folge mit
 Wiederherstellung blieb in allen Armen offen.
 [Motorschwellenvergleich](https://github.com/SirGator/NERVA_Modell/blob/d80f82f/research/baby1_workbench/LONG_RUN.md)
 [Zieltextversuche](https://github.com/SirGator/NERVA_Modell/blob/dbb8833/research/baby1_workbench/LONG_RUN.md)
+
+### Regressionen für CUDA-Projektion und Zustandsverarbeitung
+
+Auf dem veröffentlichten Quellstand von NERVA
+`2af6f4a` und NERVA Token `c706917` bestanden
+alle 13 CUDA-Integrationstests des Frameworks.
+Das Token-Repository bestand 115 reguläre Tests
+mit CUDA- und Checkpoint-Features sowie alle
+sechs separat ausgeführten GPU-Tests. Diese
+prüfen unter anderem Trainingscheckpoint-Replay,
+kompakte Archive und Attention auf CUDA. Der
+Teststand wurde für Quellcode, Tests und Beispiele
+gegen die beiden Git-Stände abgeglichen.
+
+In NERVA Math `2cd3cb4` baute das Modul
+`Token.Memory.InputSensitivity` erfolgreich.
+Das Lean-Prüfprogramm zur begrenzten
+Sensory-Interventionsregel akzeptierte sieben
+aufgezeichnete Entscheidungen mit einer
+Intervention. Die Prüfung umfasst die
+formalisierte Regel und den zugehörigen
+Replay, keine Aussage zum Lernerfolg in der VM.
