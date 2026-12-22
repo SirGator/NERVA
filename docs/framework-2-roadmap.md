@@ -4210,3 +4210,26 @@ verwendeten Funktionen sank bei Motorregulation von sieben auf
 zwei gegenüber der festen Anordnung. Alle 972 Entscheidungen
 der verschobenen Läufe wurden aus den Bilddaten exakt wiederholt.
 [Versuch und Kontrollen](https://github.com/SirGator/NERVA_Modell/blob/5a728c3/research/baby1_workbench/README.md#funktionsfelder-an-neuen-positionen)
+
+### Geräteauswahl und lokale Quellen im regulären Debian-Gast
+
+Die erste freie Desktop-Sitzung wurde am gemeinsamen Gast- und
+Modellcheckpoint fortgesetzt. Alle 24 weiteren Motorentscheidungen
+waren im nativen Replay gleich. Eine getrennte Maus- und
+Tastaturauslese hebt die geräteübergreifende Konkurrenz auf, ohne
+die Zählung oder den zeitlichen Vergleich innerhalb eines Geräts
+zu ändern. Bei pixelgleichem Start ergaben sich in 64 Fenstern 24
+tatsächliche Zeigerpositionsänderungen mit lokaler Plastizität und
+12 im eingefrorenen Arm. Mit gemeinsamer Auslese waren es null.
+Die Öffnung des Aufgabenblatts und der Abschluss des Auftrags
+blieben in dieser Kurzprobe offen.
+[Physische Motorprüfung](https://github.com/SirGator/NERVA_Modell/blob/b769db1/research/observatory/DESKTOP_MOTOR.md) · [Lean-Auswahlregel](https://github.com/SirGator/NERVA_Math/commit/de6db9a)
+
+Der reguläre Sensory-Gast kann lokale Quellen als
+schreibgeschütztes Medium bereitstellen. Die physische
+Operatorprobe öffnete das Medium in Thunar und bestätigte
+sichtbare Inhalte in LibreOffice Writer und Firefox. Der
+Beobachtungslauf verifiziert den Nur-Lese-Status und bindet
+die Quellenprüfsumme an die gemeinsame Fortsetzung von
+Gast und Modell.
+[Quellenprofil und Ergebnis](https://github.com/SirGator/NERVA_Modell/blob/fa569b5/research/SENSORY_DESKTOP_RESEARCH.md#maus-tastatur-und-lokale-quellen)
