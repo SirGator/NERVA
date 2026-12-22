@@ -96,6 +96,10 @@ impl StepState {
         &self.gates
     }
 
+    pub(super) fn set_gates(&mut self, gates: Vec<f32>) {
+        self.gates = gates;
+    }
+
     /// Largest absolute output change of the last executed step.
     pub fn max_output_delta(&self) -> f32 {
         self.outputs

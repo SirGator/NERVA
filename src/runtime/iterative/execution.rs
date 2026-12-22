@@ -10,7 +10,7 @@
 //! Both modes share the graph, the neuron records and the numerical backend;
 //! they differ only in how time and signals are organised.
 
-use std::{collections::BTreeMap, error::Error, fmt, sync::Arc};
+use std::{collections::BTreeMap, error::Error, fmt, num::NonZeroUsize, sync::Arc};
 
 use crate::{
     compute::{ComputeBackend, ComputeError, CpuCompute, DenseNeuronBatch, FlatNeuronInputs},
@@ -573,6 +573,12 @@ impl IterativeExecution {
         self.controller = HaltingController::new(config)?;
         self.config.halting = config;
         Ok(())
+    }
+
+    /// Recompute gates with a different incoming-edge budget at the current state.
+    pub fn set_incoming_budget(&mut self, budget: Option<NonZeroUsize>) {
+        self.config.routing.incoming_budget = budget;
+        self.state.set_gates(self.edges.gates(&self.config.routing, self.state.outputs()));
     }
 
     /// Installs or removes the early-stopping scorer of learned halting.

@@ -980,3 +980,29 @@ fn continuous_graph_biases_and_weights_train_in_a_materialized_plan() {
         .unwrap();
     assert!(evaluate(&updated).0 < before);
 }
+
+#[test]
+fn changing_incoming_budget_recomputes_gates_without_changing_activity() {
+    use std::num::NonZeroUsize;
+    use nerva::core::continuous::ContinuousParams;
+    let mut network = Network::new();
+    for id in 1..=3 {
+        network.add_neuron(neuron(id, Polarity::Excitatory)).unwrap();
+    }
+    for (id, from, to) in [(1, 1, 3), (2, 2, 3)] {
+        network.add_synapse(synapse(id, from, to)).unwrap();
+    }
+    let mut runtime = IterativeExecution::new_continuous(network, config(1), ContinuousParams::default()).unwrap();
+    runtime.run(&[(NeuronId(1), 0.4)]).unwrap();
+    let time = runtime.state().time();
+    let outputs = runtime.outputs().to_vec();
+    let full_gates = runtime.gates().to_vec();
+    runtime.set_incoming_budget(Some(NonZeroUsize::MIN));
+    assert_eq!(runtime.state().time(), time);
+    assert_eq!(runtime.outputs(), outputs);
+    assert_eq!(runtime.gates().iter().filter(|&&gate| gate > 0.0).count(), 1);
+    let routed = runtime.run(&[(NeuronId(1), 0.4)]).unwrap();
+    assert_eq!(routed.step_reports[0].aggregated_edges, 1);
+    runtime.set_incoming_budget(None);
+    assert_eq!(runtime.gates(), full_gates);
+}
