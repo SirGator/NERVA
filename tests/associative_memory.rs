@@ -306,6 +306,74 @@ fn delta_write_contracts_state_differences_under_shared_writes() {
 }
 
 #[test]
+fn gated_writes_preserve_state_at_zero_and_match_one_at_full_strength() {
+    use nerva::framework::mechanism::{AssociativeWriteRule, GatedAssociativeInput, GatedAssociativeMemory};
+
+    let width = NonZeroUsize::MIN;
+    let base = LinearAssociativeMemory::new(width, width, 0.6).unwrap()
+        .with_write_rule(AssociativeWriteRule::Delta);
+    let controlled = GatedAssociativeMemory(base);
+    let initial = base.initial_state().unwrap();
+    let (_, state) = base.transition(&request(&[1.0], Some((&[1.0], &[2.0]))), &initial).unwrap();
+    let candidate = request(&[1.0], Some((&[1.0], &[-5.0])));
+    let mut input = GatedAssociativeInput { association: candidate, strength: Some(0.0) };
+    let (unchanged, shared) = controlled.transition(&input, &state).unwrap();
+    assert_eq!(unchanged, [1.0]);
+    assert!(std::ptr::eq(shared.as_ref(), state.as_ref()));
+    input.strength = Some(1.0);
+    let (full, expected) = base.transition(&input.association, &state).unwrap();
+    let (actual, updated) = controlled.transition(&input, &state).unwrap();
+    assert_eq!(actual, full);
+    assert_eq!(updated.as_ref(), expected.as_ref());
+    input.strength = Some(0.25);
+    let quarter = controlled.transition(&input, &state).unwrap().0[0];
+    assert!((quarter - (0.75 * unchanged[0] + 0.25 * full[0])).abs() < 1e-6);
+    input.strength = Some(f32::NAN);
+    assert_eq!(controlled.transition(&input, &state).unwrap_err(), MemoryError::InvalidWriteStrength);
+}
+
+#[test]
+fn gated_additive_and_delta_pullbacks_match_centered_differences() {
+    use nerva::framework::mechanism::{
+        AssociativeWriteRule, DifferentiableMechanism, GatedAssociativeInput, GatedAssociativeMemory,
+    };
+
+    let width = NonZeroUsize::MIN;
+    let base = LinearAssociativeMemory::new(width, width, 1.0).unwrap();
+    let initial = base.initial_state().unwrap();
+    for rule in [AssociativeWriteRule::Additive, AssociativeWriteRule::Delta] {
+        let evaluate = |[prior, retention, key, value, query, strength]: [f32; 6]| {
+            let (_, state) = base.transition(&request(&[0.0], Some((&[1.0], &[prior]))), &initial).unwrap();
+            let memory = GatedAssociativeMemory(LinearAssociativeMemory::new(width, width, retention)
+                .unwrap().with_write_rule(rule));
+            let input = GatedAssociativeInput {
+                association: request(&[query], Some((&[key], &[value]))),
+                strength: Some(strength),
+            };
+            let (output, next) = memory.transition(&input, &state).unwrap();
+            let gradient = memory.backward(&input, &state, &[0.6], &[0.7]).unwrap();
+            let write = gradient.association.write.unwrap();
+            (
+                0.6 * output[0] + 0.7 * next.as_ref()[0],
+                [
+                    gradient.association.previous_state[0], write.retention,
+                    write.key[0], write.value[0], gradient.association.query[0], gradient.strength,
+                ],
+            )
+        };
+        let inputs = [0.83, 0.58, -0.75, 1.2, 0.4, 0.37];
+        let (_, analytic) = evaluate(inputs);
+        for (index, expected) in analytic.into_iter().enumerate() {
+            let (mut plus, mut minus) = (inputs, inputs);
+            plus[index] += 0.001;
+            minus[index] -= 0.001;
+            let numeric = (evaluate(plus).0 - evaluate(minus).0) / (plus[index] - minus[index]);
+            assert!((numeric - expected).abs() < 0.0002, "{rule:?}, {index}: {numeric} vs {expected}");
+        }
+    }
+}
+
+#[test]
 fn block_mean_collisions_survive_normalization_on_a_fixed_memory() {
     use nerva::framework::mechanism::BlockMean;
 

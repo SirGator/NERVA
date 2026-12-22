@@ -34,6 +34,7 @@ pub enum AssociativeWriteRule {
 /// A fixed-size linear associative memory. A read returns the product
 /// of the updated matrix and the query. Without a write the query uses
 /// the previous matrix unchanged.
+#[derive(Clone, Copy)]
 pub struct LinearAssociativeMemory {
     key_width: NonZeroUsize,
     value_width: NonZeroUsize,
@@ -114,10 +115,18 @@ impl LinearAssociativeMemory {
         &self,
         association: &KeyValueRow,
         state: &AssociativeState,
+        strength: f64,
     ) -> Result<AssociativeState, MemoryError> {
         validate_row(&association.key, self.key_width.get())?;
         validate_row(&association.value, self.value_width.get())?;
-        let retention = f64::from(self.retention);
+        if strength == 0.0 {
+            return Ok(state.clone());
+        }
+        let retention = if strength == 1.0 {
+            f64::from(self.retention)
+        } else {
+            (1.0 - strength) + strength * f64::from(self.retention)
+        };
         let mut next = Vec::with_capacity(self.state_width);
         let divisor = self.write_divisor(&association.key);
         for (&value, previous) in association
@@ -125,13 +134,48 @@ impl LinearAssociativeMemory {
             .iter()
             .zip(state.0.chunks_exact(self.key_width.get()))
         {
-            let write = self.write_coefficient(value, &association.key, previous, divisor);
+            let write = strength * self.write_coefficient(value, &association.key, previous, divisor);
             for (&key, &coefficient) in association.key.iter().zip(previous) {
                 let updated = retention.mul_add(f64::from(coefficient), write * f64::from(key));
                 next.push(finite_f32(updated)?);
             }
         }
         Ok(AssociativeState(next.into()))
+    }
+
+    fn transition_with_strength(
+        &self,
+        input: &AssociativeInput,
+        state: &AssociativeState,
+        strength: f64,
+    ) -> Result<(Vec<f32>, AssociativeState), MemoryError> {
+        if !(0.0..=1.0).contains(&strength) {
+            return Err(MemoryError::InvalidWriteStrength);
+        }
+        validate_row(&input.query, self.key_width.get())?;
+        if state.0.len() != self.state_width {
+            return Err(MemoryError::StateWidth {
+                expected: self.state_width,
+                actual: state.0.len(),
+            });
+        }
+        let next = match &input.write {
+            Some(association) => self.write(association, state, strength)?,
+            None => state.clone(),
+        };
+        let output = next
+            .0
+            .chunks_exact(self.key_width.get())
+            .map(|row| {
+                let sum = row
+                    .iter()
+                    .zip(&input.query)
+                    .map(|(&coefficient, &query)| f64::from(coefficient) * f64::from(query))
+                    .sum::<f64>();
+                finite_f32(sum)
+            })
+            .collect::<Result<_, _>>()?;
+        Ok((output, next))
     }
 }
 
@@ -151,33 +195,10 @@ impl Mechanism for LinearAssociativeMemory {
 
     fn transition(
         &self,
-        input: &AssociativeInput,
-        state: &AssociativeState,
-    ) -> Result<(Vec<f32>, AssociativeState), MemoryError> {
-        validate_row(&input.query, self.key_width.get())?;
-        if state.0.len() != self.state_width {
-            return Err(MemoryError::StateWidth {
-                expected: self.state_width,
-                actual: state.0.len(),
-            });
-        }
-        let next = match &input.write {
-            Some(association) => self.write(association, state)?,
-            None => state.clone(),
-        };
-        let output = next
-            .0
-            .chunks_exact(self.key_width.get())
-            .map(|row| {
-                let sum = row
-                    .iter()
-                    .zip(&input.query)
-                    .map(|(&coefficient, &query)| f64::from(coefficient) * f64::from(query))
-                    .sum::<f64>();
-                finite_f32(sum)
-            })
-            .collect::<Result<_, _>>()?;
-        Ok((output, next))
+        input: &Self::Input,
+        state: &Self::State,
+    ) -> Result<(Self::Output, Self::State), Self::Error> {
+        self.transition_with_strength(input, state, 1.0)
     }
 }
 
@@ -214,9 +235,24 @@ impl DifferentiableMechanism for LinearAssociativeMemory {
         output_cotangent: &[f32],
         next_state_cotangent: &[f32],
     ) -> Result<Self::Gradients, MemoryError> {
+        Ok(self.backward_with_strength(input, previous, output_cotangent, next_state_cotangent, None)?.0)
+    }
+}
+
+impl LinearAssociativeMemory {
+    fn backward_with_strength(
+        &self,
+        input: &AssociativeInput,
+        previous: &AssociativeState,
+        output_cotangent: &[f32],
+        next_state_cotangent: &[f32],
+        strength: Option<f32>,
+    ) -> Result<(AssociativeGradients, f32), MemoryError> {
         validate_row(output_cotangent, self.value_width.get())?;
         validate_row(next_state_cotangent, self.state_width)?;
-        let (_, next) = self.transition(input, previous)?;
+        let a = f64::from(strength.unwrap_or(1.0));
+        let (_, next) = self.transition_with_strength(input, previous, a)?;
+        let mut strength_gradient = 0.0;
 
         let mut query = vec![0.0; self.key_width.get()];
         let mut state = Vec::with_capacity(self.state_width);
@@ -247,23 +283,31 @@ impl DifferentiableMechanism for LinearAssociativeMemory {
                 let state_row = &mut state[start..start + width];
                 let write =
                     self.write_coefficient(written_value, &association.key, previous_row, divisor);
-                *gradient = state_row
+                *gradient = a * (state_row
                     .iter()
                     .zip(&association.key)
                     .map(|(&seed, &feature)| seed * f64::from(feature))
                     .sum::<f64>()
-                    / divisor;
+                    / divisor);
                 for (column, accumulation) in key.iter_mut().enumerate() {
                     let old_weight = f64::from(previous_row[column]);
                     let feature = f64::from(association.key[column]);
-                    let mut coefficient = state_row[column];
+                    let state_seed = state_row[column];
+                    if strength.is_some() {
+                        strength_gradient += state_seed * ((r - 1.0) * old_weight + write * feature);
+                    }
+                    let mut coefficient = a * state_seed;
                     *accumulation += coefficient * write;
                     if self.rule == AssociativeWriteRule::Delta {
                         *accumulation -= *gradient * (r * old_weight + 2.0 * write * feature);
                         coefficient -= *gradient * feature;
                     }
                     retention += coefficient * old_weight;
-                    state_row[column] = r * coefficient;
+                    state_row[column] = if a == 1.0 {
+                        r * coefficient
+                    } else {
+                        r * coefficient + (1.0 - a) * state_seed
+                    };
                 }
             }
             Some(AssociationWriteGradients {
@@ -278,7 +322,7 @@ impl DifferentiableMechanism for LinearAssociativeMemory {
             None
         };
 
-        Ok(AssociativeGradients {
+        let gradients = AssociativeGradients {
             query: query
                 .into_iter()
                 .map(finite_f32)
@@ -288,6 +332,73 @@ impl DifferentiableMechanism for LinearAssociativeMemory {
                 .map(finite_f32)
                 .collect::<Result<_, _>>()?,
             write,
-        })
+        };
+        Ok((gradients, finite_f32(strength_gradient)?))
+    }
+}
+
+/// A candidate association with a differentiable write strength in `[0, 1]`.
+pub struct GatedAssociativeInput {
+    pub association: AssociativeInput,
+    /// An absent strength uses the ordinary full write, without a gate gradient.
+    pub strength: Option<f32>,
+}
+
+/// Interpolates between preserving the previous matrix and applying the
+/// configured write. Strength zero skips the matrix update. Reads use the
+/// resulting state, and an absent write never applies retention.
+pub struct GatedAssociativeMemory(pub LinearAssociativeMemory);
+
+impl Mechanism for GatedAssociativeMemory {
+    type Input = GatedAssociativeInput;
+    type Output = Vec<f32>;
+    type State = AssociativeState;
+    type Error = MemoryError;
+
+    fn effects(&self) -> Effects {
+        self.0.effects()
+    }
+
+    fn initial_state(&self) -> Result<Self::State, Self::Error> {
+        self.0.initial_state()
+    }
+
+    fn transition(
+        &self,
+        input: &Self::Input,
+        state: &Self::State,
+    ) -> Result<(Self::Output, Self::State), Self::Error> {
+        self.0.transition_with_strength(
+            &input.association, state, f64::from(input.strength.unwrap_or(1.0)),
+        )
+    }
+}
+
+#[derive(Debug, PartialEq)]
+pub struct GatedAssociativeGradients {
+    pub association: AssociativeGradients,
+    pub strength: f32,
+}
+
+impl DifferentiableMechanism for GatedAssociativeMemory {
+    type OutputCotangent = [f32];
+    type StateCotangent = [f32];
+    type Gradients = GatedAssociativeGradients;
+
+    fn previous_state_cotangent(gradients: &Self::Gradients) -> &[f32] {
+        &gradients.association.previous_state
+    }
+
+    fn backward(
+        &self,
+        input: &Self::Input,
+        previous: &Self::State,
+        output_cotangent: &[f32],
+        next_state_cotangent: &[f32],
+    ) -> Result<Self::Gradients, Self::Error> {
+        let (association, strength) = self.0.backward_with_strength(
+            &input.association, previous, output_cotangent, next_state_cotangent, input.strength,
+        )?;
+        Ok(GatedAssociativeGradients { association, strength })
     }
 }

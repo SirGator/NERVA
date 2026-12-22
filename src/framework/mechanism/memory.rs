@@ -11,6 +11,7 @@ use super::{
 pub enum MemoryError {
     NoScales,
     InvalidRetention { scale: usize },
+    InvalidWriteStrength,
     CapacityOverflow,
     InputWidth { expected: usize, actual: usize },
     StateWidth { expected: usize, actual: usize },
@@ -25,6 +26,7 @@ impl fmt::Display for MemoryError {
             Self::InvalidRetention { scale } => {
                 write!(formatter, "retention at scale {scale} must be in [0, 1]")
             }
+            Self::InvalidWriteStrength => formatter.write_str("write strength must be in [0, 1]"),
             Self::CapacityOverflow => {
                 formatter.write_str("memory capacity exceeds addressable size")
             }

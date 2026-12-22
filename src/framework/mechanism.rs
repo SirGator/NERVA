@@ -247,7 +247,7 @@ pub use association_events_backward::AssociativeInputGradient;
 mod associative_memory;
 pub use associative_memory::{
     AssociationWriteGradients, AssociativeGradients, AssociativeInput, AssociativeState,
-    AssociativeWriteRule,
+    AssociativeWriteRule, GatedAssociativeGradients, GatedAssociativeInput, GatedAssociativeMemory,
     LinearAssociativeMemory,
 };
 
