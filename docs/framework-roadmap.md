@@ -190,11 +190,11 @@ NERVA/
 | F13 | Integration der Trainingsphasen | Entwicklung, Konsolidierung, Fine-Tuning und Inferenz im Token-Pfad geprüft |
 | F14 | Mathematische Stabilitätsbedingungen | Lean-Schranken und CPU-Diagnose für kontinuierliche Tanh-Dynamik |
 | F15 | Skalierungsfunktionen und Parameterkalibrierung | Backbone-Kosten und stabilitätsbasierte Tanh-Kalibrierung im Token-Pfad geprüft |
-| F16 | GPU-Tensor-Kernels | CUDA-Zellübergänge, affine Normalisierung und Attention mit Rückwärtsrechnung geprüft |
+| F16 | GPU-Tensor-Kernels | CUDA-Zellübergänge, dichte cuBLAS-Projektionen, Normalisierung und Attention mit Rückwärtsrechnung geprüft |
 | F17 | Batching und parallele Ausführung | Parallele Token-Sequenzbatches mit geordneter Gradientenreduktion geprüft |
 | F18 | Checkpoints und Modellexport | Versionierte Trainingsdateien und Inferenzexport mit Vokabular geprüft |
 | F19 | Quantisierung und Inferenzoptimierung | INT8 für Token-Embedding und Readout, Inferenz ohne Schrittprotokoll |
-| F20 | Benchmarks und Architekturvergleiche | Kopier- und Dokumentationsbenchmarks gegen einen kleinen Transformer sowie Ablation für lokales Lernen |
+| F20 | Benchmarks und Architekturvergleiche | Vergleich gegen eine parameternahe SwiGLU-Referenz bei 1, 5 und 20 Mio. Parametern in Arbeit |
 
 ## 8. Mathematische Forschung und Skalierung
 
@@ -225,6 +225,18 @@ MB sind dezimal angegeben. Attention, Embeddings, Routing-Metadaten,
 Aktivierungen und Optimizer-Zustände kommen hinzu. Zu prüfen ist, ob
 Neuronenwiederverwendung bei vergleichbarer Modellqualität Parameter und
 Rechenaufwand spart.
+
+### Baby-1 Handlungsregulation
+
+Der Sensory-Langlauf kombiniert lokale Lernregeln mit dynamischer
+Konkurrenz der Motorquoren und Rückmeldung über blockierte Bewegungen.
+Der gepaarte Versuch mit zusätzlicher zellulärer Homöostase nutzt
+[`LocalHomeostasis`](../src/learning/homeostasis.rs) an den 28 Motorneuronen.
+Die Zellen regulieren ihren intrinsischen Strom anhand ihrer eigenen
+Eingangs- und Feuerratenspuren. Der Rust-Test prüft die motorische
+Populationsgrenze und das Wiederherstellen der Wartungsereignisse.
+Die Wirkung auf Exploration und Funktionswiederverwendung prüft die VM-Studie.
+[Versuchsdesign](https://github.com/SirGator/NERVA_Modell/blob/88b3fe4/research/baby1_workbench/LONG_RUN.md#lokale-zelluläre-homöostase-an-den-motorneuronen)
 
 ## 9. Zuständigkeit von NERVA Token
 
@@ -394,8 +406,18 @@ Softmax-Gewichte. Ein Hardwaretest vergleicht Ausgabe und Q/K/V-Gradienten
 mit der CPU-Referenz. Die aktuelle CUDA-Referenz speichert eine dichte
 Wahrscheinlichkeitsmatrix und ist für die Funktionsprüfung ausgelegt.
 Routing, Aggregation und Zell-Backpropagation laufen auf dem Host. Die getesteten CUDA-Zellübergänge übertragen ihre
-Daten pro Aufruf. Geschwindigkeitsmessungen für ein vollständiges Sprachmodell
-stehen aus.
+Daten pro Aufruf.
+
+[`CudaLinear`](../src/compute/cuda/linear.rs) stellt dichte Projektionen und
+Gradienten für Eingaben und Gewichte über cuBLAS bereit. Die SwiGLU-Referenz
+im Token-Trainer nutzt diesen Pfad für ihre dichten Schichten. Auf der RTX
+3060 liefen 32 Modellupdates bei 5 Mio. Parametern 9,14-mal und bei 20 Mio.
+Parametern 9,30-mal schneller als auf der CPU. Die Messung umfasst die
+Updates einschließlich Transfers und Optimierer. Bei 20 Mio. Parametern
+unterschieden sich die Validierungsverluste um 0,000005 Nats pro Token.
+Die Small-Paarung läuft, die Medium-Paarung nutzt die aus vier Kandidaten
+gewählte Spitzenlernrate 0,0012 und Large durchläuft die Kalibrierung.
+[Versuchsprotokoll](https://github.com/SirGator/Nerva-Token/blob/293fe9c/docs/benchmarks/scale-training.md#transformer-referenz-mit-swiglu-und-adamw-zeitplan)
 
 
 Für F17 führt [`for_each_ordered`](../src/compute/parallel.rs) unabhängige
