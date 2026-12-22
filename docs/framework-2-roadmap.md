@@ -4428,3 +4428,22 @@ die paarweisen Unterschiede. Die gezielte Zuordnung
 der F7-Aktion zur Wirkung bleibt anhand
 helligkeitsgleicher Bilder und neuer Szenen zu prüfen.
 [Neuronale Replay-Gegenprobe](https://github.com/SirGator/NERVA_Modell/blob/3918558/research/SENSORY_DESKTOP_RESEARCH.md#neuronale-reaktion-auf-die-sichtbare-%C3%A4nderung)
+
+Der visuelle Helligkeitsencoder besitzt eine optionale
+Verstärkung pro Rezeptorfeld. Im Replay mit unveränderten
+Debian-Bildern und Aktionskopien stieg die Motoraktivität
+von 36 auf 125 von 128 Fenstern. Der native Checkpoint
+erhält die Referenzen über einen Neustart. Lean beweist,
+dass die Verstärkung die festgelegte Obergrenze für die
+Rezeptorrate einhält und bei starker Abdunkelung nur
+einen begrenzten Ausgleich ermöglicht. Im Modell ist die
+Anpassung für neue visuelle Sitzungen und Offline-Forks
+verfügbar. Der physische Regelkreis bleibt Gegenstand des
+Gastvergleichs. [Implementierung und Replay](https://github.com/SirGator/NERVA_Modell/blob/0f0a7fc/research/SENSORY_DESKTOP_RESEARCH.md#lokale-helligkeitsanpassung-im-wahrnehmungspfad) · [Lean-Beweise](https://github.com/SirGator/NERVA_Math/commit/a24ae8f)
+
+Mit der bisherigen getrennten Richtungswahl blieben bei
+Seed 54 sowohl der plastische als auch der eingefrorene
+Arm eine Modellminute lang aktiv. Die Paare erreichten
+1.185 und 1.067 wirksame Bewegungen. Seed 55 wird nach
+Wiederaufnahme desselben Testgasts separat geprüft.
+[Minutenvergleich](https://github.com/SirGator/NERVA_Modell/blob/0f0a7fc/research/observatory/DESKTOP_MOTOR.md#eine-modellminute-freie-exploration)
