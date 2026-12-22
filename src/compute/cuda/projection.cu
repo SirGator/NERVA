@@ -23,7 +23,7 @@ extern "C" __global__ void nerva_projection_input_gradients(
     unsigned feature = index % width;
     float sum = 0.0f;
     for (unsigned column = 0; column < columns; ++column) {
-        sum += weights[feature * columns + column] * output_seed[lane * columns + column];
+        sum += weights[column * width + feature] * output_seed[lane * columns + column];
     }
     input_seed[index] = sum;
 }

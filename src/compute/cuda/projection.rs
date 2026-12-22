@@ -12,6 +12,7 @@ pub struct CudaProjection {
     weight_gradient_kernel: CudaFunction,
     weight_gradients: Option<WeightGradientBuffers>,
     weights: CudaSlice<f32>,
+    input_gradient_weights: CudaSlice<f32>,
     bias: CudaSlice<f32>,
     input: CudaSlice<f32>,
     output: CudaSlice<f32>,
@@ -26,7 +27,8 @@ struct WeightGradientBuffers {
 }
 
 impl CudaCompute {
-    /// Uploads immutable row-major weights and bias once for repeated projections.
+    /// Uploads immutable weights and bias once for repeated projections.
+    /// Each direction keeps a layout with contiguous reads across CUDA lanes.
     pub fn prepare_projection(
         &self,
         weights: &[f32],
@@ -70,6 +72,7 @@ impl CudaCompute {
             weight_gradient_kernel: self.projection_weight_gradients.clone(),
             weight_gradients: None,
             weights: self.stream.clone_htod(&transposed).map_err(upload)?,
+            input_gradient_weights: self.stream.clone_htod(weights).map_err(upload)?,
             bias: self.stream.clone_htod(bias).map_err(upload)?,
             input: self.stream.alloc_zeros(input_len).map_err(allocate)?,
             output: self.stream.alloc_zeros(output_len).map_err(allocate)?,
@@ -125,7 +128,7 @@ impl CudaProjection {
         let count = rows * self.width;
         let mut launch = self.stream.launch_builder(&self.input_gradient_kernel);
         launch
-            .arg(&self.weights)
+            .arg(&self.input_gradient_weights)
             .arg(&self.output)
             .arg(&mut self.input)
             .arg(&self.width)
