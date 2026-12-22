@@ -55,4 +55,4 @@ pub use utility::{
     NoUtility, UtilityConsolidationConfig, UtilityContext, UtilityDynamicsConfig, UtilityRule,
     UtilityTrigger,
 };
-pub use weight_update::{WeightContribution, WeightUpdateMode};
+pub use weight_update::{PlasticityScale, WeightContribution, WeightUpdateMode};

@@ -382,10 +382,14 @@ impl PairStdp {
         Ok(self)
     }
 
-    /// Keep only the specified requested contributions, before rounding/carry.
+    /// Select or scale requested weight contributions, before rounding or carry.
     pub fn with_contribution_filter(mut self, filter: WeightContribution) -> Self {
         self.contribution = filter;
         self
+    }
+
+    pub const fn contribution_filter(&self) -> WeightContribution {
+        self.contribution
     }
 
     /// Active delayed-learning parameters, or none on the original baseline.
@@ -420,11 +424,11 @@ impl PairStdp {
         Ok(())
     }
 
-    fn apply_weight_delta(&self, synapse: &mut Synapse, delta: f64) {
+    fn apply_weight_delta(&self, synapse: &mut Synapse, post: &Neuron, delta: f64) {
         let update = publish(
             synapse.weight,
             synapse.learning_weight_residual,
-            self.contribution.retain(delta),
+            self.contribution.retain_for(delta, post.role()),
             self.bounds,
             self.weight_update_mode,
         );
@@ -443,7 +447,7 @@ impl PairStdp {
             } else {
                 1.
             };
-            self.apply_weight_delta(synapse, f64::from(delta) * gain);
+            self.apply_weight_delta(synapse, post, f64::from(delta) * gain);
         }
     }
 
@@ -642,7 +646,7 @@ impl PlasticityRule for PairStdp {
         } else {
             0.
         };
-        let unrounded_delta = self.contribution.retain(unfiltered_delta);
+        let unrounded_delta = self.contribution.retain_for(unfiltered_delta, post.role());
         let publication = if apply_weight {
             publish(
                 synapse.weight,
@@ -732,7 +736,7 @@ impl PlasticityRule for PairStdp {
                 ArrivalUpdate::Unrelated => {}
                 ArrivalUpdate::Recorded => return,
                 ArrivalUpdate::WeightDelta(delta) => {
-                    self.apply_weight_delta(synapse, f64::from(delta));
+                    self.apply_weight_delta(synapse, post, f64::from(delta));
                     return;
                 }
             }
@@ -908,11 +912,15 @@ mod tests {
     }
 
     fn neuron(id: u64) -> Neuron {
+        neuron_with_role(id, None)
+    }
+
+    fn neuron_with_role(id: u64, role: Option<crate::core::NeuronRole>) -> Neuron {
         Neuron::new(
             NeuronId(id),
             Position3D::ORIGIN,
             Polarity::Excitatory,
-            None,
+            role,
             NeuronConfig {
                 resting_potential: 0.0,
                 reset_potential: 0.0,
@@ -1013,6 +1021,64 @@ mod tests {
 
         let expected = soft_weight(0.5, -0.1 * (-0.25_f32).exp(), 0.2, 0.8);
         close(synapse.weight().get(), expected);
+    }
+
+    #[test]
+    fn selective_motor_scaling_attenuates_depression_without_disabling_potentiation() {
+        use crate::{core::NeuronRole, learning::PlasticityScale};
+
+        let scoped = PairStdp::new(&config()).with_contribution_filter(
+            WeightContribution::PostsynapticRole {
+                role: NeuronRole::Motor,
+                scale: PlasticityScale::new(1.0, 0.25).unwrap(),
+            },
+        );
+        for (role, depression) in [(NeuronRole::Motor, 0.25), (NeuronRole::Processing, 1.0)] {
+            let post = neuron_with_role(2, Some(role));
+            let mut rule = scoped.clone();
+            let mut edge = synapse(10, 0.5);
+            rule.on_post_spike(&post, &mut [], SimTime(100));
+            rule.on_pre_arrival(&mut edge, &post, SimTime(150));
+            let expected = soft_weight(0.5, -0.1 * (-0.25_f32).exp() * depression, 0.2, 0.8);
+            close(edge.weight().get(), expected);
+
+            let mut rule = scoped.clone();
+            let mut edge = synapse(10, 0.5);
+            rule.on_pre_arrival(&mut edge, &post, SimTime(100));
+            rule.on_post_spike(&post, std::slice::from_mut(&mut edge), SimTime(150));
+            close(edge.weight().get(), soft_weight(0.5, 0.2 * (-0.5_f32).exp(), 0.2, 0.8));
+        }
+    }
+
+    #[test]
+    fn delayed_motor_scaling_acts_on_weight_publication_and_keeps_eligibility() {
+        use crate::{core::NeuronRole, learning::PlasticityScale};
+
+        let native = PairStdp::new(&config())
+            .with_three_factor(ThreeFactorConfig::default())
+            .unwrap()
+            .with_learning_signal_override(1.0)
+            .unwrap();
+        let scoped = native.clone().with_contribution_filter(
+            WeightContribution::PostsynapticRole {
+                role: NeuronRole::Motor,
+                scale: PlasticityScale::new(1.0, 0.25).unwrap(),
+            },
+        );
+        let post = neuron_with_role(2, Some(NeuronRole::Motor));
+        let mut edge = synapse(10, 0.5);
+        edge.learning_eligibility = -0.5;
+        edge.learning_eligibility_updated_at = Some(SimTime(0));
+        let before = native
+            .delayed_update_diagnostics(&edge, &post, SimTime(1_000), true)
+            .unwrap();
+        let after = scoped
+            .delayed_update_diagnostics(&edge, &post, SimTime(1_000), true)
+            .unwrap();
+        assert!(before.unrounded_delta < 0.0);
+        assert_eq!(after.unrounded_delta, 0.25 * before.unrounded_delta);
+        assert_eq!(after.unfiltered_delta, before.unfiltered_delta);
+        assert_eq!(after.decayed_tag, before.decayed_tag);
     }
 
     #[test]

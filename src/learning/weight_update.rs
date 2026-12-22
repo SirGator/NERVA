@@ -1,6 +1,62 @@
 //! Weight publication policy, independent of pair timing and neuronal dynamics.
 use super::WeightBounds;
-use crate::primitives::Weight;
+use crate::{core::NeuronRole, primitives::Weight};
+
+/// Independent fractions of proposed potentiation and depression.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "checkpoint", serde(try_from = "[f32; 2]", into = "[f32; 2]"))]
+pub struct PlasticityScale {
+    potentiation: f32,
+    depression: f32,
+}
+
+// Construction and deserialization reject NaN.
+impl Eq for PlasticityScale {}
+
+impl PlasticityScale {
+    pub fn new(potentiation: f32, depression: f32) -> Result<Self, &'static str> {
+        if !(0. ..=1.).contains(&potentiation) || !(0. ..=1.).contains(&depression) {
+            return Err("plasticity scales must lie in 0..=1");
+        }
+        Ok(Self {
+            potentiation: potentiation.max(0.),
+            depression: depression.max(0.),
+        })
+    }
+
+    /// Combine independent synaptic and cellular or regional scales by sign.
+    pub fn compose(self, other: Self) -> Self {
+        Self {
+            potentiation: self.potentiation * other.potentiation,
+            depression: self.depression * other.depression,
+        }
+    }
+
+    /// Scale the requested signed weight change before numerical publication.
+    pub fn scale(self, delta: f64) -> f64 {
+        let fraction = if delta < 0. {
+            self.depression
+        } else {
+            self.potentiation
+        };
+        f64::from(fraction) * delta
+    }
+}
+
+impl TryFrom<[f32; 2]> for PlasticityScale {
+    type Error = &'static str;
+
+    fn try_from([potentiation, depression]: [f32; 2]) -> Result<Self, Self::Error> {
+        Self::new(potentiation, depression)
+    }
+}
+
+impl From<PlasticityScale> for [f32; 2] {
+    fn from(scale: PlasticityScale) -> Self {
+        [scale.potentiation, scale.depression]
+    }
+}
 
 /// How a local rule publishes its requested delta to a transmitted f32 weight.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -13,7 +69,7 @@ pub enum WeightUpdateMode {
     Accumulated,
 }
 
-/// Diagnostic filter of individual requested contributions before carry and bounds.
+/// Selection or scaling of requested contributions before carry and bounds.
 /// Eligibility, chemistry, pair timing and neural dynamics remain unchanged.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
@@ -22,13 +78,26 @@ pub enum WeightContribution {
     All,
     PotentiatingOnly,
     DepressingOnly,
+    /// Apply sign-dependent scaling to incoming weight updates for this role.
+    /// Keep this variant after the original checkpoint discriminants.
+    PostsynapticRole {
+        role: NeuronRole,
+        scale: PlasticityScale,
+    },
 }
 impl WeightContribution {
     pub fn retain(self, delta: f64) -> f64 {
         match self {
-            Self::All => delta,
+            Self::All | Self::PostsynapticRole { .. } => delta,
             Self::PotentiatingOnly => delta.max(0.),
             Self::DepressingOnly => delta.min(0.),
+        }
+    }
+
+    pub(crate) fn retain_for(self, delta: f64, target: Option<NeuronRole>) -> f64 {
+        match self {
+            Self::PostsynapticRole { role, scale } if target == Some(role) => scale.scale(delta),
+            _ => self.retain(delta),
         }
     }
 }
@@ -94,6 +163,27 @@ pub(crate) fn publish(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn independent_plasticity_scales_compose_and_reject_invalid_values() {
+        let synapse = PlasticityScale::new(0.5, 0.25).unwrap();
+        let neuron = PlasticityScale::new(0.25, 0.0).unwrap();
+        let region = PlasticityScale::new(0.25, 1.0).unwrap();
+        let combined = synapse.compose(neuron).compose(region);
+        assert_eq!(combined.scale(2.0), 0.0625);
+        assert_eq!(combined.scale(-2.0), 0.0);
+        assert!(PlasticityScale::new(f32::NAN, 1.0).is_err());
+        assert!(PlasticityScale::new(1.0, 1.01).is_err());
+        #[cfg(feature = "checkpoint")]
+        {
+            assert!(serde_json::from_str::<PlasticityScale>("[1.0,-0.5]").is_err());
+            let encoded = serde_json::to_string(&combined).unwrap();
+            assert_eq!(
+                serde_json::from_str::<PlasticityScale>(&encoded).unwrap(),
+                combined
+            );
+        }
+    }
     #[test]
     fn wide_dynamic_ranges_stay_inside_the_f32_bounds() {
         let bounds = WeightBounds::new(0.2, f32::MAX).unwrap();
