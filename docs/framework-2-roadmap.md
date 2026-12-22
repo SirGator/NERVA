@@ -4486,3 +4486,16 @@ Variante. Sie erreichte 1.166 gegenüber 1.082 in der
 Gefrierbedingung. Die Gegenprobe schaltet Gewichtslernen,
 Strukturentwicklung und Homöostase gemeinsam ab.
 [Gepaarte Minutenmessung](https://github.com/SirGator/NERVA_Modell/blob/8f8ec7f/research/observatory/DESKTOP_MOTOR.md#gepaarter-minutenvergleich-der-lernregime)
+
+Der physische Kurzvergleich der Helligkeitsanpassung ergab bei
+Seed 54 mehr wirksame Bewegungen von 226 auf 250 und bei Seed 55
+weniger von 222 auf 185 je 256 Fenster. Beide Gastpaare begannen
+mit pixelgleichem Startbild. Der Bewegungseffekt hing
+im freien Gastlauf vom Netzstart ab.
+[Physischer Vergleich](https://github.com/SirGator/NERVA_Modell/blob/91d1561/research/observatory/DESKTOP_MOTOR.md#helligkeitsanpassung-in-freier-erkundung)
+
+Der alte Kontrollgast ist bis 385,6 Modellsekunden gemeinsam
+gesichert. Im weiterlaufenden Gast zeigte der vom Modell
+geöffnete Bildschirmfoto-Speicherdialog einen neuen
+PNG-Eintrag. Der sichtbare Dateieffekt gehört zur frühen
+Explorationsmessung. [Kontrollblock und sichtbare Wirkung](https://github.com/SirGator/NERVA_Modell/blob/91d1561/research/SENSORY_DESKTOP_RESEARCH.md#freie-erkundung-nach-dem-gastwechsel)
