@@ -4016,3 +4016,20 @@ Abruf mit 64 und 256 Fülltokens schrieb das gelernte Gate die
 Nutzlast stärker als Fülltokens. Über drei Seeds und drei
 Schreibvarianten gab es keinen vollständigen freien Abruf.
 [Token-Versuch, Medium-Ergebnisse und Reproduktion](https://github.com/SirGator/Nerva-Token/blob/5d1cb40/docs/architecture-research.md#selektives-schreiben-in-den-assoziativen-speicher)
+
+Die 22 nativen Baby-1-Regressionstests bestanden gegen den
+Framework-Stand mit assoziativer Schreibsteuerung.
+
+### Konvergenzbasierte Rechentiefe auf Medium-Buchtext
+
+Zwei eingefrorene Medium-Exporte mit harter Grenze von zwei
+Schritten wurden auf Buchtext mit konstant einem Schritt,
+konstant zwei Schritten und einer Konvergenzregel verglichen.
+Die Validierung legte maximal 0,01 Nats zusätzlichen Verlust
+pro Token und mindestens zwei Prozent Auslastung je Tiefe fest.
+Die Konvergenzregel sparte bei Toleranz 1,35 rund 12 bis 13
+Prozent der gemessenen Schritte. Dabei stieg der Verlust je nach
+Seed um 0,91 bis 1,04 Nats pro Token. Innerhalb des Verlustbudgets
+lag die Schrittzahl fast durchgehend bei zwei. Beide Testbücher
+wurden für die festen Kontrollen ausgewertet.
+[Token-Benchmark auf Buchtext](https://github.com/SirGator/Nerva-Token/blob/49b28b6/docs/benchmarks/declarative-halting.md#konvergenzbasierte-tiefe-auf-buchtext)
