@@ -4260,9 +4260,31 @@ Die Zuordnung einer Handlung zu einer bestimmten Wirkung und der
 Gedächtniserhalt über längere Zeit bleiben offen.
 [Entwicklungsphasen und Gegenprobe](https://github.com/SirGator/NERVA_Modell/blob/0969c2e/research/SENSORY_DESKTOP_RESEARCH.md#gegenprobe-zur-fr%C3%BChen-wahrnehmung)
 
+Die Verschiebung der Aktionskopien bei denselben Desktopbildern
+änderte die spätere Mausausgabe auch bei eingefrorener Plastizität.
+Der Effekt blieb in zwei Aufnahmen bis zum Ende der identischen
+Folge sichtbar. Die gemeinsame Folgedauer lag bei 6,4 und 19,2
+Sekunden Modellzeit. Ein Phasenübergang zur gelernten
+Handlung-Wirkungs-Zuordnung erfordert daher einen Nachweis
+über diesen Unterschied hinaus.
+[Gepaarte Zeitkontrollen](https://github.com/SirGator/NERVA_Modell/blob/4370efe/research/SENSORY_DESKTOP_RESEARCH.md#zeitliche-zuordnung-von-aktionskopien)
+
 Die lokale Rückmeldung an einen am Rand blockierten Motorkanal
 verbesserte in einem Seed die tatsächlichen Ortsänderungen und
 verschlechterte sie im anderen. Sie bleibt optional. Ein unabhängiger
 nativer Replay-Lauf reproduzierte alle 192 Entscheidungen eines
 Arms und den Modellcheckpoint bytegenau über einen Neustart.
 [Randversuch und Geräteereignisse](https://github.com/SirGator/NERVA_Modell/blob/a7784dc/research/observatory/DESKTOP_MOTOR.md#lokale-r%C3%BCckmeldung-am-bildschirmrand)
+
+### Baby-1 vor und nach dem ersten Layoutwechsel
+
+Die fortlaufende Diagnose erfasste in zehn Modellminuten
+4.137 sichtbare Aufrufe und acht erstmals verwendete Funktionen.
+Der erste Layoutwechsel lag unmittelbar vor dem Checkpoint.
+Die neue passende Gefrierkontrolle behält Zeitsperren,
+Quorumfenster und lokale Motorrückmeldung bei. In der Kurzprobe
+mit Seed 90601 riefen beide Arme nach der Verschiebung je vier
+neue Funktionen auf. Der plastische Arm löste zusätzlich eine
+zuvor verwendete Funktion erneut aus. Aussagen über eine
+reproduzierbare Wiederverwendung benötigen weitere Zeitabschnitte
+und Seeds. [Baby-1-Gefrierkontrolle und Laufplan](https://github.com/SirGator/NERVA_Modell/blob/bee268c/research/baby1_workbench/README.md#zehn-modellminuten-und-passende-gefrierkontrolle)
