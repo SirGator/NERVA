@@ -3851,3 +3851,14 @@ Abschnittsgrenzen. Beide Arme trainieren auf denselben
 werden gleiche Zielpositionen mit unterschiedlich langer
 Historie verglichen.
 [Kontrollierte Medium-Fortsetzung](https://github.com/SirGator/Nerva-Token/blob/fbd6cbe/docs/benchmarks/scale-training.md)
+
+Die gemeinsamen Rust-Quellen, Tests, Beispiele und Cargo-
+Manifeste wurden im isolierten Workspace mit Framework
+`9d441e9` und Token `e7be9b9` gegen die jeweiligen
+Git-Stände geprüft. Die Token-Suite mit CUDA und Checkpoint
+bestand mit 115 regulären Tests. Alle sechs standardmäßig
+übersprungenen GPU-Tests wurden separat ausgeführt und
+bestanden. Das Framework bestand zusätzlich alle neun
+GPU-Tests aus `cuda_compute`. Damit umfasst die Prüfung
+unter anderem Training, Weitergabe des Inferenzzustands,
+Archivladen und CPU/CUDA-Übereinstimmung.
