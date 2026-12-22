@@ -4121,3 +4121,19 @@ mit bekannten Schreibrollen. Der Lean-Beweis zeigt bei Retention
 eins und einmal beschriebenen Einheitskoordinaten den Abruf mit
 halber Amplitude sowie die Unabhängigkeit der Speicherplätze.
 [Versuch und Reproduktion](https://github.com/SirGator/Nerva-Token/blob/ef74c72/docs/architecture-research.md#geordneter-abruf-aus-assoziativen-speicherpl%C3%A4tzen) · [Lean-Beweis](https://github.com/SirGator/NERVA_Math/commit/afda02a)
+
+### CUDA-Rückwärtsprojektion in Gruppen
+
+Das CUDA-Backend trennt die Zahl der gleichzeitig projizierbaren
+Zeilen von der Zahl der Gewichtsgradientenpuffer. Token hält beim
+seriellen Replay einen Puffer und projiziert Eingabegradienten
+segmentweise in Gruppen mit höchstens 32 Zeilen. Die Tests prüfen
+sowohl einen größeren Projektionsbatch mit nur einem Pufferslot als
+auch eine Token-Sequenz mit mehr als einer Gruppe pro Segment.
+
+Bei je 512 Zielen sank die gemessene Zahl der entsprechenden
+CUDA-Starts auf Medium und Large von 512 auf 44. Die vier A/B-Paare
+erzeugten bytegleiche Modell- und Trainingsarchive. Die Laufzeit
+streute auf der parallel genutzten GPU. Alle 22 nativen
+Baby-1-Regressionstests bestanden gegen diesen Framework-Stand.
+[CUDA-Benchmark und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/e0b1e66/docs/benchmarks/scale-training.md#geb%C3%BCndelte-cuda-r%C3%BCckw%C3%A4rtsprojektion-im-segment-replay)
