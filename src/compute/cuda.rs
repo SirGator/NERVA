@@ -71,6 +71,8 @@ pub struct CudaCompute {
     #[cfg(feature = "tensor")]
     projection: CudaFunction,
     #[cfg(feature = "tensor")]
+    projection_input_gradients: CudaFunction,
+    #[cfg(feature = "tensor")]
     compact_synapse_scratch: Option<Arc<Mutex<Option<synapse_aggregation::DeviceGraph>>>>,
     device_name: String,
 }
@@ -193,6 +195,9 @@ impl CudaCompute {
             #[cfg(feature = "tensor")]
             projection: module.load_function("nerva_project_rows")
                 .map_err(|e| failure("projection kernel load", e))?,
+            #[cfg(feature = "tensor")]
+            projection_input_gradients: module.load_function("nerva_projection_input_gradients")
+                .map_err(|e| failure("projection input gradient kernel load", e))?,
             device_name,
         })
     }

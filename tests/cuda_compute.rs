@@ -1000,6 +1000,9 @@ fn affine_projection_preserves_rows_across_batch_sizes() {
     assert!(projection.project(&input).is_err());
     assert!(projection.project(&input[..1]).is_err());
     assert!(projection.project(&[f32::NAN; 31]).is_err());
+    let seed: Vec<_> = (0..259 * 4).map(|_| random.next() - 0.5).collect();
+    assert!(projection.input_gradients(&seed).is_err());
+    assert!(projection.input_gradients(&seed[..1]).is_err());
     for rows in [3, 1, 0, 2, 3] {
         let input = &input[..rows * width.get()];
         let expected: Vec<_> = input.chunks_exact(width.get()).flat_map(|features| {
@@ -1008,5 +1011,15 @@ fn affine_projection_preserves_rows_across_batch_sizes() {
             })
         }).collect();
         assert_eq!(projection.project(input).unwrap(), expected);
+        let seed = &seed[..rows * bias.len()];
+        let expected_input: Vec<_> = seed.chunks_exact(bias.len()).flat_map(|row_seed| {
+            let weights = &weights;
+            (0..width.get()).map(move |feature| {
+                weights.chunks_exact(width.get()).zip(row_seed)
+                    .map(|(row, derivative)| row[feature] * derivative)
+                    .sum::<f32>()
+            })
+        }).collect();
+        assert_eq!(projection.input_gradients(seed).unwrap(), expected_input);
     }
 }

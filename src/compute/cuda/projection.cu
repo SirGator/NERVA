@@ -12,3 +12,18 @@ extern "C" __global__ void nerva_project_rows(
     }
     output[index] = bias[column] + sum;
 }
+
+extern "C" __global__ void nerva_projection_input_gradients(
+    const float *weights, const float *output_seed, float *input_seed,
+    unsigned width, unsigned columns, unsigned count
+) {
+    unsigned index = blockIdx.x * blockDim.x + threadIdx.x;
+    if (index >= count) return;
+    unsigned lane = index / width;
+    unsigned feature = index % width;
+    float sum = 0.0f;
+    for (unsigned column = 0; column < columns; ++column) {
+        sum += weights[feature * columns + column] * output_seed[lane * columns + column];
+    }
+    input_seed[index] = sum;
+}
