@@ -4554,5 +4554,26 @@ bei 130,93 gegenüber 90,54 im Kontrollarm. Die Zahl
 verschiedener Handlungsmuster sank von 547 auf 341 und
 Abwärtsrollen wurde häufiger. Damit sind der Erhalt der
 Projektion und die Vielfalt der Erkundung getrennte
-Erfolgskriterien. Die Replikation mit Seed 55 läuft.
+Erfolgskriterien.
 [Physische Minutenmessung](https://github.com/SirGator/NERVA_Modell/blob/63c9a09/research/SENSORY_DESKTOP_RESEARCH.md#erste-physische-modellminute-mit-lokaler-ratenkorrektur)
+
+Seed 55 replizierte den Erhalt der Motorgewichte und den
+Rückgang der Handlungsvielfalt. Bei gleichbleibender
+Richtungsauswahl variiert die neue optionale lokale
+Nutzungshemmung nun auch die Konkurrenz unter Klicks
+und Radaktionen. Im ersten physischen Ausschnitt mit
+Seed 54 nahmen die Handlungsvielfalt und die Klickzahl
+zu. Wirksame Zeigerbewegungen wurden seltener.
+[Physischer Ausschnitt und Replay](https://github.com/SirGator/NERVA_Modell/blob/2a73af3/research/observatory/DESKTOP_MOTOR.md#lokale-nutzungshemmung-f%C3%BCr-klicks-und-radaktionen)
+
+Das gemeinsame Pair-STDP kann motorische Afferenzen
+mit getrennten LTP- und LTD-Faktoren zwischen null und eins
+skalieren. Die Faktoren greifen bei der Gewichtsänderung.
+Die zelluläre Homöostase behält ihre eigene Regel. Der
+erste Versuch halbiert motorische LTD. In 320
+gepaarten Replay-Fenstern erhielten beide Netzstarts
+mehr Motorgewicht und erzeugten mehr Klickvorschläge.
+Die Zahl verschiedener Handlungsmuster entwickelte sich
+in den beiden Seeds unterschiedlich. Dynamisch gelernte
+Faktoren über mehrere Ebenen bleiben offen.
+[Replay und Versuchseinstellung](https://github.com/SirGator/NERVA_Modell/blob/2a73af3/research/SENSORY_DESKTOP_RESEARCH.md#getrennte-plastizit%C3%A4t-f%C3%BCr-motorische-verst%C3%A4rkung-und-abschw%C3%A4chung) · [Lean-Schranken](https://github.com/SirGator/NERVA_Math/commit/57f8523)
