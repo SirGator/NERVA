@@ -4499,3 +4499,12 @@ gesichert. Im weiterlaufenden Gast zeigte der vom Modell
 geöffnete Bildschirmfoto-Speicherdialog einen neuen
 PNG-Eintrag. Der sichtbare Dateieffekt gehört zur frühen
 Explorationsmessung. [Kontrollblock und sichtbare Wirkung](https://github.com/SirGator/NERVA_Modell/blob/91d1561/research/SENSORY_DESKTOP_RESEARCH.md#freie-erkundung-nach-dem-gastwechsel)
+
+Im ersten weiteren Abschnitt mit dem sichtbaren Gastprofil
+startete das Modell Firefox. Vor dem XFCE-Abmeldedialog
+wurden 121 verschiedene Handlungsmuster erfasst. Nach der
+letzten Ausgabe im ersten Dialogfenster folgten im geprüften
+Ausschnitt 309 Fenster ohne Geräteaktion. Die Kernaktivität
+blieb weitgehend erhalten, während die Motorspikes einbrachen.
+Der Geräte-Audit bestätigte alle 896 geprüften Fenster.
+[Beobachtung und Rekonstruktionsbefehl](https://github.com/SirGator/NERVA_Modell/blob/2f9d018/research/SENSORY_DESKTOP_RESEARCH.md#firefox-start-und-aktivit%C3%A4tseinbruch-im-fortgesetzten-gast)
