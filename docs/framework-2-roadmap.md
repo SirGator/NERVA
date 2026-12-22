@@ -3510,11 +3510,13 @@ Wiederaufnahme. Zwischen Schritt 25.000 und
 30.000 waren es elf Aufrufe über drei zuvor
 beobachtete Funktionen mit Motoranpassung
 und 587 über zwölf Funktionen mit Zufall.
-Im ursprünglichen Dreiervergleich erreichte
-die eingefrorene Kontrolle bereits 150.000
-Schritte. Der gemeinsame Stundenendpunkt
-steht in beiden Vergleichen noch aus.
-[Wiederaufnahme und Kontrollläufe](https://github.com/SirGator/NERVA_Modell/blob/61365aa/research/baby1_workbench/LONG_RUN.md)
+Der ursprüngliche Dreiervergleich erreichte in allen
+Armen 150.000 Schritte. Nach der Exploration erzielten
+der plastische und der eingefrorene Arm keine Aufrufe.
+Die Zufallskontrolle erreichte 15.001 Aufrufe und nutzte
+alle zwölf zuvor beobachteten Funktionen erneut.
+Der Vierarmvergleich mit Motoranpassung läuft weiter.
+[Stundenaudit und Wiederaufnahme](https://github.com/SirGator/NERVA_Modell/blob/2a0af8b/research/baby1_workbench/LONG_RUN.md)
 
 Der Large-Lauf erreichte das gemeinsame Budget von
 262.144 Trainingsübergängen. Sein nach Validierung
@@ -3546,3 +3548,48 @@ Motoranpassung und dieselbe Gastkonfiguration.
 Die Verhaltenswirkung wird bis zur gemeinsamen
 Explorationsgrenze geprüft.
 [Baby-1-Zyklusaudit und Kontrollarm](https://github.com/SirGator/NERVA_Modell/blob/e073958/research/baby1_workbench/LONG_RUN.md)
+
+Die erste Large-Testreihe umfasst Greedy und drei
+Sampling-Seeds auf denselben 24 unbekannten Prompts.
+Unter Greedy erschien die häufigste Wortfolge von
+NERVA in 22 Fortsetzungen. Unter Sampling teilten
+keine zwei Ausgaben desselben Seeds eine Fünfwortfolge.
+Bei acht verblindet bewerteten Sampling-Paaren war
+keine Fortsetzung durchgehend verständlich oder
+zusammenhängend. Derselbe Large-Checkpoint und der
+parametergleiche Transformer werden bis zum
+doppelten anfänglichen Tokenbudget weitertrainiert.
+[Large-Generierung und Fortsetzung](https://github.com/SirGator/Nerva-Token/blob/7cda320/docs/benchmarks/scale-training.md)
+
+Die Medium- und Large-Kontexttauschprobe verwendete
+für beide Größen dieselben Zielpositionen wie Small.
+Das Vorzeichen des Vorteils für das eigene Präfix
+wechselte zwischen den beiden Testbüchern. Jeweils
+24 und 48 Präfixtokens ergaben dieselben
+protokollierten Einzelverluste. Der folgende
+Medium-Vergleich hält den Backbone fest und
+vergleicht Mehrskalen-Gedächtnis, assoziativen
+Speicher und eine Nullmix-Kontrolle.
+[Kontexttausch und Gedächtnisvergleich](https://github.com/SirGator/Nerva-Token/blob/a4a6606/docs/benchmarks/scale-training.md)
+
+Der kombinierte INT8-Export verkleinerte das geprüfte
+Large-Archiv um 63,1 %. Bei Kontext 256 änderten sich
+die Testverluste um höchstens 0,000211 Nats pro
+Token. Die parallele zeilenweise Vokabularprojektion
+steigerte den INT8-Durchsatz von rund 93 auf
+147 bis 151 Tokens pro Sekunde. Die vollständigen
+Verlusttabellen blieben byteidentisch. Der zuvor
+gemessene FP32-Pfad erzielte einen höheren Durchsatz.
+[INT8-Verlust und Inferenzprofil](https://github.com/SirGator/Nerva-Token/blob/bf7d699/docs/benchmarks/scale-training.md)
+
+Baby-1s Audit erfasst stationäre Aktionsschleifen
+zusätzlich zu Positionszyklen. Der Arm mit
+Hostregeln zeigte 5.000 stationäre Klick-
+Tastenwechsel in Folge. Der neue native
+Vergleich untersucht Hemmung über einen oder
+zwei Schritte. Am ersten gemeinsamen Checkpoint
+verkürzte die zweistufige Hemmung die
+Positionsalternation und verringerte die Zahl
+sichtbarer Funktionsaufrufe von 1.036 auf drei.
+Die Wirkung bis zur Explorationsgrenze bleibt offen.
+[Stationäre Schleifen und native Hemmung](https://github.com/SirGator/NERVA_Modell/blob/6a3b07e/research/baby1_workbench/LONG_RUN.md)
