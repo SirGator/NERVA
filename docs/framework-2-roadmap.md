@@ -4033,3 +4033,37 @@ Seed um 0,91 bis 1,04 Nats pro Token. Innerhalb des Verlustbudgets
 lag die Schrittzahl fast durchgehend bei zwei. Beide Testbücher
 wurden für die festen Kontrollen ausgewertet.
 [Token-Benchmark auf Buchtext](https://github.com/SirGator/Nerva-Token/blob/49b28b6/docs/benchmarks/declarative-halting.md#konvergenzbasierte-tiefe-auf-buchtext)
+
+### Trainierbare Adressen für den gemeinsamen Delta-Speicher
+
+Lineare Projektionen und ihre Ableitungen werden von der bestehenden
+assoziativen Ereigniskomposition und von Token gemeinsam verwendet.
+Token kann die Projektion für Schreibschlüssel und Abfrage teilen
+oder getrennt trainieren. Training und Inferenz speichern die
+persistent trainierten Projektionen im deklarativen Archiv.
+
+Der getrennte Arm reagierte bei 64 zusätzlichen Fülltokens stärker
+auf ausgetauschte Schreibwerte. Beide Schreibvarianten wurden in
+52 von 192 Fällen korrekt abgerufen, gegenüber 54 von 192 mit
+geteilten trainierten Adressen. Die geteilte Projektion war bei
+Paaren mit verschiedenen Abfragen häufiger in beiden Fällen korrekt.
+Lean formalisiert den Einfluss der Überlappung zwischen Schlüssel
+und Abfrage sowie den exakt orthogonalen Schreibsuffix.
+[Ablation und Reproduktion](https://github.com/SirGator/Nerva-Token/blob/d76bdc1/docs/architecture-research.md#trainierbare-adressen-f%C3%BCr-schl%C3%BCssel-und-abfragen) · [Lean-Beweis](https://github.com/SirGator/NERVA_Math/commit/31efbe6)
+
+### Ressourcenplanung bis zu einer Milliarde Parameter
+
+Die Roadmap führt Architekturentwicklung, Skalierung und
+Rechenoptimierung parallel. Sie setzt Freigaben für wachsende
+Trainingsbudgets von 5 Mio. bis zur Milliardenstufe. Bei einer
+Milliarde Parametern überschreiten die vier FP32-AdamW-Arrays
+mit 16 GB bereits die lokale GPU-Kapazität von 12 GiB.
+
+Die Ressourcenprüfung berechnet die Parameter-Nutzlast, die
+Trainingszeit für beobachtete und angenommene Durchsätze sowie
+die dichten Gate- und Signalfelder für ganze Tapes und Replay.
+Für die XL-Konfiguration ergeben sich für diese beiden Felder
+9,49 GB bei zwei vollen 256-Token-Tapes und 0,22 GB bei einem
+gleichzeitig rekonstruierten 12-Token-Segment. Die gesamte
+Spitzenbelegung wird separat gemessen.
+[Skalierungsplan und Rechner](https://github.com/SirGator/Nerva-Token/blob/70d62b7/docs/scaling-roadmap.md) · [Formalisierte Ressourcenbudgets](https://github.com/SirGator/NERVA_Math/commit/3ce4ee3)
