@@ -3819,3 +3819,13 @@ Loss-Vorsprung auf beiden zusätzlichen Buchabschnitten.
 Die Auswertung umfasste 77.364 Tokenübergänge und bleibt
 auf die zwei bisherigen Testbücher beschränkt.
 [Auswertung der langen Buchabschnitte](https://github.com/SirGator/Nerva-Token/blob/1ca0ff5/docs/benchmarks/scale-training.md)
+
+Die Gate-Kantenindizierung wurde zusätzlich im Large-Training
+geprüft. Zwei Builds mit und ohne Index übernahmen dasselbe
+Trainingsarchiv bei Update 2.048 und verarbeiteten das
+reguläre nächste Fenster mit 256 Zielübergängen auf CUDA.
+Trainingsverlust, exportiertes Modell und Trainingsarchiv
+nach Update 2.049 stimmten überein. Beide Archive wurden
+byteweise verglichen. Die Messdaten liegen im lokalen
+Verzeichnis `large-gate-index-training.d4n2m2cn`.
+Die Laufzeit wird in weiteren Wiederholungen geprüft.
