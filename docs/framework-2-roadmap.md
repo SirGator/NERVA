@@ -3625,3 +3625,27 @@ offen. Alle drei Arme setzten von ihren Stunden-Snapshots
 zum Sechs-Stunden-Messpunkt fort.
 [Stundenvergleich](https://github.com/SirGator/NERVA_Modell/blob/2a0af8b/research/baby1_workbench/LONG_RUN.md)
 [Fortsetzung aus den Snapshots](https://github.com/SirGator/NERVA_Modell/blob/a97f078/research/baby1_workbench/LONG_RUN.md)
+
+Die gepackte Large-Greedy-Generierung verwendet die
+vorhandene CUDA-Vokabularprojektion. Im A/B-Profil
+mit 16 Anfragen stieg der CUDA-Durchsatz von 206
+auf 290 generierte Tokens pro Sekunde. Die Tokenfolgen
+waren identisch. Der Messwert gilt für den geprüften
+FP32-Checkpoint und diese Batchgröße.
+[Large-Generierungsprofil](https://github.com/SirGator/Nerva-Token/blob/fdc9586/docs/benchmarks/scale-training.md)
+
+Die Medium-Präfixkontrolle zeigte einen niedrigeren
+Testverlust mit Mehrskalen-Readout bei kaltem und
+warmem Trainingspräfix. Die Verlängerung der Historie
+von 16 auf 2.048 Tokens hatte bei beiden Armen je
+nach Testbuch entgegengesetzte Effekte. Die
+Historienprobe umfasste 64 feste Ziele pro Buch.
+[Ergebnisse der Präfixkontrolle](https://github.com/SirGator/Nerva-Token/blob/965c9a7/docs/benchmarks/scale-training.md)
+
+Beim ersten gemeinsamen Checkpoint der Baby-1-
+Sechs-Stunden-Fortsetzung hatten der plastische
+und der eingefrorene Arm seit dem Stunden-Snapshot
+keine sichtbaren Funktionsaufrufe. Die Zufallskontrolle
+rief in denselben zehn Modellminuten alle zwölf
+zuvor beobachteten Funktionen auf.
+[Audit nach Wiederaufnahme](https://github.com/SirGator/NERVA_Modell/blob/a1b08df/research/baby1_workbench/LONG_RUN.md)
