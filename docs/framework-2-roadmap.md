@@ -4102,3 +4102,22 @@ lieferten bytegleiche Modell- und Trainingsarchive. Die Laufzeit
 streute bei paralleler GPU-Last. Die Messung bestätigt die
 eingesparten Operationen für die geprüften Checkpoints.
 [Benchmark, Rohdaten und Reproduktion](https://github.com/SirGator/Nerva-Token/blob/ca8d891/docs/benchmarks/scale-training.md#wiederverwendete-ausgabegradienten-beim-segment-replay)
+
+### Geordnete Abfragen im assoziativen Speicher
+
+Der gemeinsame Adresscursor verwendet aufsteigende, begrenzte
+Schreibkoordinaten. Beim Start des Abrufs schließt er die Schreibphase.
+Feste und fortlaufende Abfragen verbrauchen jeweils höchstens so
+viele Schritte wie belegte Plätze. Token verbindet den Cursor mit
+der vorhandenen Delta-Matrix. Ein sichtbarer Abrufmarker startet
+die erste Abfrage, und die weiteren Ausgaben rücken den Cursor vor.
+Im Training fließt der Gradient zu den gespeicherten Wertmerkmalen.
+
+Bei 1.024 Fülltokens kopierte die fortlaufende Abfrage 31 von 45
+Viererfolgen exakt. Feste und fortlaufende Abfrage trafen das erste
+Token in 45 von 45 Fällen. Die drei Kontrollen erzielten null
+vollständige Kopien. Das Ergebnis gilt für den markierten Abruf
+mit bekannten Schreibrollen. Der Lean-Beweis zeigt bei Retention
+eins und einmal beschriebenen Einheitskoordinaten den Abruf mit
+halber Amplitude sowie die Unabhängigkeit der Speicherplätze.
+[Versuch und Reproduktion](https://github.com/SirGator/Nerva-Token/blob/ef74c72/docs/architecture-research.md#geordneter-abruf-aus-assoziativen-speicherpl%C3%A4tzen) · [Lean-Beweis](https://github.com/SirGator/NERVA_Math/commit/afda02a)
