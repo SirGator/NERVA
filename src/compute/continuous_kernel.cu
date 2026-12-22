@@ -1,5 +1,5 @@
 // Inputs per row: previous activity, previous slow state, input, noise sample.
-// Optional bias and memory offset vectors follow all input rows, in that order.
+// Optional bias, memory and slow retention offsets follow the rows in that order.
 // The standalone transition kernel receives its nine coefficients after the offsets.
 // Outputs per row: pre-activation, activity, slow state, gate score.
 __device__ float nerva_sigmoid(float x) {
@@ -23,7 +23,9 @@ __device__ void nerva_continuous_row(
 
     float slow = 0.0f;
     if (options & 2u) {
-        slow = p[3] * previous_slow + p[4] * input;
+        const unsigned slow_start = memory_start + ((options & 16u) ? count : 0u);
+        const float retention = (options & 32u) ? p[3] + rows[slow_start + row] : p[3];
+        slow = retention * previous_slow + p[4] * input;
         pre_activation += p[5] * slow;
     }
 
@@ -50,7 +52,8 @@ extern "C" __global__ void nerva_continuous(
 ) {
     const unsigned row = blockIdx.x * blockDim.x + threadIdx.x;
     if (row >= count) return;
-    const unsigned input_width = 4u + ((options & 8u) != 0u) + ((options & 16u) != 0u);
+    const unsigned input_width = 4u + ((options & 8u) != 0u) + ((options & 16u) != 0u)
+        + ((options & 32u) != 0u);
     const float *p = rows + input_width * count;
     nerva_continuous_row(rows, p, results + row * 4, row, count, activation, options, rows[row * 4 + 2]);
 }

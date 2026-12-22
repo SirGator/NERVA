@@ -3954,3 +3954,21 @@ erreichten Schritt 24 mit Wiederaufnahme bei Schritt 12.
 Beide Bildjournale wurden mit identischen nativen Antworten
 wiederholt. Damit ist der neue Zustandsweg in Sensory geprüft.
 [Sensory-Protokoll](https://github.com/SirGator/NERVA_Modell/blob/850f110/research/baby1_workbench/LONG_RUN.md#lokale-rezeptive-adaption-bei-gleicher-motorregulation)
+
+### Langsame Retention pro Neuron
+
+Die kontinuierliche Runtime kann die gemeinsame langsame Retention
+je Neuron über einen additiven Offset ändern. Die Zuordnung benutzt
+stabile Neuronen-IDs. Bei aktiven Offsets müssen die gemeinsame und
+die effektiven Retentionen im Intervall `[0, 1]` liegen. Replay
+prüft, ob die Parameterzuordnung noch passt, und verwirft veraltete
+Replay-Punkte. Die Stabilitätsanalyse legt die größte tatsächlich
+verwendete Retention zugrunde.
+
+Der kontinuierliche Zellübergang protokolliert die effektive
+Retention. BPTT liefert sowohl die gemeinsame Ableitung als auch
+die Beiträge je Neuron für gruppierte Optimierer. Finite Differenzen
+prüfen zwei unterschiedliche Retentionen in einem Zyklus über zwei
+Sequenzabschnitte. CPU-Batch-Lanes und CUDA-Übergänge unterstützen
+dieselben Offsets. Kompakte CUDA-Graphen verwenden mit aktiven
+Offsets die gewöhnliche Aggregation und den CUDA-Zellübergang.

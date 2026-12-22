@@ -15,7 +15,9 @@ use cudarc::{
 
 use super::{
     ComputeBackend, ComputeError, ComputeNeuronState, CpuCompute, DenseNeuronBatch,
-    FlatNeuronInputs, backend::validate_continuous_offsets, cpu::canonical_input_summary,
+    FlatNeuronInputs,
+    backend::{continuous_row_params, validate_continuous_offsets, validate_slow_retention_offsets},
+    cpu::canonical_input_summary,
 };
 use crate::core::{
     SimTime, Spike,
@@ -447,10 +449,23 @@ impl ComputeBackend for CudaCompute {
         bias_offsets: &[f32],
         memory_offsets: &[f32],
     ) -> Result<Vec<ContinuousStep>, ComputeError> {
+        self.continuous_step_with_slow_offsets(params, rows, bias_offsets, memory_offsets, &[])
+    }
+
+    fn continuous_step_with_slow_offsets(
+        &mut self,
+        params: ContinuousParams,
+        rows: &[ContinuousInput],
+        bias_offsets: &[f32],
+        memory_offsets: &[f32],
+        slow_offsets: &[f32],
+    ) -> Result<Vec<ContinuousStep>, ComputeError> {
         validate_continuous_offsets(params, rows.len(), bias_offsets, memory_offsets)?;
+        validate_slow_retention_offsets(params, rows.len(), slow_offsets)?;
         let custom_bias = !bias_offsets.is_empty();
         let custom_memory = !memory_offsets.is_empty();
-        let input_width = 4 + u32::from(custom_bias) + u32::from(custom_memory);
+        let custom_slow = !slow_offsets.is_empty();
+        let input_width = 4 + u32::from(custom_bias) + u32::from(custom_memory) + u32::from(custom_slow);
         if rows.is_empty() {
             return Ok(Vec::new());
         }
@@ -461,11 +476,12 @@ impl ComputeBackend for CudaCompute {
                 reason: "CUDA batch exceeds device indexing range",
             })?;
         let (coefficients, activation, options) = continuous_coefficients(params, custom_bias, custom_memory);
+        let options = options | (u32::from(custom_slow) << 5);
 
         let mut scratch = self.continuous_scratch.lock()
             .map_err(|error| failure("continuous scratch lock", error))?;
         let len = rows.len() * 4;
-        let input_len = len + bias_offsets.len() + memory_offsets.len() + coefficients.len();
+        let input_len = len + bias_offsets.len() + memory_offsets.len() + slow_offsets.len() + coefficients.len();
         if scratch.as_ref().is_none_or(|buffers| buffers.input.len() < input_len || buffers.output.len() < len) {
             let allocation = |error| failure("continuous scratch allocation", error);
             *scratch = Some(ContinuousScratch {
@@ -482,6 +498,7 @@ impl ComputeBackend for CudaCompute {
         }));
         buffers.host_input.extend_from_slice(bias_offsets);
         buffers.host_input.extend_from_slice(memory_offsets);
+        buffers.host_input.extend_from_slice(slow_offsets);
         buffers.host_input.extend_from_slice(&coefficients);
         self.stream.memcpy_htod(&buffers.host_input, &mut buffers.input)
             .map_err(|e| failure("continuous input upload", e))?;
@@ -512,10 +529,7 @@ impl ComputeBackend for CudaCompute {
                 ContinuousStep::from_device(
                     row,
                     [result[0], result[1], result[2], result[3]],
-                    ContinuousParams {
-                        memory: params.memory + memory_offsets.get(index).copied().unwrap_or_default(),
-                        ..params
-                    },
+                    continuous_row_params(params, index, bias_offsets, memory_offsets, slow_offsets),
                 )
             })
             .collect())

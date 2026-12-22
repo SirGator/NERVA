@@ -99,12 +99,34 @@ pub trait ComputeBackend {
         }
         validate_continuous_offsets(params, rows.len(), bias_offsets, memory_offsets)?;
         Ok(rows.iter().enumerate().map(|(index, row)| {
-            ContinuousParams {
-                bias: params.bias + bias_offsets.get(index).copied().unwrap_or_default(),
-                memory: params.memory + memory_offsets.get(index).copied().unwrap_or_default(),
-                ..params
-            }.forward_sample(row.previous, row.previous_slow, row.input, row.noise_sample)
+            continuous_row_params(params, index, bias_offsets, memory_offsets, &[])
+                .forward_sample(row.previous, row.previous_slow, row.input, row.noise_sample)
         }).collect())
+    }
+
+    /// Advances a batch with additional per-row offsets on slow retention.
+    /// Each effective retention with an offset must be in `[0, 1]`.
+    fn continuous_step_with_slow_offsets(
+        &mut self,
+        params: ContinuousParams,
+        rows: &[ContinuousInput],
+        bias_offsets: &[f32],
+        memory_offsets: &[f32],
+        slow_offsets: &[f32],
+    ) -> Result<Vec<ContinuousStep>, ComputeError> {
+        if slow_offsets.is_empty() {
+            return self.continuous_step_with_offsets(params, rows, bias_offsets, memory_offsets);
+        }
+        validate_continuous_offsets(params, rows.len(), bias_offsets, memory_offsets)?;
+        validate_slow_retention_offsets(params, rows.len(), slow_offsets)?;
+        Ok(rows
+            .iter()
+            .enumerate()
+            .map(|(index, row)| {
+                continuous_row_params(params, index, bias_offsets, memory_offsets, slow_offsets)
+                    .forward_sample(row.previous, row.previous_slow, row.input, row.noise_sample)
+            })
+            .collect())
     }
 
     /// Analytically advances all exported cells to the shared timestamp.
@@ -202,4 +224,37 @@ pub(super) fn validate_continuous_offsets(
         }
     }
     Ok(())
+}
+
+pub(super) fn validate_slow_retention_offsets(
+    params: ContinuousParams,
+    rows: usize,
+    offsets: &[f32],
+) -> Result<(), ComputeError> {
+    if offsets.is_empty() {
+        return Ok(());
+    }
+    if offsets.len() == rows
+        && params.slow.is_some_and(|slow| {
+            offsets.iter().all(|offset| (0.0..=1.0).contains(&(slow.retention + offset)))
+        })
+    {
+        return Ok(());
+    }
+    Err(ComputeError::InvalidBatch { reason: "invalid slow retention offsets" })
+}
+
+pub(super) fn continuous_row_params(
+    mut params: ContinuousParams,
+    index: usize,
+    bias_offsets: &[f32],
+    memory_offsets: &[f32],
+    slow_offsets: &[f32],
+) -> ContinuousParams {
+    params.bias += bias_offsets.get(index).copied().unwrap_or_default();
+    params.memory += memory_offsets.get(index).copied().unwrap_or_default();
+    if let (Some(slow), Some(&offset)) = (&mut params.slow, slow_offsets.get(index)) {
+        slow.retention += offset;
+    }
+    params
 }

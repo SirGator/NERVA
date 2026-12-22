@@ -441,9 +441,7 @@ pub fn continuous_coordinate_perturbation_probe(
     let routing = perturbed.config().routing;
     let gain = continuous_weighted_bounds(perturbed, external_bound, slow_scale)?
         .contraction_factor;
-    let params = reference
-        .continuous_params()
-        .ok_or(StabilityError::UnsupportedDynamics)?;
+    let params = continuous_bound_params(reference)?;
     let a = perturbed.edges();
     let mut amplitudes = Vec::new();
     let mut gate_sources = Vec::new();
@@ -537,6 +535,7 @@ fn validate_perturbation_pair(
         || reference.config() != perturbed.config()
         || reference.continuous_bias_offsets() != perturbed.continuous_bias_offsets()
         || reference.continuous_memory_offsets() != perturbed.continuous_memory_offsets()
+        || reference.continuous_slow_retention_offsets() != perturbed.continuous_slow_retention_offsets()
         || a.neuron_ids() != b.neuron_ids()
         || a.synapse_ids() != b.synapse_ids()
         || a.sources() != b.sources()
@@ -548,6 +547,21 @@ fn validate_perturbation_pair(
         return Err(StabilityError::IncompatibleTransition);
     }
     Ok(())
+}
+
+// The gain equations use the magnitude of slow retention. Use the largest
+// effective magnitude when different rows have different time constants.
+fn continuous_bound_params(execution: &IterativeExecution) -> Result<ContinuousParams, StabilityError> {
+    let mut params = execution.continuous_params().ok_or(StabilityError::UnsupportedDynamics)?;
+    let offsets = execution.continuous_slow_retention_offsets();
+    if let Some(slow) = &mut params.slow
+        && !offsets.is_empty()
+    {
+        slow.retention = execution.edges().neuron_ids().iter().map(|id| {
+            (slow.retention + offsets.get(id).copied().unwrap_or_default()).abs()
+        }).fold(0.0, f32::max);
+    }
+    Ok(params)
 }
 
 fn changed_amplitudes<'a>(
@@ -776,10 +790,10 @@ fn continuous_gains(
     external_bound: f32,
     plastic_only: bool,
 ) -> Result<ContinuousGains, StabilityError> {
-    let params = execution
-        .continuous_params()
-        .filter(|params| params.activation == Activation::Tanh)
-        .ok_or(StabilityError::UnsupportedDynamics)?;
+    let params = continuous_bound_params(execution)?;
+    if params.activation != Activation::Tanh {
+        return Err(StabilityError::UnsupportedDynamics);
+    }
     if !external_bound.is_finite() || external_bound < 0.0 {
         return Err(StabilityError::InvalidExternalBound);
     }

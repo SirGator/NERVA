@@ -157,6 +157,7 @@ pub struct IterativeExecution {
     continuous: Option<ContinuousParams>,
     bias_offsets: Arc<BTreeMap<NeuronId, f32>>,
     memory_offsets: Arc<BTreeMap<NeuronId, f32>>,
+    slow_retention_offsets: Arc<BTreeMap<NeuronId, f32>>,
     slow: Vec<f32>,
     noise_rng: DeterministicRng,
     config: IterativeConfig,
@@ -178,6 +179,7 @@ pub struct ContinuousReplayPoint {
     params: ContinuousParams,
     bias_offsets: Arc<BTreeMap<NeuronId, f32>>,
     memory_offsets: Arc<BTreeMap<NeuronId, f32>>,
+    slow_retention_offsets: Arc<BTreeMap<NeuronId, f32>>,
     time: SimTime,
     outputs: Vec<f32>,
     slow: Vec<f32>,
@@ -192,12 +194,14 @@ impl ContinuousReplayPoint {
         params: Option<ContinuousParams>,
         bias_offsets: &Arc<BTreeMap<NeuronId, f32>>,
         memory_offsets: &Arc<BTreeMap<NeuronId, f32>>,
+        slow_retention_offsets: &Arc<BTreeMap<NeuronId, f32>>,
     ) -> Result<(), IterativeError> {
         if !Arc::ptr_eq(edges, &self.edges)
             || *config != self.config
             || params != Some(self.params)
             || !Arc::ptr_eq(bias_offsets, &self.bias_offsets)
             || !Arc::ptr_eq(memory_offsets, &self.memory_offsets)
+            || !Arc::ptr_eq(slow_retention_offsets, &self.slow_retention_offsets)
         {
             return Err(IterativeError::Config(
                 "replay point does not match the continuous execution",
@@ -221,6 +225,7 @@ pub struct ContinuousExecutionTemplate {
     channels: BTreeMap<SynapseId, SignalChannel>,
     bias_offsets: Arc<BTreeMap<NeuronId, f32>>,
     memory_offsets: Arc<BTreeMap<NeuronId, f32>>,
+    slow_retention_offsets: Arc<BTreeMap<NeuronId, f32>>,
     initial_gates: Vec<f32>,
 }
 
@@ -252,6 +257,7 @@ impl ContinuousExecutionTemplate {
             Some(self.params),
             &self.bias_offsets,
             &self.memory_offsets,
+            &self.slow_retention_offsets,
         )?;
         self.spawn_lane(point.run_start(), point.slow.clone(), point.noise_rng)
     }
@@ -269,6 +275,7 @@ impl ContinuousExecutionTemplate {
             continuous: Some(self.params),
             bias_offsets: self.bias_offsets.clone(),
             memory_offsets: self.memory_offsets.clone(),
+            slow_retention_offsets: self.slow_retention_offsets.clone(),
             slow,
             noise_rng,
             config,
@@ -304,6 +311,7 @@ impl IterativeExecution {
             continuous: None,
             bias_offsets: Arc::default(),
             memory_offsets: Arc::default(),
+            slow_retention_offsets: Arc::default(),
             slow: Vec::new(),
             noise_rng: DeterministicRng::new(0),
             config,
@@ -346,6 +354,7 @@ impl IterativeExecution {
             channels: self.channels.clone(),
             bias_offsets: self.bias_offsets.clone(),
             memory_offsets: self.memory_offsets.clone(),
+            slow_retention_offsets: self.slow_retention_offsets.clone(),
             initial_gates,
         })
     }
@@ -364,6 +373,7 @@ impl IterativeExecution {
             params,
             bias_offsets: Arc::clone(&self.bias_offsets),
             memory_offsets: Arc::clone(&self.memory_offsets),
+            slow_retention_offsets: Arc::clone(&self.slow_retention_offsets),
             time: self.state.time(),
             outputs: self.state.outputs().to_vec(),
             slow: self.slow.clone(),
@@ -384,6 +394,7 @@ impl IterativeExecution {
             self.continuous,
             &self.bias_offsets,
             &self.memory_offsets,
+            &self.slow_retention_offsets,
         )?;
         self.state = point.run_start();
         self.slow.clone_from(&point.slow);
@@ -405,6 +416,7 @@ impl IterativeExecution {
             return Err(IterativeError::Config("execution has no continuous cells"));
         }
         Self::validate_continuous(params)?;
+        Self::validate_slow_retention_offsets(params, &self.slow_retention_offsets)?;
         if self.bias_offsets.values().any(|offset| !(params.bias + offset).is_finite())
             || self.memory_offsets.values().any(|offset| !(params.memory + offset).is_finite())
         {
@@ -498,6 +510,44 @@ impl IterativeExecution {
     /// Additional state factors indexed by stable neuron identity.
     pub fn continuous_memory_offsets(&self) -> &BTreeMap<NeuronId, f32> {
         &self.memory_offsets
+    }
+
+    /// Replaces the additive offsets on the shared slow retention.
+    /// The shared retention and all effective retentions must be in `[0, 1]`
+    /// when offsets are configured. Existing activity and slow state persist.
+    pub fn set_continuous_slow_retention_offsets(
+        &mut self,
+        offsets: BTreeMap<NeuronId, f32>,
+    ) -> Result<(), IterativeError> {
+        let params = self.continuous.ok_or(IterativeError::Config(
+            "slow retention offsets require continuous dynamics",
+        ))?;
+        for &id in offsets.keys() {
+            if self.edges.row_of(id).is_none() {
+                return Err(IterativeError::UnknownNeuron(id));
+            }
+        }
+        Self::validate_slow_retention_offsets(params, &offsets)?;
+        self.slow_retention_offsets = Arc::new(offsets);
+        Ok(())
+    }
+
+    /// Additional slow retentions indexed by stable neuron identity.
+    pub fn continuous_slow_retention_offsets(&self) -> &BTreeMap<NeuronId, f32> {
+        &self.slow_retention_offsets
+    }
+
+    fn validate_slow_retention_offsets(
+        params: ContinuousParams,
+        offsets: &BTreeMap<NeuronId, f32>,
+    ) -> Result<(), IterativeError> {
+        if offsets.is_empty() || params.slow.is_some_and(|slow| {
+            (0.0..=1.0).contains(&slow.retention)
+                && offsets.values().all(|offset| (0.0..=1.0).contains(&(slow.retention + offset)))
+        }) {
+            return Ok(());
+        }
+        Err(IterativeError::Config("invalid slow retention offsets"))
     }
 
     fn append_offsets(&self, offsets: &BTreeMap<NeuronId, f32>, output: &mut Vec<f32>) {
@@ -605,6 +655,9 @@ impl IterativeExecution {
         if self.memory_offsets.keys().any(|id| self.network.neuron(*id).is_none()) {
             Arc::make_mut(&mut self.memory_offsets).retain(|id, _| self.network.neuron(*id).is_some());
         }
+        if self.slow_retention_offsets.keys().any(|id| self.network.neuron(*id).is_none()) {
+            Arc::make_mut(&mut self.slow_retention_offsets).retain(|id, _| self.network.neuron(*id).is_some());
+        }
         self.snapshot
             .retain(|id, _| self.network.neuron(*id).is_some());
         for neuron in self.network.neurons() {
@@ -698,9 +751,14 @@ impl IterativeExecution {
             if !self.memory_offsets.is_empty() {
                 self.append_offsets(&self.memory_offsets, &mut memories);
             }
+            let mut retentions = Vec::new();
+            if !self.slow_retention_offsets.is_empty() {
+                self.append_offsets(&self.slow_retention_offsets, &mut retentions);
+            }
             #[cfg(all(feature = "cuda", feature = "tensor"))]
             let fused = if !record && self.backend.supports_compact_continuous_inference()
                 && self.edges.compact_amplitude_layout().is_some()
+                && retentions.is_empty()
             {
                 let external = external.iter().map(|&(id, amplitude)| {
                     self.edges.row_of(id).map(|row| (row, amplitude)).ok_or(IterativeError::UnknownNeuron(id))
@@ -724,7 +782,9 @@ impl IterativeExecution {
                 let (sums, observations) = self.aggregate_continuous(external, record)?;
                 let mut inputs = Vec::with_capacity(self.edges.rows());
                 noise_rng = self.append_continuous_inputs(params, sums, &mut inputs);
-                let transitions = self.backend.continuous_step_with_offsets(params, &inputs, &offsets, &memories)?;
+                let transitions = self.backend.continuous_step_with_slow_offsets(
+                    params, &inputs, &offsets, &memories, &retentions,
+                )?;
                 (transitions, observations)
             };
             if transitions.len() != self.edges.rows() {
@@ -1027,13 +1087,16 @@ impl IterativeExecution {
         let mut staged = Vec::new();
         let use_biases = executions.iter().any(|execution| !execution.bias_offsets.is_empty());
         let use_memories = executions.iter().any(|execution| !execution.memory_offsets.is_empty());
+        let use_retentions = executions.iter().any(|execution| !execution.slow_retention_offsets.is_empty());
         let mut offsets = Vec::new();
         let mut memories = Vec::new();
+        let mut retentions = Vec::new();
         while pending > 0 {
             inputs.clear();
             staged.clear();
             offsets.clear();
             memories.clear();
+            retentions.clear();
             for (index, (execution, external)) in executions.iter().zip(external).enumerate() {
                 if reports[index].is_some() {
                     continue;
@@ -1052,9 +1115,14 @@ impl IterativeExecution {
                 if use_memories {
                     execution.append_offsets(&execution.memory_offsets, &mut memories);
                 }
+                if use_retentions {
+                    execution.append_offsets(&execution.slow_retention_offsets, &mut retentions);
+                }
                 staged.push((index, start..inputs.len(), time, rng, observations));
             }
-            let transitions = backend.continuous_step_with_offsets(params, &inputs, &offsets, &memories)?;
+            let transitions = backend.continuous_step_with_slow_offsets(
+                params, &inputs, &offsets, &memories, &retentions,
+            )?;
             if transitions.len() != inputs.len() || transitions.iter().any(|step| !step.is_finite())
             {
                 return Err(IterativeError::Config(

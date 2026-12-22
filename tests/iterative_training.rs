@@ -1376,6 +1376,96 @@ fn rowwise_stability_combines_each_memory_with_its_own_inputs() {
 }
 
 #[test]
+fn slow_retention_offsets_match_numeric_gradients_and_packed_lanes() {
+    use nerva::{compute::CpuCompute, core::continuous::{ContinuousParams, SlowState}};
+
+    let make = |offsets: [f32; 2]| {
+        let params = ContinuousParams {
+            memory: 0.1,
+            slow: Some(SlowState { retention: 0.45, input_gain: 0.3, coupling: 0.4 }),
+            ..ContinuousParams::default()
+        };
+        let mut lane = IterativeExecution::new_continuous(
+            cyclic_network(),
+            IterativeConfig {
+                halting: HaltingConfig::fixed(3),
+                persistent_state: true,
+                ..IterativeConfig::default()
+            },
+            params,
+        ).unwrap();
+        lane.set_continuous_slow_retention_offsets(BTreeMap::from([
+            (NeuronId(1), offsets[0]), (NeuronId(2), offsets[1]),
+        ])).unwrap();
+        lane
+    };
+    let offsets = [0.2, -0.25];
+    let first = [(NeuronId(1), 0.35)];
+    let second = [(NeuronId(2), -0.2)];
+    let evaluate = |lane: &mut IterativeExecution| {
+        lane.run(&first).unwrap();
+        lane.run(&second).unwrap()
+    };
+    let mut lane = make(offsets);
+    let tape = Tape::from_run(lane.run(&first).unwrap(), &[]);
+    let boundary = lane.continuous_replay_point().unwrap();
+    let tail_run = lane.run(&second).unwrap();
+    let tail = Tape::from_report(&tail_run, &[]);
+    let kernel = kernel(&lane);
+    let tail = kernel.backward_continuous_with_state(
+        &tail, &OutputGradient::new(vec![0.4, 1.0]), &[0.2, -0.1],
+    ).unwrap();
+    let head = kernel.backward_continuous_with_state(
+        &tape, &OutputGradient::new(tail.initial_seed), &tail.initial_slow_seed,
+    ).unwrap();
+    let loss = |offsets| {
+        let mut lane = make(offsets);
+        let run = evaluate(&mut lane);
+        0.4 * run.outputs[0] + run.outputs[1]
+            + 0.2 * lane.slow_states()[0] - 0.1 * lane.slow_states()[1]
+    };
+    let epsilon = 0.001;
+    for row in 0..2 {
+        let mut plus = offsets;
+        let mut minus = offsets;
+        plus[row] += epsilon;
+        minus[row] -= epsilon;
+        let measured = (loss(plus) - loss(minus)) / (2.0 * epsilon);
+        let analytic = head.slow_retention_rows[row] + tail.slow_retention_rows[row];
+        assert!((measured - analytic).abs() < 1e-4);
+    }
+
+    let template = lane.continuous_template().unwrap();
+    let mut replay = template.spawn_from_replay(&boundary).unwrap();
+    assert_eq!(replay.run(&second).unwrap(), tail_run);
+    replay.set_continuous_slow_retention_offsets(BTreeMap::from([(NeuronId(1), 0.1)])).unwrap();
+    assert!(replay.restore_continuous_replay_point(&boundary).is_err());
+    let before = replay.continuous_slow_retention_offsets().clone();
+    assert!(replay.set_continuous_slow_retention_offsets(
+        BTreeMap::from([(NeuronId(1), 0.8)]),
+    ).is_err());
+    assert_eq!(&before, replay.continuous_slow_retention_offsets());
+
+    let mut packed = [make(offsets), make([-0.15, 0.4])];
+    let mut expected = [make(offsets), make([-0.15, 0.4])];
+    for input in [first, second] {
+        let inputs = vec![input.to_vec(); 2];
+        let reports = IterativeExecution::run_recorded_batch(
+            &mut packed, &inputs, &mut CpuCompute,
+        ).unwrap();
+        for (reference, report) in expected.iter_mut().zip(reports) {
+            assert_eq!(reference.run(&input).unwrap(), report);
+        }
+    }
+
+    use nerva::runtime::iterative::stability::continuous_bounds;
+    let varied = continuous_bounds(&lane, 0.35).unwrap();
+    let shared = continuous_bounds(&make([0.0, 0.0]), 0.35).unwrap();
+    assert!(varied.slow_bound.unwrap() > shared.slow_bound.unwrap());
+    assert!(varied.contraction_factor.unwrap() > shared.contraction_factor.unwrap());
+}
+
+#[test]
 fn continuous_lanes_share_topology_and_detach_on_mutation() {
     use nerva::core::continuous::ContinuousParams;
 

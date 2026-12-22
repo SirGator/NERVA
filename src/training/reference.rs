@@ -207,6 +207,7 @@ impl StraightThroughBackward {
         let mut bias_rows = vec![0.0_f32; rows];
         let mut gate = [0.0_f32; 3];
         let mut slow = [0.0_f32; 3];
+        let mut slow_retention_rows = Vec::new();
         let mut noise = 0.0_f32;
         let mut slow_seed = final_slow_seed.to_vec();
         for (index, step) in tape.steps().iter().enumerate().rev() {
@@ -222,8 +223,11 @@ impl StraightThroughBackward {
             }
             let mut previous = Vec::with_capacity(rows);
             let mut input = Vec::with_capacity(rows);
-            for ((((&transition, &output_seed), ds), row_bias), row_memory) in
-                transitions.iter().zip(&current).zip(&mut slow_seed).zip(&mut bias_rows).zip(&mut memory_rows)
+            if params.slow.is_some() && slow_retention_rows.is_empty() {
+                slow_retention_rows.resize(rows, 0.0);
+            }
+            for (row, ((((&transition, &output_seed), ds), row_bias), row_memory)) in
+                transitions.iter().zip(&current).zip(&mut slow_seed).zip(&mut bias_rows).zip(&mut memory_rows).enumerate()
             {
                 let gradient = params.backward_state(transition, output_seed, *ds);
                 *ds = gradient.previous_slow;
@@ -239,6 +243,9 @@ impl StraightThroughBackward {
                 }
                 for (total, value) in slow.iter_mut().zip(gradient.slow) {
                     *total += value;
+                }
+                if let Some(retention) = slow_retention_rows.get_mut(row) {
+                    *retention += gradient.slow[0];
                 }
             }
             current = self.step_transport(step, &input);
@@ -257,6 +264,7 @@ impl StraightThroughBackward {
                 .chain(&slow_seed)
                 .chain(&bias_rows)
                 .chain(&memory_rows)
+                .chain(&slow_retention_rows)
                 .all(|value| value.is_finite())
             || !current
                 .iter()
@@ -276,6 +284,7 @@ impl StraightThroughBackward {
             bias_rows,
             gate,
             slow,
+            slow_retention_rows,
             noise,
             initial_slow_seed: slow_seed,
         })
@@ -389,6 +398,9 @@ pub struct ContinuousBackward {
     pub gate: [f32; 3],
     /// Gradients of slow retention, input gain and coupling.
     pub slow: [f32; 3],
+    /// Gradients of the additive slow retention offsets in neuron order.
+    /// Empty when no recorded step used slow dynamics.
+    pub slow_retention_rows: Vec<f32>,
     /// Gradient of the noise standard deviation under the recorded samples.
     pub noise: f32,
     /// Gradient with respect to the slow state at the start of the tape.

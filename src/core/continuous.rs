@@ -118,6 +118,7 @@ pub struct ContinuousStep {
     pub output: f32,
     pub slow: f32,
     previous_slow: f32,
+    slow_retention: f32,
     memory: f32,
     input: f32,
     gate_score: Option<f32>,
@@ -134,6 +135,7 @@ impl ContinuousStep {
         Self {
             previous: row.previous,
             previous_slow: row.previous_slow,
+            slow_retention: params.slow.map_or(0.0, |slow| slow.retention),
             memory: params.memory,
             input: row.input,
             noise_sample: params.noise.map_or(0.0, |_| row.noise_sample),
@@ -151,6 +153,7 @@ impl ContinuousStep {
             && self.pre_activation.is_finite()
             && self.output.is_finite()
             && self.previous_slow.is_finite()
+            && self.slow_retention.is_finite()
             && self.slow.is_finite()
             && self.noise_sample.is_finite()
             && self.gate_score.is_none_or(f32::is_finite)
@@ -209,7 +212,9 @@ impl ContinuousParams {
             noise_sample
         });
         let mut slow = 0.0;
+        let mut slow_retention = 0.0;
         if let Some(params) = self.slow {
+            slow_retention = params.retention;
             slow = params.retention * previous_slow + params.input_gain * input;
             z += params.coupling * slow;
         }
@@ -230,6 +235,7 @@ impl ContinuousParams {
             noise_sample,
             slow,
             previous_slow,
+            slow_retention,
         }
     }
 
@@ -266,7 +272,7 @@ impl ContinuousParams {
         }
         if let Some(params) = self.slow {
             let ds = slow_gradient + dz * params.coupling;
-            gradient.previous_slow = ds * params.retention;
+            gradient.previous_slow = ds * step.slow_retention;
             gradient.input += ds * params.input_gain;
             gradient.slow = [ds * step.previous_slow, ds * step.input, dz * step.slow];
         }

@@ -974,36 +974,46 @@ fn continuous_cuda_clones_reuse_scratch_across_batch_sizes() {
 #[test]
 #[ignore = "requires NVIDIA GPU and NVRTC; run explicitly with --ignored --nocapture"]
 fn continuous_row_offsets_match_cpu_on_cuda() {
-    use nerva::core::continuous::{ContinuousInput, ContinuousParams};
+    use nerva::core::continuous::{ContinuousInput, ContinuousParams, SlowState};
 
     let mut cuda = CudaCompute::new(0).expect("CUDA device");
     let mut cpu = CpuCompute;
-    let params = ContinuousParams { bias: 0.1, ..ContinuousParams::default() };
+    let params = ContinuousParams {
+        bias: 0.1,
+        slow: Some(SlowState { retention: 0.35, input_gain: 0.4, coupling: 0.5 }),
+        ..ContinuousParams::default()
+    };
     let rows = [ContinuousInput {
         previous: 0.4,
-        previous_slow: 0.0,
+        previous_slow: 0.6,
         input: 0.2,
         noise_sample: 0.0,
     }; 8];
     for count in [1, 8, 3] {
         let offsets: Vec<_> = (0..count).map(|row| row as f32 * -0.11).collect();
         let memory: Vec<_> = (0..count).map(|row| row as f32 * 0.13).collect();
-        for (bias_offsets, memory_offsets) in [
-            (offsets.as_slice(), memory.as_slice()),
-            (&[], memory.as_slice()),
-            (offsets.as_slice(), &[]),
-            (&[], &[]),
+        let retention: Vec<_> = (0..count).map(|row| row as f32 * 0.05 - 0.1).collect();
+        for (bias_offsets, memory_offsets, slow_offsets) in [
+            (offsets.as_slice(), memory.as_slice(), retention.as_slice()),
+            (&[], memory.as_slice(), retention.as_slice()),
+            (offsets.as_slice(), &[], retention.as_slice()),
+            (&[], &[], retention.as_slice()),
+            (&[], &[], &[]),
         ] {
             let host = cpu
-                .continuous_step_with_offsets(params, &rows[..count], bias_offsets, memory_offsets)
+                .continuous_step_with_slow_offsets(params, &rows[..count], bias_offsets, memory_offsets, slow_offsets)
                 .unwrap();
             let device = cuda
-                .continuous_step_with_offsets(params, &rows[..count], bias_offsets, memory_offsets)
+                .continuous_step_with_slow_offsets(params, &rows[..count], bias_offsets, memory_offsets, slow_offsets)
                 .unwrap();
             assert_eq!(host.len(), device.len());
             for (reference, observed) in host.iter().zip(device) {
                 assert!((reference.pre_activation - observed.pre_activation).abs() <= ABS_TOLERANCE);
                 assert!((reference.output - observed.output).abs() <= ABS_TOLERANCE);
+                assert!((reference.slow - observed.slow).abs() <= ABS_TOLERANCE);
+                let host_gradient = params.backward_state(*reference, 0.25, 0.5);
+                let device_gradient = params.backward_state(observed, 0.25, 0.5);
+                assert!((host_gradient.previous_slow - device_gradient.previous_slow).abs() <= ABS_TOLERANCE);
             }
         }
     }
