@@ -3829,3 +3829,25 @@ nach Update 2.049 stimmten überein. Beide Archive wurden
 byteweise verglichen. Die Messdaten liegen im lokalen
 Verzeichnis `large-gate-index-training.d4n2m2cn`.
 Die Laufzeit wird in weiteren Wiederholungen geprüft.
+
+Medium bei Update 4.096 und Large bei Update 2.048
+wurden auf 584 identischen Zielübergängen aus den
+disjunkten Buchresten geprüft. Bei beiden Exporten sank
+der Loss mit 16 Historientokens gegenüber dem leeren
+Zustand. Bei 256 und 2.048 Historientokens blieb der
+ausgegebene Wert gleich. Die berechnete Backbone-Schranke
+bei gemeinsamen Eingaben und gemeinsamem Rauschen
+ergibt nach 16 gemeinsamen Tokens höchstens 2,76 % der
+anfänglichen Zustandsdifferenz für Medium und 0,331 %
+für Large. Das ist eine Aussage über den Zustand
+in reeller Arithmetik. Die Loss-Werte stammen aus der
+Stichprobe der Testabschnitte.
+[Historienmessung und Kontraktionsschranke](https://github.com/SirGator/Nerva-Token/blob/e7be9b9/docs/benchmarks/scale-training.md)
+
+Die gepaarte Medium-Fortsetzung ab Update 4.096
+prüft weitergereichten Zustand gegen Reset an denselben
+Abschnittsgrenzen. Beide Arme trainieren auf denselben
+1.024-Token-Fenstern. In der anschließenden Auswertung
+werden gleiche Zielpositionen mit unterschiedlich langer
+Historie verglichen.
+[Kontrollierte Medium-Fortsetzung](https://github.com/SirGator/Nerva-Token/blob/fbd6cbe/docs/benchmarks/scale-training.md)
