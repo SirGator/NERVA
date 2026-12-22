@@ -997,7 +997,9 @@ fn affine_projection_preserves_rows_across_batch_sizes() {
     let input: Vec<_> = (0..4 * width.get()).map(|_| random.next() - 0.5).collect();
     assert!(gpu.prepare_projection(&weights[..weights.len() - 1], &bias, width, capacity).is_err());
     let mut projection = gpu.prepare_projection(&weights, &bias, width, capacity).unwrap();
+    let mut inference = gpu.prepare_inference_projection(&weights, &bias, width, capacity).unwrap();
     assert!(projection.project(&input).is_err());
+    assert!(inference.project(&input).is_err());
     assert!(projection.project(&input[..1]).is_err());
     assert!(projection.project(&[f32::NAN; 31]).is_err());
     let seed: Vec<_> = (0..259 * 4).map(|_| random.next() - 0.5).collect();
@@ -1011,6 +1013,7 @@ fn affine_projection_preserves_rows_across_batch_sizes() {
             })
         }).collect();
         assert_eq!(projection.project(input).unwrap(), expected);
+        assert_eq!(inference.project(input).unwrap(), expected);
         let seed = &seed[..rows * bias.len()];
         let expected_input: Vec<_> = seed.chunks_exact(bias.len()).flat_map(|row_seed| {
             let weights = &weights;

@@ -4,6 +4,16 @@ use cudarc::driver::{CudaFunction, CudaSlice, CudaStream, LaunchConfig, PushKern
 
 use super::{ComputeError, CudaCompute, failure};
 
+/// Device-resident affine projection without a backward weight buffer.
+pub struct CudaInferenceProjection(CudaProjection);
+
+impl CudaInferenceProjection {
+    /// Produces vocabulary-order scores for each input row.
+    pub fn project(&mut self, input: &[f32]) -> Result<Vec<f32>, ComputeError> {
+        self.0.project(input)
+    }
+}
+
 /// Device-resident affine projection with reusable batch buffers.
 pub struct CudaProjection {
     stream: Arc<CudaStream>,
@@ -12,7 +22,7 @@ pub struct CudaProjection {
     weight_gradient_kernel: CudaFunction,
     weight_gradients: Option<WeightGradientBuffers>,
     weights: CudaSlice<f32>,
-    input_gradient_weights: CudaSlice<f32>,
+    input_gradient_weights: Option<CudaSlice<f32>>,
     bias: CudaSlice<f32>,
     input: CudaSlice<f32>,
     output: CudaSlice<f32>,
@@ -35,6 +45,29 @@ impl CudaCompute {
         bias: &[f32],
         width: NonZeroUsize,
         capacity: NonZeroUsize,
+    ) -> Result<CudaProjection, ComputeError> {
+        self.prepare_projection_buffers(weights, bias, width, capacity, true)
+    }
+
+    /// Uploads weights only in the layout used by the forward kernel.
+    pub fn prepare_inference_projection(
+        &self,
+        weights: &[f32],
+        bias: &[f32],
+        width: NonZeroUsize,
+        capacity: NonZeroUsize,
+    ) -> Result<CudaInferenceProjection, ComputeError> {
+        self.prepare_projection_buffers(weights, bias, width, capacity, false)
+            .map(CudaInferenceProjection)
+    }
+
+    fn prepare_projection_buffers(
+        &self,
+        weights: &[f32],
+        bias: &[f32],
+        width: NonZeroUsize,
+        capacity: NonZeroUsize,
+        backward: bool,
     ) -> Result<CudaProjection, ComputeError> {
         let width = width.get();
         let columns = bias.len();
@@ -72,7 +105,9 @@ impl CudaCompute {
             weight_gradient_kernel: self.projection_weight_gradients.clone(),
             weight_gradients: None,
             weights: self.stream.clone_htod(&transposed).map_err(upload)?,
-            input_gradient_weights: self.stream.clone_htod(weights).map_err(upload)?,
+            input_gradient_weights: backward
+                .then(|| self.stream.clone_htod(weights).map_err(upload))
+                .transpose()?,
             bias: self.stream.clone_htod(bias).map_err(upload)?,
             input: self.stream.alloc_zeros(input_len).map_err(allocate)?,
             output: self.stream.alloc_zeros(output_len).map_err(allocate)?,
@@ -128,7 +163,7 @@ impl CudaProjection {
         let count = rows * self.width;
         let mut launch = self.stream.launch_builder(&self.input_gradient_kernel);
         launch
-            .arg(&self.input_gradient_weights)
+            .arg(self.input_gradient_weights.as_ref().expect("training projection"))
             .arg(&self.output)
             .arg(&mut self.input)
             .arg(&self.width)

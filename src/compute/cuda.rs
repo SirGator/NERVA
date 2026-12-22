@@ -31,7 +31,7 @@ mod normalization;
 #[cfg(feature = "tensor")]
 mod projection;
 #[cfg(feature = "tensor")]
-pub use projection::CudaProjection;
+pub use projection::{CudaInferenceProjection, CudaProjection};
 #[cfg(feature = "tensor")]
 mod synapse_aggregation;
 
