@@ -4155,3 +4155,18 @@ in beiden Messungen auf null. Die drei Seeds wurden je Arm mit
 demselben Zieltokenbudget trainiert. Abrufmarker und Schreibmaske
 waren in dieser Aufgabe vorgegeben.
 [Versuch und Rohdaten](https://github.com/SirGator/Nerva-Token/blob/e4548ed/docs/architecture-research.md#variable-abrufl%C3%A4nge-und-gelerntes-endtoken)
+
+### Optionaler CUDA-Batch für den Vorwärtsdurchlauf
+
+Der gemeinsame CUDA-Kernel sammelt mehrere Gewichtsgradienten in
+einem Puffer in unveränderter Reihenfolge. Token bündelt damit
+optional den Ausgabekopf beim ersten Vorwärtsdurchlauf im
+Segment-Replay. Bei Medium bestätigt die Instrumentierung je
+44 statt 512 Starts für Vorhersage und Gewichtsgradienten.
+Zwei XL-Paarungen erreichten im Median 26,070 statt
+28,504 Sekunden pro Update. Large war mit der Bündelung in
+beiden Paaren langsamer. Die sechs Paarungen lieferten jeweils
+bytegleiche Archive. Der Laufzeittest fand auf einer parallel
+genutzten GPU statt. Alle 22 nativen Baby-1-Regressionen
+bestanden gegen den Framework-Stand mit dem neuen Kernel.
+[Vergleich und Reproduktion](https://github.com/SirGator/Nerva-Token/blob/e895b16/docs/benchmarks/scale-training.md#geb%C3%BCndelter-cuda-ausgabekopf-beim-ersten-replay-durchlauf)
