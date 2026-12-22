@@ -28,8 +28,11 @@ Sequenz-BPTT. Die Qualitätsprüfung folgt auf den ersten durchgängigen
 Lauf. Skalierung auf 10 bis 100 Mio. Parameter folgt nach
 Qualitätsvergleich und gezielter Verbesserung. Sensory entwickelt
 die vorhandene VM- und Ereignisruntime mit lokalen Lernregeln weiter.
-Der [Debian-Desktop-Forschungsplan](https://github.com/SirGator/NERVA_Modell/blob/c2cc979/research/SENSORY_DESKTOP_RESEARCH.md)
-führt die App-Nutzung als primären Pfad und Baby-1 als kontrollierte Diagnose.
+Der Debian-Desktop ist der primäre Lernpfad. Baby-1 dient der
+kontrollierten Diagnose. Die frühe Desktop-Auswertung misst spontane
+Handlungen, wahrnehmbare Folgen und Veränderungen durch Erfahrung.
+Die Wiederverwendung in neuen Aufgaben bleibt der langfristige
+Meilenstein. [Debian-Desktop-Forschungsplan](https://github.com/SirGator/NERVA_Modell/blob/0969c2e/research/SENSORY_DESKTOP_RESEARCH.md)
 Die nachfolgende Framework-Roadmap bleibt als Bestand und
 Arbeitsvorrat erhalten. Größere Erweiterungen werden von konkreten
 Anforderungen der integrierten Modelle ausgelöst. Stabilitätsprüfungen
@@ -4241,3 +4244,25 @@ trafen bereits den Bildschirmrand. Die Nutzung des angebotenen
 Quellentextes ist offen. Der nächste Motorvergleich kann an
 dieser gemessenen Randblockade ansetzen.
 [Freier Lauf mit Quellenmedium](https://github.com/SirGator/NERVA_Modell/blob/7df5689/research/SENSORY_DESKTOP_RESEARCH.md#freie-erkundung-mit-lokaler-bibliothek)
+
+### Frühe Entwicklungsphasen im regulären Desktop
+
+Die Auswertung erfasst neue und wiederkehrende Handlungsmuster,
+ihre Verteilung sowie Orts- und Bildänderungen über Zeitabschnitte.
+Die einstündige Erkundung setzt denselben Debian-Gast und denselben
+neuronalen Zustand aus dem Bibliothekslauf fort. Sie sichert alle
+zehn Minuten Modellzeit einen gemeinsamen Zustand.
+
+Zwei feste Archivbilder lösten in der Gegenprobe verschiedene
+Ausgaben aus, auch bei eingefrorener Plastizität. Nach derselben
+Vorgeschichte unterschieden sich die lokalen Lern- und Gefrierarme.
+Die Zuordnung einer Handlung zu einer bestimmten Wirkung und der
+Gedächtniserhalt über längere Zeit bleiben offen.
+[Entwicklungsphasen und Gegenprobe](https://github.com/SirGator/NERVA_Modell/blob/0969c2e/research/SENSORY_DESKTOP_RESEARCH.md#gegenprobe-zur-fr%C3%BChen-wahrnehmung)
+
+Die lokale Rückmeldung an einen am Rand blockierten Motorkanal
+verbesserte in einem Seed die tatsächlichen Ortsänderungen und
+verschlechterte sie im anderen. Sie bleibt optional. Ein unabhängiger
+nativer Replay-Lauf reproduzierte alle 192 Entscheidungen eines
+Arms und den Modellcheckpoint bytegenau über einen Neustart.
+[Randversuch und Geräteereignisse](https://github.com/SirGator/NERVA_Modell/blob/a7784dc/research/observatory/DESKTOP_MOTOR.md#lokale-r%C3%BCckmeldung-am-bildschirmrand)
