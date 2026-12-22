@@ -555,6 +555,12 @@ impl EdgeTable {
     }
 
     fn apply_incoming_budget(&self, gates: &mut [f32], budget: usize) {
+        if budget == 1 {
+            for incoming in self.incoming_amplitude_rows().filter(|row| row.len() > 1) {
+                keep_best_incoming(incoming, gates);
+            }
+            return;
+        }
         let mut candidates = Vec::new();
         for incoming in self.incoming_amplitude_rows() {
             if incoming.len() <= budget {
@@ -693,6 +699,24 @@ pub fn logistic(score: f32) -> f32 {
     1.0 / (1.0 + (-score).exp())
 }
 
+fn keep_best_incoming(incoming: &[usize], gates: &mut [f32]) {
+    let mut best: Option<(usize, f32)> = None;
+    for &edge in incoming {
+        let gate = gates[edge];
+        if gate <= 0.0 || gate.is_nan() {
+            continue;
+        }
+        match best {
+            None => best = Some((edge, gate)),
+            Some((winner, score)) if gate > score || (gate == score && edge < winner) => {
+                gates[winner] = 0.0;
+                best = Some((edge, gate));
+            }
+            Some(_) => gates[edge] = 0.0,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -801,6 +825,16 @@ mod tests {
             table.channels(),
             [SignalChannel::Excitatory, SignalChannel::Inhibitory]
         );
+    }
+
+    #[test]
+    fn one_incoming_edge_keeps_the_highest_gate_and_lowest_identity_on_ties() {
+        let mut gates = [0.2, 0.7, 0.7, -0.0, 0.0, 0.9];
+        keep_best_incoming(&[2, 3, 0, 1, 4], &mut gates);
+        assert_eq!(gates, [0.0, 0.7, 0.0, -0.0, 0.0, 0.9]);
+        assert_eq!(gates[3].to_bits(), (-0.0_f32).to_bits());
+        keep_best_incoming(&[0, 3, 4], &mut gates);
+        assert_eq!(gates[3].to_bits(), (-0.0_f32).to_bits());
     }
 
     #[test]
