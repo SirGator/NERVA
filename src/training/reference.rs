@@ -321,6 +321,32 @@ impl StraightThroughBackward {
         let gate_edges = self.edges.gate_edges();
         let outputs = &step.outputs_before;
         let mut transport = vec![0.0_f32; self.edges.rows()];
+        let source_slopes = self.source_slopes(outputs);
+        if gate_edges.is_empty()
+            && let Some(slopes) = &source_slopes
+        {
+            // Soft and sparse routing carry one slope per source. With no
+            // gate channels there is no target control or adaptive term.
+            for (((channel, gate), (source, target)), amplitude) in channels
+                .iter()
+                .zip(&step.gates)
+                .zip(sources.iter().zip(targets))
+                .zip(amplitudes)
+            {
+                if !channel.carries_amplitude() || *gate <= 0.0 {
+                    continue;
+                }
+                let source = *source as usize;
+                let seed = rows_seed[*target as usize];
+                transport[source] += seed * gate * amplitude;
+                let slope = slopes[source];
+                if slope != 0.0 {
+                    let gate_seed = seed * amplitude * outputs[source] * slope;
+                    transport[source] += gate_seed * self.routing.gate_gain;
+                }
+            }
+            return transport;
+        }
         let gated_rows = if gate_edges.is_empty() {
             0
         } else {
@@ -328,7 +354,6 @@ impl StraightThroughBackward {
         };
         let mut gated_sums = vec![0.0_f32; gated_rows];
         let controls = self.edges.gate_controls(outputs);
-        let source_slopes = self.source_slopes(outputs);
 
         for (((channel, gate), (source, target)), amplitude) in channels
             .iter()
