@@ -4447,3 +4447,21 @@ Arm eine Modellminute lang aktiv. Die Paare erreichten
 1.185 und 1.067 wirksame Bewegungen. Seed 55 wird nach
 Wiederaufnahme desselben Testgasts separat geprüft.
 [Minutenvergleich](https://github.com/SirGator/NERVA_Modell/blob/0f0a7fc/research/observatory/DESKTOP_MOTOR.md#eine-modellminute-freie-exploration)
+
+Der Stundenlauf hat den gemeinsamen Zustand nach 265,6
+Modellsekunden gesichert und den nächsten Block begonnen.
+Die letzten 1.085 geprüften Fenster des zweiten Blocks
+blieben nach dem Wechsel zum dunkleren Desktop ohne
+Motorausgabe. Dieser zweite Fall prüft die Anpassung
+bei einem Szenenwechsel statt einer Abdunkelung
+innerhalb desselben Firefox-Fensters. [Geprüfter Langzeitcheckpoint](https://github.com/SirGator/NERVA_Modell/blob/0f21d05/research/SENSORY_DESKTOP_RESEARCH.md#zweiter-gemeinsamer-fortsetzungscheckpoint)
+
+Im zweiten Replay erhöhte die Anpassung die aktiven
+Fenster von 14 auf 61 während des Übergangs zu Xfce.
+Auf dem anschließend vollständig sichtbaren dunklen
+Desktop erzeugten beide Varianten keine Richtungsbefehle.
+Im nächsten Live-Abschnitt fiel das Kamerabild im
+Leerlauf vollständig auf RGB null. Ein separates
+reguläres Debian-Profil soll die Anzeige für die
+nächsten Langläufe aktiv halten. Es wird über die
+bekannte Leerlaufgrenze geprüft. [Zweite Gegenprobe](https://github.com/SirGator/NERVA_Modell/blob/9829c91/research/SENSORY_DESKTOP_RESEARCH.md#wechsel-zur%C3%BCck-zum-dunklen-desktop) · [Gastprofil](https://github.com/SirGator/NERVA_Modell/blob/9829c91/research/observatory/README.md#reproduktion)
