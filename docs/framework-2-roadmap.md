@@ -4318,8 +4318,34 @@ während der Zeiger stehen blieb. Beide Arme verzeichneten
 null sichtbare Funktionsaufrufe.
 [Späterer Checkpoint und Replays](https://github.com/SirGator/NERVA_Modell/blob/5d78255/research/baby1_workbench/README.md#wiederholung-an-einem-sp%C3%A4teren-modellzustand)
 
+In einer Modellminute nach vorbereiteter Rezeptorinitialisierung
+erzeugte Baby-1 1.339 Ortsänderungen und 320 sichtbare Aufrufe
+in neun Funktionen. Die beiden Kontrollarme blieben bei
+`b`. Im letzten Abschnitt konzentrierten sich die
+Funktionsaufrufe auf `light`. Der Folgevergleich beginnt
+vom selben Netzstart und erwirbt die Rezeptorspur
+während des regulären Gastlaufs.
+[Minutenvergleich und Replays](https://github.com/SirGator/NERVA_Modell/blob/13c3580/research/baby1_workbench/README.md#eine-modellminute-freie-handlungen-nach-der-wiederaufnahme)
+
+Im Offline-Vergleich blieben nach einer kurzen Stimulation
+mit umverteilten Rezeptoradressen bei aktiver Plastizität
+Richtungsbefehle sichtbar. Die Impulszeiten, Anzahl,
+Farbklasse und Polarität der Impulse waren in der Stimulation
+gleich. In der anschließenden Phase waren sämtliche
+Rezeptorimpulse gleich. Bei eingefrorenen Gewichten fehlten
+Richtungsbefehle in dieser Folgephase.
+[Budgetgleiche Kontrollen](https://github.com/SirGator/NERVA_Modell/blob/f56db0d/research/baby1_workbench/README.md#zeitlich-und-mengenm%C3%A4%C3%9Fig-gleiche-impulse-an-anderen-rezeptororten) · [Lean-Beweis zur Budgeterhaltung](https://github.com/SirGator/NERVA_Math/commit/baaa14c)
+
 Die freie Debian-Erkundung wurde nach dem Verlust der
 QEMU-Verbindung am letzten gemeinsamen Checkpoint
 wiederaufgenommen. Der Sicherungsabstand beträgt jetzt
 zwei Modellminuten.
 [Wiederaufnahme der Debian-Erkundung](https://github.com/SirGator/NERVA_Modell/blob/b85d33a/research/SENSORY_DESKTOP_RESEARCH.md#fortlaufende-freie-erkundung)
+
+Der Fortsetzungstreiber kann den ursprünglichen Zeitplan nach
+einer Unterbrechung weiterführen. Er bestätigt die vorhandenen
+Checkpoints und archiviert unvollständige Versuche. Eine
+getrennte Offline-Rekonstruktion stellt einen Modellzustand
+aus einem verifizierten Teiljournal wieder her und prüft
+Motorausgaben, Spikezählungen der Motorkanäle und Modelluhr.
+[Fortsetzungs- und Rekonstruktionsbefehle](https://github.com/SirGator/NERVA_Modell/blob/6ac11b1/research/observatory/README.md#reproduktion)
