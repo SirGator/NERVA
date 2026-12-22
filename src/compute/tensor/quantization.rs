@@ -260,17 +260,29 @@ impl QuantizedRows {
         input: &[f32],
         output: &mut [f32],
     ) -> Result<(), QuantizationError> {
+        self.add_projection_rows(input, 0..self.scales.len(), output)
+    }
+
+    /// Projects a contiguous range of rows into a matching output slice.
+    pub fn add_projection_rows(
+        &self,
+        input: &[f32],
+        rows: std::ops::Range<usize>,
+        output: &mut [f32],
+    ) -> Result<(), QuantizationError> {
         if self.width == 0
             || input.len() != self.width
-            || output.len() != self.scales.len()
+            || rows.start > rows.end
+            || output.len() != rows.len()
+            || rows.end > self.scales.len()
             || self.scales.len().checked_mul(self.width) != Some(self.values.len())
         {
             return Err(QuantizationError::Shape);
         }
-        for ((weights, &scale), value) in self
-            .values
+        let weights = &self.values[rows.start * self.width..rows.end * self.width];
+        for ((weights, &scale), value) in weights
             .chunks_exact(self.width)
-            .zip(&self.scales)
+            .zip(&self.scales[rows])
             .zip(output)
         {
             let sum = weights
@@ -284,5 +296,26 @@ impl QuantizedRows {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn adjacent_projection_ranges_preserve_the_full_row_projection() {
+        let weights = QuantizedRows::new(&[1., -2., 3., 0., 0., 0., -7., 8., 9.], 3).unwrap();
+        let input = [0.25, 4., -1.];
+        let mut complete = [2., -3., 4.];
+        let mut split = complete;
+        weights.add_projection(&input, &mut complete).unwrap();
+        weights.add_projection_rows(&input, 0..2, &mut split[..2]).unwrap();
+        weights.add_projection_rows(&input, 2..3, &mut split[2..]).unwrap();
+        assert_eq!(split.map(f32::to_bits), complete.map(f32::to_bits));
+        assert_eq!(
+            weights.add_projection_rows(&input, 0..4, &mut [0.; 4]),
+            Err(QuantizationError::Shape),
+        );
     }
 }
