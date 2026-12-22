@@ -4517,3 +4517,14 @@ Bild ergab 31, seine abgedunkelte Version drei. Diese Replay-
 Ergebnisse zeigen einen teilweisen Helligkeitseffekt bei
 weiterhin schwacher Motoraktivität in der Dialogszene.
 [Bildvarianten und Ergebnisse](https://github.com/SirGator/NERVA_Modell/blob/5c839d7/research/SENSORY_DESKTOP_RESEARCH.md#helligkeitsgegenprobe-am-abmeldedialog)
+
+In zwei Checkpoints des fortgesetzten Gasts lagen alle 105
+erregenden Motorkontakte unter ihrem Anfangsgewicht. Die
+Summe lag bereits vor dem Abmeldedialog bei rund 24 Prozent
+des Anfangswerts. Das Wiederherstellen ausschließlich
+dieser Gewichte reaktivierte die eingefrorenen Kopien in
+vier Desktop-Szenen und führte zugleich zu hoher
+Motoraktivität über viele Kanäle. Der physische Folgeversuch
+prüft die vorhandene lokale STDP-Ratenkorrektur ab Netzstart
+in zwei gepaarten Modellminuten.
+[Motorprojektion und Versuchsaufbau](https://github.com/SirGator/NERVA_Modell/blob/2add731/research/SENSORY_DESKTOP_RESEARCH.md#motorprojektion-in-zwei-gesicherten-zust%C3%A4nden)
