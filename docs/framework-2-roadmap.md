@@ -3350,8 +3350,14 @@ Die Kontrollen setzen bis zum gemeinsamen Endpunkt
 fort. Im separaten Motoranpassungsversuch brach der
 Vergleichsarm nach Verlust der aktiven Gastoberfläche
 ab, der 5.000-Schritte-Checkpoint blieb erhalten.
-Der Anpassungsarm setzt für die nächste gepaarte
-Auswertung bis zu diesem Checkpoint fort.
+Beide Arme wurden bei 5.000 Schritten erneut gemeinsam
+geprüft. Die Motoranpassung erreichte 2.286 sichtbare
+Funktionsaufrufe und fünf blockierte Bewegungen. Die
+native Losregel erreichte einen Aufruf und 4.951
+blockierte Bewegungen. Die Prüfung bestätigte für
+keinen der beiden Arme gezielte Wiederverwendung.
+Ein Vorteil gegenüber Zufall bleibt offen.
+[Audit nach zwei Modellminuten](https://github.com/SirGator/NERVA_Modell/blob/fd88834/research/baby1_workbench/LONG_RUN.md)
 [Baby-1-Zieltextläufe und Wiederaufnahme](https://github.com/SirGator/NERVA_Modell/blob/62a037e/research/baby1_workbench/LONG_RUN.md)
 
 Der private Offline-Gast von Baby-1 startet mit
@@ -3363,3 +3369,13 @@ bei Schritt 12 erreichte Schritt 24. Die neue
 Leerlaufprobe läuft über die bisher auffällige
 600-Sekunden-Marke hinaus.
 [Startkonfiguration und VM-Prüfung](https://github.com/SirGator/NERVA_Modell/blob/bdc778a/research/baby1_workbench/LONG_RUN.md)
+
+Der gepaarte Small-Fortsetzungslauf ab Update 8.192
+prüfte die Zustandsweitergabe zwischen BPTT-Abschnitten.
+Der maximale Unterschied über die abschließende
+Validierung und beide Testbücher betrug 0,000082 Nats
+pro Token. Die Horizontmessung für diesen Seed zeigte
+ab 16 Historientokens keinen weiteren Verlustgewinn.
+Dieser Befund gilt für die getestete Modell- und
+Trainingskonfiguration.
+[Small-Zustandsvergleich](https://github.com/SirGator/Nerva-Token/blob/1fbc8c8/docs/benchmarks/scale-training.md)
