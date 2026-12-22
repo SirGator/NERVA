@@ -3341,8 +3341,22 @@ Testverlust gegenüber der kalibrierten Transformer-
 Referenz auf beiden Testbüchern. Der NERVA-Export
 stimmte mit dem Abschlusscheckpoint überein. Alle
 24 Greedy-Promptpaare wurden ausgewertet. Seed 91
-trainiert als dritte Wiederholung.
-[Medium-Replikation mit Seed 37](https://github.com/SirGator/Nerva-Token/blob/5e7c378/docs/benchmarks/scale-training.md)
+bestätigte den niedrigeren Testverlust auf beiden
+Büchern. Die Bigramm-Referenz blieb bei allen drei
+Seeds vorn. Die CUDA-Fortsetzung ab Update 512
+lädt die Trainingsarchive beider Modelle von Seed 91
+und verwendet dieselben Fenster bis Update 4.096.
+[Medium-Replikation mit Seed 91](https://github.com/SirGator/Nerva-Token/blob/007f154/docs/benchmarks/scale-training.md)
+
+Bei Medium senkte Sampling über drei Trainingsseeds
+die Wiederholungsrate des Transformers von 53,8–66,9 %
+auf 1,9–2,5 %. Bei NERVA lag die Sampling-Rate zwischen
+1,3 % und 1,9 %. In der modellgestützten Blindprüfung
+von zwölf gepaarten Sampling-Ausgaben erhielt keine
+Fortsetzung einen Punkt für den Zusammenhang mit
+dem Prompt. Eine unabhängige menschliche Bewertung
+steht aus.
+[Samplingmessung und Bewertungsbogen](https://github.com/SirGator/Nerva-Token/blob/0a134b2/docs/benchmarks/scale-training.md)
 
 Beide Baby-1-Zieltextoberflächen wurden für den
 plastischen und den eingefrorenen Arm bis zehn
@@ -3417,3 +3431,11 @@ Transformer-Referenz wird separat gespeichert. Die
 Wiederholung mit Seed 37 hat die Fortsetzung ab
 Update 4.096 aufgenommen.
 [Small-Abschlussvergleich](https://github.com/SirGator/Nerva-Token/blob/9d081a6/docs/benchmarks/scale-training.md)
+
+Das gemeinsame Baby-1-Audit aus vier identischen
+Gastkonfigurationen bestätigte bei Schritt 2.500
+1.036 sichtbare Aufrufe über vier Funktionen mit
+Motoranpassung. Die Zufallskontrolle erreichte 321
+Aufrufe über sechs Funktionen. Kein Arm erfüllte
+an diesem Messpunkt das Wiederverwendungskriterium.
+[Baby-1-Vergleich mit Zufallskontrolle](https://github.com/SirGator/NERVA_Modell/blob/6cdc55d/research/baby1_workbench/LONG_RUN.md)
