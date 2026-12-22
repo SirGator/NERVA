@@ -4465,3 +4465,24 @@ Leerlauf vollständig auf RGB null. Ein separates
 reguläres Debian-Profil soll die Anzeige für die
 nächsten Langläufe aktiv halten. Es wird über die
 bekannte Leerlaufgrenze geprüft. [Zweite Gegenprobe](https://github.com/SirGator/NERVA_Modell/blob/9829c91/research/SENSORY_DESKTOP_RESEARCH.md#wechsel-zur%C3%BCck-zum-dunklen-desktop) · [Gastprofil](https://github.com/SirGator/NERVA_Modell/blob/9829c91/research/observatory/README.md#reproduktion)
+
+Das Anzeigeprofil lieferte in der separaten Leerlaufprobe nach
+640 Hostsekunden ohne Eingaben weiterhin ein sichtbares Bild.
+Ein neuer Gast mit demselben lokalen Quellenmedium übernahm
+den neuronalen Zustand von Fenster 5.312. Vor der ersten
+Beobachtung blieben die bisherigen 2.990.963 Nutzdatenbytes
+des Modells erhalten. Die Helligkeitsanpassung fügte 65 Bytes
+hinzu. Der Geräte-Audit bestätigte in der neuen Umgebung
+230 aktive Fenster, 30 Ortsänderungen und drei Klicks.
+Der unabhängig neu gestartete Replay bestätigte den
+Endzustand bytegenau. Der Stundenlauf setzt vom gemeinsamen
+Checkpoint bei Fenster 5.568 aus fort.
+[Leerlaufprobe, Transfer und Replay](https://github.com/SirGator/NERVA_Modell/blob/5fded5e/research/SENSORY_DESKTOP_RESEARCH.md#freie-erkundung-nach-dem-gastwechsel)
+
+Der Minutenvergleich mit getrennter Richtungswahl ist für
+beide Netzstarts vollständig. Je 1.200 Fenster ergaben auch
+für Seed 55 mehr wirksame Bewegungen in der plastischen
+Variante. Sie erreichte 1.166 gegenüber 1.082 in der
+Gefrierbedingung. Die Gegenprobe schaltet Gewichtslernen,
+Strukturentwicklung und Homöostase gemeinsam ab.
+[Gepaarte Minutenmessung](https://github.com/SirGator/NERVA_Modell/blob/8f8ec7f/research/observatory/DESKTOP_MOTOR.md#gepaarter-minutenvergleich-der-lernregime)
