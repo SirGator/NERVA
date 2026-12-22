@@ -4528,3 +4528,22 @@ Motoraktivität über viele Kanäle. Der physische Folgeversuch
 prüft die vorhandene lokale STDP-Ratenkorrektur ab Netzstart
 in zwei gepaarten Modellminuten.
 [Motorprojektion und Versuchsaufbau](https://github.com/SirGator/NERVA_Modell/blob/2add731/research/SENSORY_DESKTOP_RESEARCH.md#motorprojektion-in-zwei-gesicherten-zust%C3%A4nden)
+
+Der wiederhergestellte Bibliotheksgast hat den ersten
+vollständigen Block bis 398,4 Modellsekunden gesichert und
+den nächsten Block geladen. Alle 2.400 Fenster bestanden
+den Geräte-Audit. Nach dem Abmeldedialog traten nur zwei
+weitere Tastenbefehle auf. Eine dosierte Erhöhung der
+Motorgewichte brachte in Kopien wieder Ausgaben bei
+deutlich weniger Motorspikes als die volle Wiederherstellung.
+Im späten Abmeldedialog blieb der Richtungsbefehl aus.
+[Vollständiger Block und dosierte Eingriffe](https://github.com/SirGator/NERVA_Modell/blob/b2002ed/research/SENSORY_DESKTOP_RESEARCH.md#vollst%C3%A4ndiger-120-sekunden-block-und-dosierte-motorprobe)
+
+Lean prüft die Gewichtsgrenzen der dosierten Erhöhung
+und die lineare Interpolation der erregenden Eingabe bei
+festgehaltenen Ankünften. Für eine einzelne Schwellenprüfung
+mit zwei Zellen gibt der Beweis das Intervall an, in dem
+nur die gewünschte Zelle die Schwelle erreicht. Im
+rekurrenten Gastlauf können sich die Ankünfte nach einer
+Ausgabe ändern.
+[Formale Schranken](https://github.com/SirGator/NERVA_Math/commit/a2089e5)
