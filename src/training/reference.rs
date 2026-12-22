@@ -35,7 +35,7 @@
 use std::sync::Arc;
 
 use crate::runtime::iterative::{
-    EdgeTable, IterativeExecution, RoutingConfig, RoutingError, RoutingMode, SignalChannel, logistic,
+    EdgeTable, IterativeExecution, RoutingConfig, RoutingError, RoutingMode, logistic,
 };
 
 use super::gradients::{GradientError, Gradients};
@@ -96,6 +96,38 @@ impl StraightThroughBackward {
                 );
                 raw * (1.0 - raw)
             }
+        }
+    }
+
+    /// Soft and sparse gates share the same unmodulated slope across all
+    /// outgoing edges of a source. The recorded gates still decide which
+    /// edges participate, and the target's gate-channel control stays separate.
+    fn source_slopes(&self, outputs: &[f32]) -> Option<Vec<f32>> {
+        if matches!(self.routing.mode, RoutingMode::Soft | RoutingMode::Sparse)
+            && self.edges.len() > outputs.len()
+        {
+            Some(
+                outputs
+                    .iter()
+                    .map(|&output| self.score_slope(output, 0.0))
+                    .collect(),
+            )
+        } else {
+            None
+        }
+    }
+
+    #[inline]
+    fn edge_slope(
+        &self,
+        outputs: &[f32],
+        source: usize,
+        target: usize,
+        source_slopes: Option<&[f32]>,
+    ) -> f32 {
+        match source_slopes {
+            Some(slopes) => slopes[source],
+            None => self.score_slope(outputs[source], outputs[target]),
         }
     }
 
@@ -257,9 +289,17 @@ impl StraightThroughBackward {
         let targets = self.edges.targets();
         let amplitudes = self.edges.amplitudes();
 
+        let gate_edges = self.edges.gate_edges();
+        let outputs = &step.outputs_before;
         let mut transport = vec![0.0_f32; self.edges.rows()];
-        let mut gated_sums = vec![0.0_f32; self.edges.rows()];
-        let controls = self.edges.gate_controls(&step.outputs_before);
+        let gated_rows = if gate_edges.is_empty() {
+            0
+        } else {
+            self.edges.rows()
+        };
+        let mut gated_sums = vec![0.0_f32; gated_rows];
+        let controls = self.edges.gate_controls(outputs);
+        let source_slopes = self.source_slopes(outputs);
 
         for (((channel, gate), (source, target)), amplitude) in channels
             .iter()
@@ -272,14 +312,16 @@ impl StraightThroughBackward {
             }
             let source_row = *source as usize;
             let target_row = *target as usize;
-            let source_output = step.outputs_before[source_row];
-            let target_output = step.outputs_before[target_row];
+            let source_output = outputs[source_row];
             let row_seed = rows_seed[target_row];
 
             transport[source_row] += row_seed * gate * amplitude;
-            gated_sums[target_row] += row_seed * amplitude * source_output * gate;
+            if !gate_edges.is_empty() {
+                gated_sums[target_row] += row_seed * amplitude * source_output * gate;
+            }
 
-            let slope = self.score_slope(source_output, target_output) * controls[target_row];
+            let slope = self.edge_slope(outputs, source_row, target_row, source_slopes.as_deref())
+                * controls[target_row];
             if slope == 0.0 {
                 continue;
             }
@@ -290,8 +332,8 @@ impl StraightThroughBackward {
             }
         }
 
-        for (edge, channel) in channels.iter().enumerate() {
-            if *channel != SignalChannel::Gate || !self.edges.enabled()[edge] {
+        for &edge in gate_edges {
+            if !self.edges.enabled()[edge] {
                 continue;
             }
             let source_row = sources[edge] as usize;
@@ -375,7 +417,9 @@ impl StraightThroughBackward {
         let mut gradients = Gradients::zeros(self.edges.len());
         let mut scalars = [0.0_f32; 3];
         for (step, rows_seed) in tape.steps().iter().zip(row_seeds) {
-            let controls = self.edges.gate_controls(&step.outputs_before);
+            let outputs = &step.outputs_before;
+            let controls = self.edges.gate_controls(outputs);
+            let source_slopes = self.source_slopes(outputs);
 
             for (edge, (((channel, gate), (source, target)), (amplitude, sensitivity))) in channels
                 .iter()
@@ -387,14 +431,15 @@ impl StraightThroughBackward {
                 if !channel.carries_amplitude() || *gate <= 0.0 {
                     continue;
                 }
-                let source_output = step.outputs_before[*source as usize];
-                let target_output = step.outputs_before[*target as usize];
-                let row_seed = rows_seed[*target as usize];
+                let source_row = *source as usize;
+                let target_row = *target as usize;
+                let source_output = outputs[source_row];
+                let row_seed = rows_seed[target_row];
 
                 gradients.edge_weights_mut()[edge] += row_seed * gate * source_output * sensitivity;
 
-                let slope =
-                    self.score_slope(source_output, target_output) * controls[*target as usize];
+                let slope = self.edge_slope(outputs, source_row, target_row, source_slopes.as_deref())
+                    * controls[target_row];
                 if slope == 0.0 {
                     continue;
                 }
@@ -402,7 +447,7 @@ impl StraightThroughBackward {
                 scalars[0] += shared;
                 scalars[1] += shared * source_output;
                 if self.routing.mode == RoutingMode::Adaptive {
-                    scalars[2] += shared * target_output;
+                    scalars[2] += shared * outputs[target_row];
                 }
             }
         }
@@ -647,6 +692,51 @@ mod tests {
         let expected = 3.0 * gate * 0.5 + 3.0 * 0.5 * 2.0 * slope * routing.gate_gain;
         assert!((seeds[0][0] - expected).abs() < 1e-5);
         assert_eq!(seeds[0][1], 0.0);
+    }
+
+    #[test]
+    fn source_slopes_match_per_edge_evaluation_with_shared_sources() {
+        let mut network = Network::new();
+        for id in 1..=4 {
+            network.add_neuron(neuron(id)).expect("unique identity");
+        }
+        let mut edge_id = 0;
+        for source in 1..=4 {
+            for target in 1..=4 {
+                if source != target {
+                    edge_id += 1;
+                    network
+                        .add_synapse(synapse(edge_id, source, target))
+                        .expect("endpoints exist");
+                }
+            }
+        }
+        let table = EdgeTable::from_network(&network, None, &BTreeMap::new())
+            .expect("valid graph");
+        let outputs = [-2.0, -0.5, 0.25, 2.0];
+
+        for routing in [
+            RoutingConfig::soft(0.25, 1.5),
+            RoutingConfig::sparse(0.25, 1.5, 0.5),
+        ] {
+            let kernel = kernel(&table, routing);
+            let slopes = kernel.source_slopes(&outputs).expect("shared slopes");
+            for (&source, &target) in table.sources().iter().zip(table.targets()) {
+                let (source, target) = (source as usize, target as usize);
+                assert_eq!(
+                    kernel
+                        .edge_slope(&outputs, source, target, Some(&slopes))
+                        .to_bits(),
+                    kernel.score_slope(outputs[source], outputs[target]).to_bits(),
+                );
+            }
+        }
+        let adaptive = kernel(&table, RoutingConfig::adaptive(0.25, 1.5, 0.75));
+        assert!(adaptive.source_slopes(&outputs).is_none());
+        assert_ne!(
+            adaptive.edge_slope(&outputs, 0, 1, None),
+            adaptive.edge_slope(&outputs, 0, 3, None),
+        );
     }
 
     #[test]

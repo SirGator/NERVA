@@ -335,6 +335,11 @@ impl EdgeTable {
         self.sources.is_empty()
     }
 
+    /// Indexes of gate-channel edges in the table's canonical edge order.
+    pub(crate) fn gate_edges(&self) -> &[usize] {
+        &self.gate_edges
+    }
+
     /// Presynaptic row index of every edge.
     pub fn sources(&self) -> &[u32] {
         &self.sources
@@ -593,7 +598,7 @@ impl EdgeTable {
     /// backward pass reads the same factors to differentiate the modulation.
     pub fn gate_controls(&self, outputs: &[f32]) -> Vec<f32> {
         let mut control = vec![1.0_f32; self.rows()];
-        for &edge in &self.gate_edges {
+        for &edge in self.gate_edges() {
             if self.enabled[edge] {
                 let source_output = self.output(outputs, self.sources[edge]);
                 control[self.targets[edge] as usize] *= logistic(source_output);

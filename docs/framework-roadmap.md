@@ -435,6 +435,16 @@ von 99,367 auf 40,379 Sekunden. Beide NERVA-Archive und das Referenzarchiv
 waren bytegleich. Die Validierungsauswahl für den größeren
 100-Mio.-Vergleich läuft. [Messprotokoll](https://github.com/SirGator/Nerva-Token/blob/ab3016c/docs/benchmarks/scale-training.md#cuda-ausgabekopf-beim-100-mio-checkpoint)
 
+Der gemeinsame BPTT-Kernel nutzt die Soft- und Sparse-Routing-Ableitung
+auf Graphen mit mehreren Kanten je Neuron wieder. Die Ableitung wird
+pro Quellaktivität berechnet und Gate-Kanäle werden über den bestehenden
+Index verarbeitet. In vier gepaarten CUDA-Segmentupdates blieben
+Verluste, Modellarchive und Trainingsarchive identisch. Die mediane
+Updatezeit sank bei 5 Mio. Parametern von 2,537 auf 2,025 Sekunden
+und bei 20 Mio. von 8,967 auf 6,704 Sekunden. In einer separaten
+Large-Messung beanspruchte der rekurrente Backward noch 2,576 von
+6,847 Sekunden.
+
 Für F17 führt [`for_each_ordered`](../src/compute/parallel.rs) unabhängige
 Batch-Elemente in begrenzten Gruppen parallel aus. NERVA Token teilt die
 Embedding- und Head-Parameter zwischen den Workern. Jede Sequenz hat
