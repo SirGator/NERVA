@@ -4310,6 +4310,14 @@ bei `b`. Der dauerhafte Effekt und die Robustheit über
 weitere Netzstarts bleiben Gegenstand der Laufversuche.
 [Physische Rezeptorprobe](https://github.com/SirGator/NERVA_Modell/blob/c1b2bb1/research/baby1_workbench/README.md#rezeptorspur-im-geschlossenen-gast)
 
+Vier Modellminuten später bestätigte ein weiterer Gastvergleich
+den Effekt für einen anderen Checkpoint desselben Netzstarts.
+Die Rezeptorspur erzeugte 90 Ortsänderungen in 128 Fenstern.
+Im Kontrollarm veränderten Tastendrücke alle Folgeframes,
+während der Zeiger stehen blieb. Beide Arme verzeichneten
+null sichtbare Funktionsaufrufe.
+[Späterer Checkpoint und Replays](https://github.com/SirGator/NERVA_Modell/blob/5d78255/research/baby1_workbench/README.md#wiederholung-an-einem-sp%C3%A4teren-modellzustand)
+
 Die freie Debian-Erkundung wurde nach dem Verlust der
 QEMU-Verbindung am letzten gemeinsamen Checkpoint
 wiederaufgenommen. Der Sicherungsabstand beträgt jetzt
