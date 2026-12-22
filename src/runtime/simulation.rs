@@ -506,6 +506,21 @@ pub struct Simulation<R: PlasticityRule> {
 }
 
 impl Simulation<PairStdp> {
+    /// Activate adaptive contributions on an unrestricted pair rule without
+    /// discarding its spike history, rate estimates or network weights.
+    pub fn enable_pair_metaplasticity(
+        &mut self,
+        config: crate::learning::MetaplasticityConfig,
+    ) -> Result<(), PairStdpError> {
+        if self.plasticity_rule.metaplasticity_config().is_some()
+            || self.plasticity_rule.contribution_filter() != crate::learning::WeightContribution::All
+        {
+            return Err(PairStdpError::InvalidMetaplasticity);
+        }
+        self.plasticity_rule = self.plasticity_rule.clone().with_metaplasticity(config)?;
+        Ok(())
+    }
+
     /// Configures the installed rule's experimental local rate correction.
     pub fn configure_pair_rate_correction(
         &mut self,
