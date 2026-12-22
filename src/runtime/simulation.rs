@@ -1809,6 +1809,11 @@ impl<R: PlasticityRule> Simulation<R> {
         self.homeostasis.is_enabled()
     }
 
+    /// Returns the installed cellular maintenance rule and its current settings.
+    pub fn homeostasis_rule(&self) -> &LocalHomeostasis {
+        &self.homeostasis
+    }
+
     /// Selects the cells maintained by the existing local rule. None means all;
     /// an empty set means none. Excluded clocks are cancelled, newly included
     /// cells start at the current time, and unknown IDs leave all state intact.
