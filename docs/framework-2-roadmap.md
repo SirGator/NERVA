@@ -3375,6 +3375,14 @@ bis zum gemeinsamen Explorationsendpunkt bei
 25.000 Schritten.
 [Startkonfiguration und VM-Prüfung](https://github.com/SirGator/NERVA_Modell/blob/aa561d4/research/baby1_workbench/LONG_RUN.md)
 
+Im frischen Vergleich bestätigte das gemeinsame Audit
+bei 5.000 Schritten erneut 2.286 sichtbare Aufrufe mit
+Motoranpassung und einen mit Losregel. Die Losregel
+lieferte bei Schritt 7.250 nach 637,759 Sekunden noch
+ein gültiges Gastbild und überschritt damit die
+beiden früheren Ausfallzeiten im aktiven Lauf.
+[Audit und Gastbild im laufenden Modellversuch](https://github.com/SirGator/NERVA_Modell/blob/12f42b0/research/baby1_workbench/LONG_RUN.md)
+
 Der gepaarte Small-Fortsetzungslauf ab Update 8.192
 prüfte die Zustandsweitergabe zwischen BPTT-Abschnitten.
 Der maximale Unterschied über die abschließende
@@ -3384,3 +3392,11 @@ ab 16 Historientokens keinen weiteren Verlustgewinn.
 Dieser Befund gilt für die getestete Modell- und
 Trainingskonfiguration.
 [Small-Zustandsvergleich](https://github.com/SirGator/Nerva-Token/blob/1fbc8c8/docs/benchmarks/scale-training.md)
+
+Die vorhandene Kontraktionsschranke wurde auf drei
+trainierte Small-Exporte angewandt. Unter identischen
+Eingaben und identischem Rauschen begrenzt sie für
+Update 13.312 die verbleibende Zustandsdifferenz nach
+16 gemeinsamen Tokens auf 2,15 % in reeller Arithmetik.
+Die beiden zugehörigen Lean-Module wurden gebaut.
+[Small-Stabilitätsmessung](https://github.com/SirGator/Nerva-Token/blob/059c140/docs/benchmarks/scale-training.md)
