@@ -173,12 +173,12 @@ impl LinearAssociativeMemory {
         Ok(AssociativeState(Rc::new(next)))
     }
 
-    fn transition_with_strength(
+    fn advance_with_strength(
         &self,
         input: &AssociativeInput,
         state: &AssociativeState,
         strength: f64,
-    ) -> Result<(Vec<f32>, AssociativeState), MemoryError> {
+    ) -> Result<AssociativeState, MemoryError> {
         if !(0.0..=1.0).contains(&strength) {
             return Err(MemoryError::InvalidWriteStrength);
         }
@@ -189,10 +189,19 @@ impl LinearAssociativeMemory {
                 actual: state.0.len(),
             });
         }
-        let next = match &input.write {
-            Some(association) => self.write(association, state, strength)?,
-            None => state.clone(),
-        };
+        match &input.write {
+            Some(association) => self.write(association, state, strength),
+            None => Ok(state.clone()),
+        }
+    }
+
+    fn transition_with_strength(
+        &self,
+        input: &AssociativeInput,
+        state: &AssociativeState,
+        strength: f64,
+    ) -> Result<(Vec<f32>, AssociativeState), MemoryError> {
+        let next = self.advance_with_strength(input, state, strength)?;
         let output = self.query_state(state, &next)
             .0
             .chunks_exact(self.key_width.get())
@@ -394,6 +403,21 @@ pub struct GatedAssociativeInput {
 /// configured write. Strength zero skips the matrix update. Reads use the
 /// matrix selected by the configured read order, and an absent write never applies retention.
 pub struct GatedAssociativeMemory(pub LinearAssociativeMemory);
+
+impl GatedAssociativeMemory {
+    /// Apply the configured write without computing a readout.
+    pub fn advance_without_read(
+        &self,
+        input: &GatedAssociativeInput,
+        state: &AssociativeState,
+    ) -> Result<AssociativeState, MemoryError> {
+        self.0.advance_with_strength(
+            &input.association,
+            state,
+            f64::from(input.strength.unwrap_or(1.0)),
+        )
+    }
+}
 
 impl Mechanism for GatedAssociativeMemory {
     type Input = GatedAssociativeInput;

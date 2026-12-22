@@ -326,8 +326,10 @@ fn gated_writes_preserve_state_at_zero_and_match_one_at_full_strength() {
     assert_eq!(actual, full);
     assert_eq!(updated.as_ref(), expected.as_ref());
     input.strength = Some(0.25);
-    let quarter = controlled.transition(&input, &state).unwrap().0[0];
-    assert!((quarter - (0.75 * unchanged[0] + 0.25 * full[0])).abs() < 1e-6);
+    let (quarter, updated) = controlled.transition(&input, &state).unwrap();
+    let write_only = controlled.advance_without_read(&input, &state).unwrap();
+    assert_eq!(write_only.as_ref(), updated.as_ref());
+    assert!((quarter[0] - (0.75 * unchanged[0] + 0.25 * full[0])).abs() < 1e-6);
     input.strength = Some(f32::NAN);
     assert_eq!(controlled.transition(&input, &state).unwrap_err(), MemoryError::InvalidWriteStrength);
 }
