@@ -4349,3 +4349,32 @@ getrennte Offline-Rekonstruktion stellt einen Modellzustand
 aus einem verifizierten Teiljournal wieder her und prüft
 Motorausgaben, Spikezählungen der Motorkanäle und Modelluhr.
 [Fortsetzungs- und Rekonstruktionsbefehle](https://github.com/SirGator/NERVA_Modell/blob/6ac11b1/research/observatory/README.md#reproduktion)
+
+### Geräteauswahl und frühe Exploration auf Debian
+
+Im ersten vollständig gesicherten Fortsetzungsblock
+bestätigte das Geräte-Audit 418 Ortsänderungen, 542
+blockierte Bewegungen und 420 Klicks. Die kumulierte
+Modellzeit beträgt 145,6 Sekunden. Die Intervallauswertung
+zeigt nach anfänglich vielen neuen Mustern längere Folgen
+von Positionswechseln im Zweierzyklus. Der gemeinsame
+Checkpoint trägt den weiteren Stundenlauf. [Intervallauswertung und Fortsetzung](https://github.com/SirGator/NERVA_Modell/blob/88503ad/research/SENSORY_DESKTOP_RESEARCH.md#fortlaufende-freie-erkundung)
+
+Im rekonstruierten Randabschnitt feuerten erreichbare
+Richtungskanäle bereits in allen 128 Fenstern. Sie
+verloren die gemeinsame Mausauswahl. Der Geräteadapter
+bietet nun eine eigene Richtungsgruppe mit lokalen
+Nutzungs- und Randabzügen. In zwei physischen Kurzproben
+stiegen die wirksamen Bewegungen von 30 auf 126 und
+von 36 auf 120 je 128 Fenster. Ein Fenster kann jetzt
+sowohl einen Richtungsbefehl als auch ein Klick- oder
+Radereignis ausführen. In beiden Seeds wurden weiterhin
+Zweierzyklen beobachtet. Die Nutzung im längeren Lauf
+und Veränderungen durch lokale Plastizität sind offen.
+[Gastvergleich und Reproduktionsdaten](https://github.com/SirGator/NERVA_Modell/blob/88503ad/research/observatory/DESKTOP_MOTOR.md#geschlossener-gastvergleich)
+
+Lean begrenzt den Einfluss des lokalen Abzugs auf die
+Rangfolge bei mindestens zwei Spikes Vorsprung. Der
+native Replay reproduzierte in allen vier Armen die
+gesamte Beobachtungsreihe und den finalen CPU-Checkpoint
+über einen Neustart. [Formale Ausleseschranke](https://github.com/SirGator/NERVA_Math/commit/beb5429)
