@@ -29,6 +29,7 @@ pub struct CudaProjection {
     width: u32,
     columns: u32,
     capacity: usize,
+    weight_slots: usize,
 }
 
 struct WeightGradientBuffers {
@@ -46,7 +47,20 @@ impl CudaCompute {
         width: NonZeroUsize,
         capacity: NonZeroUsize,
     ) -> Result<CudaProjection, ComputeError> {
-        self.prepare_projection_buffers(weights, bias, width, capacity, true)
+        self.prepare_projection_with_weight_slots(weights, bias, width, capacity, capacity)
+    }
+
+    /// Upload weights once and size the forward and input-gradient batch
+    /// independently of the persistent weight-gradient accumulation slots.
+    pub fn prepare_projection_with_weight_slots(
+        &self,
+        weights: &[f32],
+        bias: &[f32],
+        width: NonZeroUsize,
+        capacity: NonZeroUsize,
+        weight_slots: NonZeroUsize,
+    ) -> Result<CudaProjection, ComputeError> {
+        self.prepare_projection_buffers(weights, bias, width, capacity, Some(weight_slots))
     }
 
     /// Uploads weights only in the layout used by the forward kernel.
@@ -57,7 +71,7 @@ impl CudaCompute {
         width: NonZeroUsize,
         capacity: NonZeroUsize,
     ) -> Result<CudaInferenceProjection, ComputeError> {
-        self.prepare_projection_buffers(weights, bias, width, capacity, false)
+        self.prepare_projection_buffers(weights, bias, width, capacity, None)
             .map(CudaInferenceProjection)
     }
 
@@ -67,7 +81,7 @@ impl CudaCompute {
         bias: &[f32],
         width: NonZeroUsize,
         capacity: NonZeroUsize,
-        backward: bool,
+        weight_slots: Option<NonZeroUsize>,
     ) -> Result<CudaProjection, ComputeError> {
         let width = width.get();
         let columns = bias.len();
@@ -105,8 +119,8 @@ impl CudaCompute {
             weight_gradient_kernel: self.projection_weight_gradients.clone(),
             weight_gradients: None,
             weights: self.stream.clone_htod(&transposed).map_err(upload)?,
-            input_gradient_weights: backward
-                .then(|| self.stream.clone_htod(weights).map_err(upload))
+            input_gradient_weights: weight_slots
+                .map(|_| self.stream.clone_htod(weights).map_err(upload))
                 .transpose()?,
             bias: self.stream.clone_htod(bias).map_err(upload)?,
             input: self.stream.alloc_zeros(input_len).map_err(allocate)?,
@@ -114,6 +128,7 @@ impl CudaCompute {
             width: width as u32,
             columns: columns as u32,
             capacity,
+            weight_slots: weight_slots.map_or(0, NonZeroUsize::get),
         })
     }
 }
@@ -163,7 +178,11 @@ impl CudaProjection {
         let count = rows * self.width;
         let mut launch = self.stream.launch_builder(&self.input_gradient_kernel);
         launch
-            .arg(self.input_gradient_weights.as_ref().expect("training projection"))
+            .arg(
+                self.input_gradient_weights
+                    .as_ref()
+                    .expect("training projection"),
+            )
             .arg(&self.output)
             .arg(&mut self.input)
             .arg(&self.width)
@@ -192,7 +211,7 @@ impl CudaProjection {
             || slots
                 .iter()
                 .enumerate()
-                .any(|(index, slot)| *slot >= self.capacity || slots[..index].contains(slot))
+                .any(|(index, slot)| *slot >= self.weight_slots || slots[..index].contains(slot))
         {
             return Err(ComputeError::InvalidBatch {
                 reason: "invalid CUDA projection gradient rows or slots",
@@ -204,13 +223,17 @@ impl CudaProjection {
         let matrix_size = self.width * self.columns;
         let allocate = |error| failure("projection weight gradient allocation", error);
         if self.weight_gradients.is_none() {
-            let count = matrix_size.checked_mul(self.capacity as u32).ok_or(
-                ComputeError::InvalidBatch {
+            let count = u32::try_from(self.weight_slots)
+                .ok()
+                .and_then(|slots| matrix_size.checked_mul(slots))
+                .ok_or(ComputeError::InvalidBatch {
                     reason: "projection weight gradients exceed CUDA indexing range",
-                },
-            )?;
+                })?;
             self.weight_gradients = Some(WeightGradientBuffers {
-                slots: self.stream.alloc_zeros(self.capacity).map_err(allocate)?,
+                slots: self
+                    .stream
+                    .alloc_zeros(self.weight_slots)
+                    .map_err(allocate)?,
                 values: self.stream.alloc_zeros(count as usize).map_err(allocate)?,
             });
         }

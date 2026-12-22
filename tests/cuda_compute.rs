@@ -1091,4 +1091,17 @@ fn affine_projection_preserves_rows_across_batch_sizes() {
         assert_eq!(backward.weight_gradients().unwrap().unwrap(), expected);
     }
 
+    let mut replay = gpu.prepare_projection_with_weight_slots(
+        &weights, &bias, width, capacity, NonZeroUsize::MIN,
+    ).unwrap();
+    let batch_seed = &seed[..capacity.get() * bias.len()];
+    let batch_features = replay.input_gradients(batch_seed).unwrap();
+    let mut serial_features = Vec::new();
+    for (features, delta) in input.chunks_exact(width.get()).zip(batch_seed.chunks_exact(bias.len())) {
+        serial_features.extend(replay.backward(features, delta, &[0]).unwrap());
+    }
+    assert_eq!(serial_features, batch_features);
+    assert_eq!(replay.weight_gradients().unwrap().unwrap().len(), weights.len());
+    assert!(replay.accumulate_weight_gradients(&input[..width.get()], &seed[..bias.len()], &[1]).is_err());
+
 }
