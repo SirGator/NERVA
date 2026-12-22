@@ -4640,16 +4640,21 @@ und die Startpixel waren gleich. Beide Kamerafolgen ergaben
 im Replay bytegleiche Endcheckpoints. Die Probe belegt eine
 kurzfristige Reaktivierung unter physischer Rückkopplung.
 Der Nutzen für kontinuierliches Lernen bleibt offen.
-Im ersten Arm des Minutenvergleichs mit Sollwert 35 und
-eingefrorenen Gewichten blieben 1.184 von 1.200 Fenstern
-aktiv. Der längere Gegenarm mit Sollwert 50 läuft.
-[Physische Motorproben](https://github.com/SirGator/NERVA_Modell/blob/96c775f/research/SENSORY_DESKTOP_RESEARCH.md#motorische-hom%C3%B6ostase-mit-realer-desktop-r%C3%BCckkopplung)
+Im Minutenvergleich ergaben Sollwert 35 und 50 unter
+eingefrorenen Gewichten 1.184 beziehungsweise ein aktives
+Fenster. Die Bildprüfung zeigte, dass 1.182 der 1.184
+Ausgaben bei 35 in der Debian-Anmeldung entstanden. Der
+Anwendungsversuch startet dort aus einer offenen
+Mousepad-Sitzung und stoppt vor der nächsten Ausgabe,
+sobald die Kamera den Sitzungsdialog erfasst.
+[Physische Motorproben und Bildprüfung](https://github.com/SirGator/NERVA_Modell/blob/ca85a13/research/SENSORY_DESKTOP_RESEARCH.md#motorische-hom%C3%B6ostase-mit-realer-desktop-r%C3%BCckkopplung)
 
 Die halbierte motorische LTD erhöhte nach je einer physischen
 Modellminute die Motorgewichtssumme in beiden Netzstarts.
 Die Zahl verschiedener Handlungsmuster sank von 547 auf
-280 und von 583 auf 342. Die adaptive Variante wird im Gast
-überprüft.
+280 und von 583 auf 342. Im ersten adaptiven Gastarm
+erreichte Seed 54 bei 435 Mustern eine Motorgewichtssumme
+von 141,590.
 [Beide Plastizitätsproben](https://github.com/SirGator/NERVA_Modell/blob/96c775f/research/SENSORY_DESKTOP_RESEARCH.md#feste-motorische-ltd-in-zwei-gepaarten-gastl%C3%A4ufen)
 
 Die motorische Rückkopplungsprobe unterstützt jetzt die
@@ -4658,6 +4663,13 @@ Im kontrollierten Replay erzeugte der Lernarm bei Sollwert 35
 in 147 von 160 Fenstern Befehle. Bei Sollwert 50 blieb er
 stumm. Ein Neustart nach Fenster 80 erhielt im Lernarm die
 identische Befehlsfolge und den identischen Endzustand.
-Der Gastversuch mit aktiver Lernregel und fortgesetzten
-Wartungsuhren ist als Folgeexperiment vorbereitet.
-[Lernvergleich und Checkpoint-Test](https://github.com/SirGator/NERVA_Modell/blob/6ee92ad/research/SENSORY_DESKTOP_RESEARCH.md#motorische-hom%C3%B6ostase-mit-aktivem-lokalem-lernen)
+Bei einem gehaltenen Mousepad-Bild änderte die zusätzlich
+aktivierte Metaplastizität die Zahl aktiver Fenster bei
+Sollwert 35 von 158 auf 159 und bei Sollwert 50 von 48
+auf 62. Der kombinierte Arm mit Sollwert 35 behielt seine
+Trajektorie bei einem Checkpoint-Neustart exakt bei.
+[Lernvergleich und Checkpoint-Test](https://github.com/SirGator/NERVA_Modell/blob/c1e47d0/research/SENSORY_DESKTOP_RESEARCH.md#motorische-hom%C3%B6ostase-mit-aktivem-lokalem-lernen)
+
+Im unveränderten Langzeitgast ist der vierte Block bis
+758,4 Modellsekunden gesichert. Die jüngsten drei Blöcke
+enthielten zusammen 7.200 geprüfte Fenster ohne Gerätebefehl.
