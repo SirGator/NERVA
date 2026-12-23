@@ -110,11 +110,12 @@ impl StepState {
     }
 
     /// Replaces the observation after one executed step.
-    pub(crate) fn advance(&mut self, time: SimTime, outputs: Vec<f32>, gates: Vec<f32>) {
+    pub(crate) fn advance(&mut self, time: SimTime, outputs: Vec<f32>, gates: Vec<f32>) -> Vec<f32> {
         self.previous_outputs = std::mem::replace(&mut self.outputs, outputs);
-        self.gates = gates;
+        let previous_gates = std::mem::replace(&mut self.gates, gates);
         self.time = time;
         self.step = self.step.saturating_add(1);
+        previous_gates
     }
 
     /// Restores the observation to a fresh run at `time`.

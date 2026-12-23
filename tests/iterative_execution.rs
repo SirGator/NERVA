@@ -67,6 +67,7 @@ fn config(steps: u32) -> IterativeConfig {
 #[test]
 fn every_connection_reads_the_previous_step() {
     let mut execution = IterativeExecution::new(cyclic_network(), config(3)).expect("valid graph");
+    let used_gates = execution.gates().as_ptr();
 
     let first = execution
         .step(&[(NeuronId(1), 10.0)])
@@ -76,6 +77,7 @@ fn every_connection_reads_the_previous_step() {
     assert_eq!(first.time, SimTime::from_micros(1_000));
     assert_eq!(first.active_edges, 2);
     assert_eq!(first.aggregated_edges, 2);
+    assert_eq!(first.gates.as_ptr(), used_gates);
     assert_eq!(
         first.gates,
         vec![1.0, 1.0],

@@ -844,12 +844,8 @@ impl IterativeExecution {
             (outputs, spikes, None, observations)
         };
 
-        let recorded_gates = if record {
-            self.state.gates().to_vec()
-        } else {
-            Vec::new()
-        };
-        let (decision, updates) = self.publish_step(time, outputs, noise_rng, slow_delta)?;
+        let (decision, updates, recorded_gates) =
+            self.publish_step(time, outputs, noise_rng, slow_delta, record)?;
 
         Ok(StepReport {
             continuous,
@@ -958,9 +954,11 @@ impl IterativeExecution {
         outputs: Vec<f32>,
         noise_rng: DeterministicRng,
         slow_delta: f32,
-    ) -> Result<(HaltingDecision, u64), IterativeError> {
+        record: bool,
+    ) -> Result<(HaltingDecision, u64, Vec<f32>), IterativeError> {
         let next_gates = self.edges.gates(&self.config.routing, &outputs);
-        self.state.advance(time, outputs, next_gates);
+        let previous_gates = self.state.advance(time, outputs, next_gates);
+        let recorded_gates = if record { previous_gates } else { Vec::new() };
         self.noise_rng = noise_rng;
 
         let updates = u64::from(self.state.step())
@@ -974,7 +972,7 @@ impl IterativeExecution {
             self.scorer.as_deref(),
         );
 
-        Ok((decision, updates))
+        Ok((decision, updates, recorded_gates))
     }
 
     /// Executes steps until the halting controller stops the run.
@@ -1175,12 +1173,8 @@ impl IterativeExecution {
                     slow_delta = slow_delta.max((step.slow - *slow).abs());
                     *slow = step.slow;
                 }
-                let gates = if record {
-                    execution.gates().to_vec()
-                } else {
-                    Vec::new()
-                };
-                let (decision, updates) = execution.publish_step(time, outputs, rng, slow_delta)?;
+                let (decision, updates, gates) =
+                    execution.publish_step(time, outputs, rng, slow_delta, record)?;
                 if let Some(traces) = traces.as_deref_mut() {
                     traces[index].push(StepReport {
                         continuous: Some((params, transitions.to_vec())),
