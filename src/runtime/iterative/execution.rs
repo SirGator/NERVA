@@ -891,12 +891,8 @@ impl IterativeExecution {
     ) -> Result<(Vec<Row>, EdgeObservations), IterativeError> {
         let outputs_before = self.state.outputs();
         let used_gates = self.state.gates();
-        let mut active_edges = if record {
-            self.edges
-                .gate_edges()
-                .iter()
-                .filter(|&&edge| used_gates[edge] > 0.0)
-                .count()
+        let active_edges = if record {
+            self.edges.active_edges(used_gates)
         } else {
             0
         };
@@ -914,9 +910,6 @@ impl IterativeExecution {
             let amplitude = gated * outputs_before[source];
             if record_deliveries {
                 delivered[edge] = amplitude;
-            }
-            if record {
-                active_edges += usize::from(used_gates[edge] > 0.0);
             }
             add(&mut rows[target], amplitude);
             aggregated_edges += 1;
