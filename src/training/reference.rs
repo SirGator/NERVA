@@ -471,13 +471,16 @@ impl StraightThroughBackward {
         let targets = self.edges.targets();
         let amplitudes = self.edges.amplitudes();
         let sensitivities = self.edges.weight_sensitivities();
+        let train_routing = ROUTING_GRADIENTS && self.routing.mode != RoutingMode::Static;
+        let has_gate_channels = !self.edges.gate_edges().is_empty();
 
         let mut gradients = Gradients::zeros(self.edges.len());
         let mut scalars = [0.0_f32; 3];
         for (step, rows_seed) in tape.steps().iter().zip(row_seeds) {
             let outputs = &step.outputs_before;
-            let controls = ROUTING_GRADIENTS.then(|| self.edges.gate_controls(outputs));
-            let source_slopes = ROUTING_GRADIENTS.then(|| self.source_slopes(outputs)).flatten();
+            let controls =
+                (train_routing && has_gate_channels).then(|| self.edges.gate_controls(outputs));
+            let source_slopes = train_routing.then(|| self.source_slopes(outputs)).flatten();
 
             for (edge, (((channel, gate), (source, target)), (amplitude, sensitivity))) in channels
                 .iter()
@@ -496,11 +499,14 @@ impl StraightThroughBackward {
 
                 gradients.edge_weights_mut()[edge] += row_seed * gate * source_output * sensitivity;
 
-                let Some(controls) = &controls else {
+                if !train_routing {
                     continue;
-                };
-                let slope = self.edge_slope(outputs, source_row, target_row, source_slopes.as_deref())
-                    * controls[target_row];
+                }
+                let mut slope =
+                    self.edge_slope(outputs, source_row, target_row, source_slopes.as_deref());
+                if let Some(controls) = &controls {
+                    slope *= controls[target_row];
+                }
                 if slope == 0.0 {
                     continue;
                 }
