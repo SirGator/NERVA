@@ -30,6 +30,7 @@ pub struct UnrolledStep {
     /// Gates the step used, in edge order.
     pub gates: Vec<f32>,
     /// Amplitude every edge delivered during this step, in edge order.
+    /// Empty when the run recorded only continuous backward inputs.
     pub delivered: Vec<f32>,
 }
 

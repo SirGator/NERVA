@@ -1592,3 +1592,44 @@ fn fixed_routing_preserves_continuous_state_and_weight_gradients() {
     let actual = kernel.backward_continuous_with_fixed_routing(&tape, &output, &slow).unwrap();
     assert_eq!(expected, actual);
 }
+
+#[test]
+fn omitting_edge_deliveries_preserves_the_continuous_backward_result() {
+    use nerva::core::continuous::ContinuousParams;
+
+    let make_execution = || {
+        IterativeExecution::new_continuous(
+            cyclic_network(),
+            IterativeConfig {
+                halting: HaltingConfig::fixed(4),
+                routing: RoutingConfig::soft(0.0, 0.7),
+                ..IterativeConfig::default()
+            },
+            ContinuousParams::default(),
+        )
+        .unwrap()
+    };
+    let mut full = make_execution();
+    let mut compact = make_execution();
+    let inputs = [(NeuronId(1), 0.25)];
+    let full_run = full.run(&inputs).unwrap();
+    let compact_run = compact.run_continuous_for_backward(&inputs).unwrap();
+    assert_eq!(full_run.outputs, compact_run.outputs);
+    assert_eq!(full_run.halt, compact_run.halt);
+    assert_eq!(full_run.step_reports.len(), compact_run.step_reports.len());
+    for (full, compact) in full_run.step_reports.iter().zip(&compact_run.step_reports) {
+        assert!(!full.delivered.is_empty());
+        assert!(compact.delivered.is_empty());
+        assert_eq!(full.active_edges, compact.active_edges);
+        assert_eq!(full.aggregated_edges, compact.aggregated_edges);
+    }
+
+    let seed = OutputGradient::new(vec![0.4, 1.0]);
+    let backward = kernel(&full);
+    let full = Tape::from_run(full_run, &[]);
+    let compact = Tape::from_run(compact_run, &[]);
+    assert_eq!(
+        backward.backward_continuous(&full, &seed).unwrap(),
+        backward.backward_continuous(&compact, &seed).unwrap(),
+    );
+}

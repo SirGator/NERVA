@@ -154,7 +154,7 @@ impl StraightThroughBackward {
         let mut current = seed.rows.clone();
         let mut transport = vec![0.0; rows];
         for (index, step) in tape.steps().iter().enumerate().rev() {
-            self.check_step(step)?;
+            self.check_step(step, false)?;
             seeds[index] = current.clone();
             self.step_transport(step, &current, &mut transport);
             std::mem::swap(&mut current, &mut transport);
@@ -234,7 +234,7 @@ impl StraightThroughBackward {
         let mut noise = 0.0_f32;
         let mut slow_seed = final_slow_seed.to_vec();
         for (index, step) in tape.steps().iter().enumerate().rev() {
-            self.check_step(step)?;
+            self.check_step(step, true)?;
             let (params, transitions) = tape
                 .continuous_step(index)
                 .ok_or(GradientError::MissingContinuousStep)?;
@@ -400,7 +400,7 @@ impl StraightThroughBackward {
         }
     }
 
-    fn check_step(&self, step: &UnrolledStep) -> Result<(), GradientError> {
+    fn check_step(&self, step: &UnrolledStep, allow_omitted_deliveries: bool) -> Result<(), GradientError> {
         let rows = self.edges.rows();
         for found in [step.outputs_before.len(), step.outputs_after.len()] {
             if found != rows {
@@ -411,7 +411,12 @@ impl StraightThroughBackward {
             }
         }
         let edges = self.edges.len();
-        for found in [step.gates.len(), step.delivered.len()] {
+        let deliveries = if allow_omitted_deliveries && step.delivered.is_empty() {
+            edges
+        } else {
+            step.delivered.len()
+        };
+        for found in [step.gates.len(), deliveries] {
             if found != edges {
                 return Err(GradientError::LengthMismatch {
                     expected: edges,

@@ -115,7 +115,7 @@ pub struct StepReport {
     /// Amplitude every edge delivered during this step, in edge order.
     ///
     /// Gate channels and skipped connections deliver zero. The vector keeps
-    /// full edge order; it is empty only for a graph without edges.
+    /// full edge order. Continuous backward-only recording leaves it empty.
     pub delivered: Vec<f32>,
     /// Outputs after this step, in row order.
     pub outputs: Vec<f32>,
@@ -733,13 +733,22 @@ impl IterativeExecution {
     /// Connections whose gate is zero are skipped instead of being aggregated
     /// as zeros, which is what makes sparse routing cheaper.
     pub fn step(&mut self, external: &[(NeuronId, f32)]) -> Result<StepReport, IterativeError> {
-        self.step_impl(external, true)
+        self.step_recording(external, true, true)
     }
 
     pub(super) fn step_impl(
         &mut self,
         external: &[(NeuronId, f32)],
         record: bool,
+    ) -> Result<StepReport, IterativeError> {
+        self.step_recording(external, record, record)
+    }
+
+    fn step_recording(
+        &mut self,
+        external: &[(NeuronId, f32)],
+        record: bool,
+        record_deliveries: bool,
     ) -> Result<StepReport, IterativeError> {
         let time = self
             .state
@@ -785,7 +794,7 @@ impl IterativeExecution {
                     delivered: Vec::new(), aggregated_edges, active_edges: 0,
                 })
             } else {
-                let (sums, observations) = self.aggregate_continuous(external, record)?;
+                let (sums, observations) = self.aggregate_continuous(external, record, record_deliveries)?;
                 let mut inputs = Vec::with_capacity(self.edges.rows());
                 noise_rng = self.append_continuous_inputs(params, sums, &mut inputs);
                 let transitions = self.backend.continuous_step_with_slow_offsets(
@@ -816,7 +825,7 @@ impl IterativeExecution {
             )
         } else {
             let (rows, observations) =
-                self.aggregate_step(external, record, Vec::new, Vec::push)?;
+                self.aggregate_step(external, record, record_deliveries, Vec::new, Vec::push)?;
             let mut batch = DenseNeuronBatch::from_network(&self.network, self.edges.neuron_ids())?;
 
             let mut inputs =
@@ -866,15 +875,17 @@ impl IterativeExecution {
         &self,
         external: &[(NeuronId, f32)],
         record: bool,
+        record_deliveries: bool,
     ) -> Result<(Vec<f32>, EdgeObservations), IterativeError> {
         // Match the starting value and ordered addition of f32::sum.
-        self.aggregate_step(external, record, || -0.0, |sum, value| *sum += value)
+        self.aggregate_step(external, record, record_deliveries, || -0.0, |sum, value| *sum += value)
     }
 
     fn aggregate_step<Row>(
         &self,
         external: &[(NeuronId, f32)],
         record: bool,
+        record_deliveries: bool,
         empty: impl FnMut() -> Row,
         mut add: impl FnMut(&mut Row, f32),
     ) -> Result<(Vec<Row>, EdgeObservations), IterativeError> {
@@ -893,7 +904,7 @@ impl IterativeExecution {
         let mut rows: Vec<Row> = std::iter::repeat_with(empty)
             .take(self.edges.rows())
             .collect();
-        let mut delivered = if record {
+        let mut delivered = if record_deliveries {
             vec![0.0_f32; self.edges.len()]
         } else {
             Vec::new()
@@ -901,8 +912,10 @@ impl IterativeExecution {
         let mut aggregated_edges = 0_usize;
         self.edges.for_each_gated_amplitude(used_gates, |edge, source, target, gated| {
             let amplitude = gated * outputs_before[source];
-            if record {
+            if record_deliveries {
                 delivered[edge] = amplitude;
+            }
+            if record {
                 active_edges += usize::from(used_gates[edge] > 0.0);
             }
             add(&mut rows[target], amplitude);
@@ -978,10 +991,30 @@ impl IterativeExecution {
     /// advancing, which is why two isolated runs share their outputs and step
     /// counts but not their absolute times.
     pub fn run(&mut self, external: &[(NeuronId, f32)]) -> Result<IterativeReport, IterativeError> {
+        self.run_recording(external, true)
+    }
+
+    /// Records gates and cell transitions for the continuous reference
+    /// backward kernel. Its reports omit the per-edge delivered amplitudes.
+    pub fn run_continuous_for_backward(
+        &mut self,
+        external: &[(NeuronId, f32)],
+    ) -> Result<IterativeReport, IterativeError> {
+        if self.continuous.is_none() {
+            return Err(IterativeError::Config("compact backward recording requires continuous dynamics"));
+        }
+        self.run_recording(external, false)
+    }
+
+    fn run_recording(
+        &mut self,
+        external: &[(NeuronId, f32)],
+        record_deliveries: bool,
+    ) -> Result<IterativeReport, IterativeError> {
         self.prepare_run()?;
         let mut step_reports = Vec::new();
         let halt = loop {
-            let report = self.step(external)?;
+            let report = self.step_recording(external, true, record_deliveries)?;
             let decision = report.decision;
             step_reports.push(report);
             match decision {
@@ -1117,7 +1150,7 @@ impl IterativeExecution {
                     .time()
                     .checked_add_us(execution.config.step_us)
                     .ok_or(IterativeError::TimeOverflow)?;
-                let (sums, observations) = execution.aggregate_continuous(external, record)?;
+                let (sums, observations) = execution.aggregate_continuous(external, record, record)?;
                 let start = inputs.len();
                 let rng = execution.append_continuous_inputs(params, sums, &mut inputs);
                 if use_biases {
