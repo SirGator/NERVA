@@ -1591,6 +1591,12 @@ fn fixed_routing_preserves_continuous_state_and_weight_gradients() {
     *expected.graph.scalars_mut() = [0.0; 3];
     let actual = kernel.backward_continuous_with_fixed_routing(&tape, &output, &slow).unwrap();
     assert_eq!(expected, actual);
+    let allocation = actual.graph.edge_weights().as_ptr();
+    let recycled = kernel.backward_continuous_reusing_graph(
+        &tape, &output, &slow, actual.graph, false,
+    ).unwrap();
+    assert_eq!(recycled, expected);
+    assert_eq!(recycled.graph.edge_weights().as_ptr(), allocation);
 }
 
 #[test]

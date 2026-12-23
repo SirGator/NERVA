@@ -183,7 +183,7 @@ impl StraightThroughBackward {
         seed: &OutputGradient,
         final_slow_seed: &[f32],
     ) -> Result<ContinuousBackward, GradientError> {
-        self.backward_continuous_impl::<true>(tape, seed, final_slow_seed)
+        self.backward_continuous_impl::<true>(tape, seed, final_slow_seed, None)
     }
 
     /// Propagates through the recorded gates and differentiates synapse weights.
@@ -194,7 +194,24 @@ impl StraightThroughBackward {
         seed: &OutputGradient,
         final_slow_seed: &[f32],
     ) -> Result<ContinuousBackward, GradientError> {
-        self.backward_continuous_impl::<false>(tape, seed, final_slow_seed)
+        self.backward_continuous_impl::<false>(tape, seed, final_slow_seed, None)
+    }
+
+    /// Reuse an edge-gradient buffer for another continuous backward pass.
+    /// The buffer is cleared and returned as the graph gradient of this pass.
+    pub fn backward_continuous_reusing_graph(
+        &self,
+        tape: &Tape,
+        seed: &OutputGradient,
+        final_slow_seed: &[f32],
+        graph: Gradients,
+        train_routing: bool,
+    ) -> Result<ContinuousBackward, GradientError> {
+        if train_routing {
+            self.backward_continuous_impl::<true>(tape, seed, final_slow_seed, Some(graph))
+        } else {
+            self.backward_continuous_impl::<false>(tape, seed, final_slow_seed, Some(graph))
+        }
     }
 
     fn backward_continuous_impl<const ROUTING_GRADIENTS: bool>(
@@ -202,6 +219,7 @@ impl StraightThroughBackward {
         tape: &Tape,
         seed: &OutputGradient,
         final_slow_seed: &[f32],
+        graph: Option<Gradients>,
     ) -> Result<ContinuousBackward, GradientError> {
         let rows = self.edges.rows();
         for found in [seed.rows.len(), final_slow_seed.len()] {
@@ -296,7 +314,7 @@ impl StraightThroughBackward {
         {
             return Err(GradientError::NonFinite);
         }
-        let graph = self.parameter_gradients::<ROUTING_GRADIENTS>(tape, &input_seeds)?;
+        let graph = self.parameter_gradients::<ROUTING_GRADIENTS>(tape, &input_seeds, graph)?;
         Ok(ContinuousBackward {
             graph,
             input_seeds,
@@ -461,7 +479,7 @@ pub struct ContinuousBackward {
 impl BackwardKernel for StraightThroughBackward {
     fn backward(&self, tape: &Tape, seed: &OutputGradient) -> Result<Gradients, GradientError> {
         let row_seeds = self.row_seeds(tape, seed)?;
-        self.parameter_gradients::<true>(tape, &row_seeds)
+        self.parameter_gradients::<true>(tape, &row_seeds, None)
     }
 }
 
@@ -470,6 +488,7 @@ impl StraightThroughBackward {
         &self,
         tape: &Tape,
         row_seeds: &[Vec<f32>],
+        graph: Option<Gradients>,
     ) -> Result<Gradients, GradientError> {
         let channels = self.edges.channels();
         let sources = self.edges.sources();
@@ -479,7 +498,18 @@ impl StraightThroughBackward {
         let train_routing = ROUTING_GRADIENTS && self.routing.mode != RoutingMode::Static;
         let has_gate_channels = !self.edges.gate_edges().is_empty();
 
-        let mut gradients = Gradients::zeros(self.edges.len());
+        let mut gradients = if let Some(mut graph) = graph {
+            if graph.edges() != self.edges.len() {
+                return Err(GradientError::LengthMismatch {
+                    expected: self.edges.len(),
+                    found: graph.edges(),
+                });
+            }
+            graph.zero();
+            graph
+        } else {
+            Gradients::zeros(self.edges.len())
+        };
         let mut scalars = [0.0_f32; 3];
         for (step, rows_seed) in tape.steps().iter().zip(row_seeds) {
             let outputs = &step.outputs_before;
