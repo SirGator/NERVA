@@ -346,15 +346,14 @@ impl StraightThroughBackward {
         if gate_edges.is_empty()
             && let Some(slopes) = &source_slopes
         {
-            // Soft and sparse routing carry one slope per source. With no
-            // gate channels there is no target control or adaptive term.
-            for (((channel, gate), (source, target)), amplitude) in channels
+            // Every edge carries amplitude here. Soft and sparse routing
+            // use one slope per source without target control or an adaptive term.
+            for ((gate, (source, target)), amplitude) in step.gates
                 .iter()
-                .zip(&step.gates)
                 .zip(sources.iter().zip(targets))
                 .zip(amplitudes)
             {
-                if !channel.carries_amplitude() || *gate <= 0.0 {
+                if *gate <= 0.0 {
                     continue;
                 }
                 let source = *source as usize;
