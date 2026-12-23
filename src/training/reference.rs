@@ -342,6 +342,18 @@ impl StraightThroughBackward {
         let gate_edges = self.edges.gate_edges();
         let outputs = &step.outputs_before;
         transport.fill(0.0);
+        if gate_edges.is_empty() && self.routing.mode == RoutingMode::Static {
+            for (((&gate, &source), &target), &amplitude) in
+                step.gates.iter().zip(sources).zip(targets).zip(amplitudes)
+            {
+                if gate <= 0.0 {
+                    continue;
+                }
+                transport[source as usize] += rows_seed[target as usize] * gate * amplitude;
+            }
+            return;
+        }
+
         let source_slopes = self.source_slopes(outputs);
         if gate_edges.is_empty()
             && let Some(slopes) = &source_slopes
