@@ -524,6 +524,24 @@ impl StraightThroughBackward {
         let mut scalars = [0.0_f32; 3];
         for (step, rows_seed) in tape.steps().iter().zip(row_seeds) {
             let outputs = &step.outputs_before;
+            if !train_routing && !has_gate_channels {
+                for ((((&gate, &source), &target), &sensitivity), gradient) in step
+                    .gates
+                    .iter()
+                    .zip(sources)
+                    .zip(targets)
+                    .zip(sensitivities)
+                    .zip(gradients.edge_weights_mut())
+                {
+                    if gate <= 0.0 {
+                        continue;
+                    }
+                    *gradient += rows_seed[target as usize] * gate * outputs[source as usize]
+                        * sensitivity;
+                }
+                continue;
+            }
+
             let controls =
                 (train_routing && has_gate_channels).then(|| self.edges.gate_controls(outputs));
             let source_slopes = train_routing.then(|| self.source_slopes(outputs)).flatten();
