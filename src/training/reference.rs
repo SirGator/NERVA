@@ -152,10 +152,12 @@ impl StraightThroughBackward {
 
         let mut seeds = vec![Vec::new(); tape.len()];
         let mut current = seed.rows.clone();
+        let mut transport = vec![0.0; rows];
         for (index, step) in tape.steps().iter().enumerate().rev() {
             self.check_step(step)?;
             seeds[index] = current.clone();
-            current = self.step_transport(step, &current);
+            self.step_transport(step, &current, &mut transport);
+            std::mem::swap(&mut current, &mut transport);
         }
         Ok(seeds)
     }
@@ -221,6 +223,7 @@ impl StraightThroughBackward {
 
         let mut input_seeds = vec![Vec::new(); tape.len()];
         let mut current = seed.rows.clone();
+        let mut transport = vec![0.0; rows];
         let mut memory = 0.0;
         let mut memory_rows = vec![0.0_f32; rows];
         let mut bias = 0.0;
@@ -241,17 +244,16 @@ impl StraightThroughBackward {
                     found: transitions.len(),
                 });
             }
-            let mut previous = Vec::with_capacity(rows);
             let mut input = Vec::with_capacity(rows);
             if params.slow.is_some() && slow_retention_rows.is_empty() {
                 slow_retention_rows.resize(rows, 0.0);
             }
-            for (row, ((((&transition, &output_seed), ds), row_bias), row_memory)) in
-                transitions.iter().zip(&current).zip(&mut slow_seed).zip(&mut bias_rows).zip(&mut memory_rows).enumerate()
+            for (row, ((((&transition, output_seed), ds), row_bias), row_memory)) in
+                transitions.iter().zip(&mut current).zip(&mut slow_seed).zip(&mut bias_rows).zip(&mut memory_rows).enumerate()
             {
-                let gradient = params.backward_state(transition, output_seed, *ds);
+                let gradient = params.backward_state(transition, *output_seed, *ds);
                 *ds = gradient.previous_slow;
-                previous.push(gradient.previous);
+                *output_seed = gradient.previous;
                 input.push(gradient.input);
                 memory += gradient.memory;
                 *row_memory += gradient.memory;
@@ -268,10 +270,11 @@ impl StraightThroughBackward {
                     *retention += gradient.slow[0];
                 }
             }
-            current = self.step_transport(step, &input);
-            for (seed, direct) in current.iter_mut().zip(previous) {
-                *seed += direct;
+            self.step_transport(step, &input, &mut transport);
+            for (seed, direct) in transport.iter_mut().zip(&current) {
+                *seed += *direct;
             }
+            std::mem::swap(&mut current, &mut transport);
             input_seeds[index] = input;
         }
 
@@ -312,7 +315,7 @@ impl StraightThroughBackward {
 
     /// Derivative of one step's seeded aggregation with respect to the outputs
     /// it read, which becomes the row seed of the preceding step.
-    fn step_transport(&self, step: &UnrolledStep, rows_seed: &[f32]) -> Vec<f32> {
+    fn step_transport(&self, step: &UnrolledStep, rows_seed: &[f32], transport: &mut [f32]) {
         let channels = self.edges.channels();
         let sources = self.edges.sources();
         let targets = self.edges.targets();
@@ -320,7 +323,7 @@ impl StraightThroughBackward {
 
         let gate_edges = self.edges.gate_edges();
         let outputs = &step.outputs_before;
-        let mut transport = vec![0.0_f32; self.edges.rows()];
+        transport.fill(0.0);
         let source_slopes = self.source_slopes(outputs);
         if gate_edges.is_empty()
             && let Some(slopes) = &source_slopes
@@ -345,7 +348,7 @@ impl StraightThroughBackward {
                     transport[source] += gate_seed * self.routing.gate_gain;
                 }
             }
-            return transport;
+            return;
         }
         let gated_rows = if gate_edges.is_empty() {
             0
@@ -395,8 +398,6 @@ impl StraightThroughBackward {
             let modulation = logistic(step.outputs_before[source_row]);
             transport[source_row] += gated_sums[target_row] * (1.0 - modulation);
         }
-
-        transport
     }
 
     fn check_step(&self, step: &UnrolledStep) -> Result<(), GradientError> {
