@@ -17,6 +17,7 @@ pub mod stability;
 pub mod state;
 /// Atomic births, connections and removals for the step mode.
 pub mod structure;
+mod transmission;
 
 pub use execution::{
     ContinuousExecutionTemplate, ContinuousReplayPoint, InferenceReport, IterativeConfig,
@@ -30,3 +31,4 @@ pub use halting::{
 pub use routing::{EdgeTable, RoutingConfig, RoutingError, RoutingMode, SignalChannel, logistic};
 pub use state::{OutputReadout, StepState};
 pub use structure::{StructuralError, StructuralOutcome, StructuralPlan};
+pub use transmission::TransmissionDynamics;

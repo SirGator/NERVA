@@ -36,7 +36,7 @@ pub enum StabilityError {
 impl fmt::Display for StabilityError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
-            Self::UnsupportedDynamics => "stability bounds require a continuous Tanh execution",
+            Self::UnsupportedDynamics => "stability bounds require continuous Tanh cells without transmission dynamics",
             Self::IncompatibleTransition => {
                 "weight perturbation requires matching continuous transitions and topology"
             }
@@ -532,6 +532,7 @@ fn validate_perturbation_pair(
     let a = reference.edges();
     let b = perturbed.edges();
     if reference.continuous_params() != perturbed.continuous_params()
+        || reference.transmission_dynamics() != perturbed.transmission_dynamics()
         || reference.config() != perturbed.config()
         || reference.continuous_bias_offsets() != perturbed.continuous_bias_offsets()
         || reference.continuous_memory_offsets() != perturbed.continuous_memory_offsets()
@@ -552,6 +553,9 @@ fn validate_perturbation_pair(
 // The gain equations use the magnitude of slow retention. Use the largest
 // effective magnitude when different rows have different time constants.
 fn continuous_bound_params(execution: &IterativeExecution) -> Result<ContinuousParams, StabilityError> {
+    if execution.transmission_dynamics().is_some() {
+        return Err(StabilityError::UnsupportedDynamics);
+    }
     let mut params = execution.continuous_params().ok_or(StabilityError::UnsupportedDynamics)?;
     let offsets = execution.continuous_slow_retention_offsets();
     if let Some(slow) = &mut params.slow

@@ -28,6 +28,7 @@ use super::{
     },
     routing::{EdgeTable, RoutingConfig, RoutingError, SignalChannel, logistic},
     state::{OutputReadout, StepState},
+    transmission::{TransmissionDynamics, TransmissionState},
 };
 
 /// Configuration of one iterative execution.
@@ -149,6 +150,7 @@ struct EdgeObservations {
     delivered: Vec<f32>,
     aggregated_edges: usize,
     active_edges: usize,
+    transmission: Option<Box<TransmissionState>>,
 }
 
 /// Coactivity opens the gate. Agreement with the stored trace reduces
@@ -307,6 +309,7 @@ pub struct IterativeExecution {
     synaptic_trace: Vec<f32>,
     trace_read: bool,
     read_gate: Option<SynapticReadGate>,
+    transmission: Option<Box<TransmissionState>>,
     noise_rng: DeterministicRng,
     config: IterativeConfig,
     edges: Arc<EdgeTable>,
@@ -334,6 +337,7 @@ pub struct ContinuousReplayPoint {
     synaptic_trace: Vec<f32>,
     trace_read: bool,
     read_gate: Option<SynapticReadGate>,
+    transmission: Option<Box<TransmissionState>>,
     noise_rng: DeterministicRng,
 }
 
@@ -379,6 +383,7 @@ pub struct ContinuousExecutionTemplate {
     slow_retention_offsets: Arc<BTreeMap<NeuronId, f32>>,
     initial_gates: Vec<f32>,
     read_gate: Option<SynapticReadGate>,
+    transmission: Option<TransmissionDynamics>,
 }
 
 impl ContinuousExecutionTemplate {
@@ -394,7 +399,8 @@ impl ContinuousExecutionTemplate {
         } else {
             Vec::new()
         };
-        self.spawn_lane(state, slow, DeterministicRng::new(noise_seed))
+        let transmission = self.transmission.map(|cfg| TransmissionState::zero(cfg, &self.edges));
+        self.spawn_lane(state, slow, DeterministicRng::new(noise_seed), transmission)
     }
 
     /// Starts a CPU lane from a compatible boundary without allocating a
@@ -411,7 +417,9 @@ impl ContinuousExecutionTemplate {
             &self.memory_offsets,
             &self.slow_retention_offsets,
         )?;
-        let mut lane = self.spawn_lane(point.run_start(), point.slow.clone(), point.noise_rng)?;
+        let mut lane = self.spawn_lane(
+            point.run_start(), point.slow.clone(), point.noise_rng, point.transmission.clone(),
+        )?;
         lane.synaptic_trace.clone_from(&point.synaptic_trace);
         lane.trace_read = point.trace_read;
         lane.read_gate = point.read_gate;
@@ -423,6 +431,7 @@ impl ContinuousExecutionTemplate {
         state: StepState,
         slow: Vec<f32>,
         noise_rng: DeterministicRng,
+        transmission: Option<Box<TransmissionState>>,
     ) -> Result<IterativeExecution, IterativeError> {
         let config = self.config.clone();
         let controller = HaltingController::new(config.halting)?;
@@ -436,6 +445,7 @@ impl ContinuousExecutionTemplate {
             synaptic_trace: Vec::new(),
             trace_read: false,
             read_gate: self.read_gate,
+            transmission,
             noise_rng,
             config,
             edges: Arc::clone(&self.edges),
@@ -475,6 +485,7 @@ impl IterativeExecution {
             synaptic_trace: Vec::new(),
             trace_read: false,
             read_gate: None,
+            transmission: None,
             noise_rng: DeterministicRng::new(0),
             config,
             edges: Arc::new(edges),
@@ -519,6 +530,7 @@ impl IterativeExecution {
             slow_retention_offsets: self.slow_retention_offsets.clone(),
             initial_gates,
             read_gate: self.read_gate,
+            transmission: self.transmission_dynamics(),
         })
     }
 
@@ -543,6 +555,7 @@ impl IterativeExecution {
             synaptic_trace: self.synaptic_trace.clone(),
             trace_read: self.trace_read,
             read_gate: self.read_gate,
+            transmission: self.transmission.clone(),
             noise_rng: self.noise_rng,
         })
     }
@@ -567,6 +580,7 @@ impl IterativeExecution {
         self.synaptic_trace.clone_from(&point.synaptic_trace);
         self.trace_read = point.trace_read;
         self.read_gate = point.read_gate;
+        self.transmission.clone_from(&point.transmission);
         self.noise_rng = point.noise_rng;
         Ok(())
     }
@@ -598,6 +612,26 @@ impl IterativeExecution {
     /// Returns the local read configuration, independent of the read flag.
     pub fn synaptic_read_gate(&self) -> Option<SynapticReadGate> {
         self.read_gate
+    }
+
+    /// Install local transmission dynamics for continuous inference and
+    /// clear their history. Zero strengths select the original path.
+    pub fn set_transmission_dynamics(
+        &mut self,
+        config: Option<TransmissionDynamics>,
+    ) -> Result<(), IterativeError> {
+        if self.continuous.is_none() {
+            return Err(IterativeError::Config("transmission dynamics require continuous cells"));
+        }
+        self.transmission = config
+            .filter(|cfg| cfg.coefficients() != [0.0; 4])
+            .map(|cfg| TransmissionState::zero(cfg, &self.edges));
+        Ok(())
+    }
+
+    /// Returns the active transmission rule, or None for ordinary aggregation.
+    pub fn transmission_dynamics(&self) -> Option<TransmissionDynamics> {
+        self.transmission.as_ref().map(|state| state.config)
     }
 
     /// Access the transient edge state in edge-table order.
@@ -954,6 +988,9 @@ impl IterativeExecution {
         }
         self.synaptic_trace.clear();
         self.edges = Arc::new(edges);
+        if let Some(cfg) = self.transmission_dynamics() {
+            self.transmission = Some(TransmissionState::zero(cfg, &self.edges));
+        }
         if self.bias_offsets.keys().any(|id| self.network.neuron(*id).is_none()) {
             Arc::make_mut(&mut self.bias_offsets).retain(|id, _| self.network.neuron(*id).is_some());
         }
@@ -999,6 +1036,9 @@ impl IterativeExecution {
     pub fn reset(&mut self) -> Result<(), IterativeError> {
         let now = self.state.time();
         if let Some(params) = self.continuous {
+            if let Some(cfg) = self.transmission_dynamics() {
+                self.transmission = Some(TransmissionState::zero(cfg, &self.edges));
+            }
             if params.slow.is_some() {
                 self.slow.resize(self.edges.rows(), 0.0);
                 self.slow.fill(0.0);
@@ -1070,7 +1110,8 @@ impl IterativeExecution {
                 self.append_offsets(&self.slow_retention_offsets, &mut retentions);
             }
             #[cfg(all(feature = "cuda", feature = "tensor"))]
-            let fused = if !record && !(self.trace_read && !self.synaptic_trace.is_empty())
+            let fused = if !record && self.transmission.is_none()
+                && !(self.trace_read && !self.synaptic_trace.is_empty())
                 && self.backend.supports_compact_continuous_inference()
                 && self.edges.compact_amplitude_layout().is_some()
                 && retentions.is_empty()
@@ -1092,6 +1133,7 @@ impl IterativeExecution {
             let (transitions, observations) = if let Some((transitions, aggregated_edges)) = fused {
                 (transitions, EdgeObservations {
                     delivered: Vec::new(), aggregated_edges, active_edges: 0,
+                    transmission: None,
                 })
             } else {
                 let (sums, observations) = self.aggregate_continuous(external, record, record_deliveries)?;
@@ -1125,7 +1167,7 @@ impl IterativeExecution {
             )
         } else {
             let (rows, observations) =
-                self.aggregate_step(external, record, record_deliveries, Vec::new, Vec::push)?;
+                self.aggregate_step(external, record, record_deliveries, Vec::new, Vec::push, |_, _| {})?;
             let mut batch = DenseNeuronBatch::from_network(&self.network, self.edges.neuron_ids())?;
 
             let mut inputs =
@@ -1146,6 +1188,7 @@ impl IterativeExecution {
 
         let (decision, updates, recorded_gates) =
             self.publish_step(time, outputs, noise_rng, slow_delta, record)?;
+        self.transmission = observations.transmission;
 
         Ok(StepReport {
             continuous,
@@ -1174,7 +1217,8 @@ impl IterativeExecution {
         record_deliveries: bool,
     ) -> Result<(Vec<f32>, EdgeObservations), IterativeError> {
         // Match the starting value and ordered addition of f32::sum.
-        self.aggregate_step(external, record, record_deliveries, || -0.0, |sum, value| *sum += value)
+        self.aggregate_step(external, record, record_deliveries, || -0.0,
+            |sum, value| *sum += value, TransmissionState::compete)
     }
 
     fn aggregate_step<Row>(
@@ -1184,6 +1228,7 @@ impl IterativeExecution {
         record_deliveries: bool,
         empty: impl FnMut() -> Row,
         mut add: impl FnMut(&mut Row, f32),
+        compete: impl FnOnce(&TransmissionState, &mut [Row]),
     ) -> Result<(Vec<Row>, EdgeObservations), IterativeError> {
         let outputs_before = self.state.outputs();
         let used_gates = self.state.gates();
@@ -1202,6 +1247,7 @@ impl IterativeExecution {
             Vec::new()
         };
         let mut aggregated_edges = 0_usize;
+        let transmission = self.transmission.as_ref().map(|s| s.next(&self.edges, outputs_before));
         self.edges.for_each_gated_amplitude(used_gates, |edge, source, target, gated| {
             let gated = if self.trace_read && let Some(&trace) = self.synaptic_trace.get(edge) {
                 let effective = self.read_gate.map_or(trace, |gate| {
@@ -1213,12 +1259,18 @@ impl IterativeExecution {
                 gated
             };
             let amplitude = gated * outputs_before[source];
+            let amplitude = transmission.as_ref().map_or(amplitude, |state| {
+                amplitude * state.gain(edge, source, target)
+            });
             if record_deliveries {
                 delivered[edge] = amplitude;
             }
             add(&mut rows[target], amplitude);
             aggregated_edges += 1;
         });
+        if let Some(state) = &transmission {
+            compete(state, &mut rows);
+        }
         for (id, amplitude) in external {
             let row = self
                 .edges
@@ -1233,6 +1285,7 @@ impl IterativeExecution {
                 delivered,
                 aggregated_edges,
                 active_edges,
+                transmission,
             },
         ))
     }
@@ -1302,6 +1355,9 @@ impl IterativeExecution {
     ) -> Result<IterativeReport, IterativeError> {
         if self.continuous.is_none() {
             return Err(IterativeError::Config("compact backward recording requires continuous dynamics"));
+        }
+        if self.transmission.is_some() {
+            return Err(IterativeError::Config("transmission dynamics have no backward kernel"));
         }
         self.run_recording(external, false)
     }
@@ -1484,6 +1540,7 @@ impl IterativeExecution {
                 }
                 let (decision, updates, gates) =
                     execution.publish_step(time, outputs, rng, slow_delta, record)?;
+                execution.transmission = observations.transmission;
                 if let Some(traces) = traces.as_deref_mut() {
                     traces[index].push(StepReport {
                         continuous: Some((params, transitions.to_vec())),

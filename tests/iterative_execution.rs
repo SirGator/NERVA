@@ -4,14 +4,17 @@ use std::collections::BTreeMap;
 
 use nerva::{
     config::NeuronConfig,
-    core::{Network, Neuron, NeuronId, Polarity, SimTime, Synapse, SynapseId},
+    core::{
+        Network, Neuron, NeuronId, Polarity, SimTime, Synapse, SynapseId,
+        continuous::{Activation, ContinuousParams},
+    },
     framework::layered::{ConnectionPlan, LayerSpec, LayeredPlan},
     math::Position3D,
     primitives::Weight,
     runtime::iterative::{
         HaltReason, HaltingConfig, HaltingMode, IterativeConfig, IterativeError,
         IterativeExecution, RoutingConfig, SignalChannel, SynapticReadGate, SynapticWriteGate,
-        logistic,
+        TransmissionDynamics, logistic,
     },
 };
 
@@ -238,6 +241,134 @@ fn read_gate_survives_template_replay_and_packed_inference() -> Result<(), Itera
     assert_eq!(lane.synaptic_read_gate(), Some(gate));
     lane.run_inference(&input)?;
     assert_eq!(lane.outputs(), expected);
+    Ok(())
+}
+
+#[test]
+fn transmission_is_opt_in_and_rejects_bad_coefficients() -> Result<(), IterativeError> {
+    for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -0.01, 1.01] {
+        for i in 0..4 {
+            let mut c = [0.0; 4];
+            c[i] = bad;
+            assert!(TransmissionDynamics::new(c).is_err());
+        }
+    }
+    let rule = TransmissionDynamics::new([1.0; 4])?;
+    assert_eq!(rule.coefficients(), [1.0; 4]);
+    let mut discrete = IterativeExecution::new(cyclic_network(), config(3))?;
+    assert!(discrete.set_transmission_dynamics(Some(rule)).is_err());
+    let mut lane = IterativeExecution::new_continuous(cyclic_network(), config(3), Default::default())?;
+    let mut baseline = lane.continuous_template()?.spawn(0)?;
+    lane.set_transmission_dynamics(Some(rule))?;
+    assert!(lane.run_continuous_for_backward(&[]).is_err());
+    assert!(nerva::runtime::iterative::stability::continuous_bounds(&lane, 1.0).is_err());
+    for cfg in [Some(TransmissionDynamics::new([0.0; 4])?), None] {
+        lane.set_transmission_dynamics(cfg)?;
+        assert_eq!(lane.transmission_dynamics(), None);
+        let input = [(NeuronId(2), -0.5)];
+        assert_eq!(lane.run(&input)?, baseline.run(&input)?);
+    }
+    Ok(())
+}
+
+fn linear_params() -> ContinuousParams {
+    ContinuousParams { activation: Activation::Identity, ..Default::default() }
+}
+
+#[test]
+fn receptors_accumulate_across_fixed_activity_only_in_history_mode() -> Result<(), IterativeError> {
+    let rule = TransmissionDynamics::new([0.0, 1.0, 0.0, 0.0])?;
+    for (cfg, first, second) in [(rule, 0.625, 0.6875), (rule.instantaneous(), 0.75, 0.75)] {
+        let mut lane = IterativeExecution::new_continuous(cyclic_network(), config(1), linear_params())?;
+        lane.set_transmission_dynamics(Some(cfg))?;
+        lane.step(&[(NeuronId(1), 1.0)])?;
+        let input = [(NeuronId(1), 1.0), (NeuronId(2), -first)];
+        assert_eq!(lane.step(&input)?.delivered[0], first);
+        assert_eq!(lane.outputs(), [1.0, 0.0]);
+        let point = lane.continuous_replay_point()?;
+        assert!(lane.step(&[(NeuronId(9), 1.0)]).is_err());
+        assert!(lane.step(&[(NeuronId(1), f32::NAN)]).is_err());
+        assert_eq!(lane.step(&[])?.delivered[0], second);
+        lane.restore_continuous_replay_point(&point)?;
+        lane.set_transmission_dynamics(Some(cfg))?;
+        assert_eq!(lane.step(&[])?.delivered[0], first);
+        lane.restore_continuous_replay_point(&point)?;
+        lane.refresh_edges()?;
+        assert_eq!(lane.step(&[])?.delivered[0], first);
+    }
+    Ok(())
+}
+
+#[test]
+fn inhibition_acts_on_outgoing_edges_and_combines_with_soft_routing_and_trace() -> Result<(), IterativeError> {
+    let mut network = Network::new();
+    network.add_neuron(neuron(1, Polarity::Inhibitory))?;
+    for id in 2..=4 {
+        network.add_neuron(neuron(id, Polarity::Excitatory))?;
+    }
+    for (id, pre, post) in [(1, 1, 3), (2, 2, 3), (3, 3, 2), (4, 4, 3), (5, 4, 2)] {
+        network.add_synapse(synapse(id, pre, post))?;
+    }
+    network.synapse_mut(SynapseId(5)).unwrap().set_enabled(false);
+    let mut cfg = config(2);
+    cfg.routing = RoutingConfig::soft(0.0, 0.5);
+    let mut lane = IterativeExecution::new_continuous(network, cfg, linear_params())?;
+    lane.set_channels(BTreeMap::from([(SynapseId(4), SignalChannel::Gate)]))?;
+    lane.set_synaptic_trace(vec![0.0, 0.0, 0.5, 0.0, 0.0])?;
+    lane.set_synaptic_trace_read(true);
+    lane.set_synaptic_read_gate(Some(SynapticReadGate::new([0.0; 5])?));
+    lane.set_transmission_dynamics(Some(TransmissionDynamics::new([1.0, 1.0, 1.0, 0.0])?))?;
+    lane.step(&[(NeuronId(1), -0.75), (NeuronId(2), 0.25), (NeuronId(3), -0.5), (NeuronId(4), 1.0)])?;
+    let result = lane.step(&[])?;
+    // At 3, q = (0.75 + 0.25)/2 and b = 0.75. Its gate input is excluded.
+    let positive = result.gates[0] * -0.5 * -0.75 * (1.0 + 0.25 * 0.75 * 1.5);
+    assert_eq!(result.delivered[0], positive);
+    // At 2, q = 0.5 because the edge from 4 is disabled.
+    let gain = (1.0 + 0.25 * 0.5 * 1.25) * (1.0 - 0.5 * 0.75) * (1.0 + 0.25 * (0.5 - 0.25));
+    assert_eq!(result.delivered[2], logistic(-0.25) * 0.5 * 1.25 * -0.5 * gain);
+    assert_eq!(&result.delivered[3..], &[0.0; 2]);
+    Ok(())
+}
+
+#[test]
+fn competition_thresholds_signed_recurrent_sums_before_external_drives() -> Result<(), IterativeError> {
+    let mut lane = IterativeExecution::new_continuous(cyclic_network(), config(1), linear_params())?;
+    lane.set_transmission_dynamics(Some(TransmissionDynamics::new([0.0, 0.0, 0.0, 0.5])?))?;
+    lane.step(&[(NeuronId(1), 2.0), (NeuronId(2), -0.5)])?;
+    let report = lane.step(&[(NeuronId(1), 0.5), (NeuronId(2), -0.25)])?;
+    // The feature clamps to one, while transmission still uses the full output.
+    assert_eq!(report.delivered, [1.0, -0.25]);
+    assert_eq!(report.outputs, [0.5, 0.25]);
+    Ok(())
+}
+
+#[test]
+fn transmission_state_survives_replay_but_is_local_to_each_lane() -> Result<(), IterativeError> {
+    let mut lane = IterativeExecution::new_continuous(cyclic_network(), config(3), Default::default())?;
+    let rule = TransmissionDynamics::new([0.5, 0.75, 0.25, 0.125])?;
+    lane.set_transmission_dynamics(Some(rule))?;
+    let input = vec![(NeuronId(1), 0.7), (NeuronId(2), -0.4)];
+    lane.run_inference(&input)?;
+    let first = lane.outputs().to_vec();
+    let template = lane.continuous_template()?;
+    let point = lane.continuous_replay_point()?;
+    lane.run_inference(&input)?;
+    let second = lane.outputs().to_vec();
+    assert_ne!(first, second);
+    let mut packed = [template.spawn(0)?, template.spawn_from_replay(&point)?];
+    IterativeExecution::run_inference_batch(
+        &mut packed, &[input.clone(), input.clone()], &mut nerva::compute::CpuCompute,
+    )?;
+    assert_eq!(packed[0].outputs(), first);
+    assert_eq!(packed[1].outputs(), second);
+    lane.set_transmission_dynamics(None)?;
+    lane.restore_continuous_replay_point(&point)?;
+    assert_eq!(lane.transmission_dynamics(), Some(rule));
+    lane.run_inference(&input)?;
+    assert_eq!(lane.outputs(), second);
+    lane.reset()?;
+    lane.run_inference(&input)?;
+    assert_eq!(lane.outputs(), first);
     Ok(())
 }
 
