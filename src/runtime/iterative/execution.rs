@@ -691,6 +691,11 @@ impl IterativeExecution {
         self.trace_read = enabled;
     }
 
+    /// Whether reads currently use the transient edge state.
+    pub fn synaptic_trace_read(&self) -> bool {
+        self.trace_read
+    }
+
     /// Configures the gain `1 + r * trace` during enabled reads. With
     /// `None` the full trace is read. This leaves the read flag, stored
     /// traces and write rule unchanged.
