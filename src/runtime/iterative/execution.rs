@@ -161,6 +161,10 @@ fn intrinsic_write(evidence: f32, trace: f32) -> f32 {
     coactivity * mismatch
 }
 
+fn bounded_trace_activity(row: &[f32]) -> Vec<f32> {
+    row.iter().map(|x| x.clamp(-1.0, 1.0)).collect()
+}
+
 /// Optional local attenuation of the additive write, before trace clipping.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum WriteDamping {
@@ -746,7 +750,37 @@ impl IterativeExecution {
             return Err(IterativeError::Config("invalid synaptic trace write strength"));
         }
         self.update_synaptic_trace(
-            previous, current, retention, TraceWrite::Explicit(write), |_, _, _, _| {},
+            previous, current, retention, TraceWrite::Explicit(write), 1.0, |_, _, _, _| {},
+        )
+    }
+
+    /// Write once between saved raw outputs and the lane's current outputs.
+    /// Both activity rows are clamped to [-1, 1] as in [`Self::run_gated_trace`].
+    /// No inference step is taken and the trace read flag is unchanged.
+    ///
+    /// Retention and depression advance once per **write call**, independently
+    /// of the number of intervening ticks. Depression uses the raw gated write
+    /// even at scale zero. The scale in [0, 1] multiplies only the damped
+    /// additive change. The observer receives the edge index, old trace,
+    /// raw gated write and scaled change before trace clipping.
+    pub fn advance_gated_trace_observed(
+        &mut self,
+        previous: &[f32],
+        retention: f32,
+        gate: SynapticWriteGate,
+        scale: f32,
+        observe: impl FnMut(usize, f32, f32, f32),
+    ) -> Result<(), IterativeError> {
+        if previous.len() != self.edges.rows() || previous.iter().any(|x| !x.is_finite()) {
+            return Err(IterativeError::Config("invalid previous activity for synaptic write"));
+        }
+        self.update_synaptic_trace(
+            &bounded_trace_activity(previous),
+            &bounded_trace_activity(self.state.outputs()),
+            retention,
+            TraceWrite::Gated(gate),
+            scale,
+            observe,
         )
     }
 
@@ -793,9 +827,8 @@ impl IterativeExecution {
         if self.continuous.is_none() || !(0.0..=1.0).contains(&retention) {
             return Err(IterativeError::Config("invalid intrinsic synaptic trace run"));
         }
-        let bounded = |row: &[f32]| row.iter().map(|x| x.clamp(-1.0, 1.0)).collect::<Vec<_>>();
         let previous = if self.config.persistent_state {
-            bounded(self.state.outputs())
+            bounded_trace_activity(self.state.outputs())
         } else {
             vec![0.0; self.edges.rows()]
         };
@@ -803,8 +836,8 @@ impl IterativeExecution {
         let report = self.run_inference(external);
         self.trace_read = old_read;
         let report = report?;
-        let current = bounded(self.state.outputs());
-        self.update_synaptic_trace(&previous, &current, retention, rule, observe)?;
+        let current = bounded_trace_activity(self.state.outputs());
+        self.update_synaptic_trace(&previous, &current, retention, rule, 1.0, observe)?;
         Ok(report)
     }
 
@@ -814,9 +847,11 @@ impl IterativeExecution {
         current: &[f32],
         retention: f32,
         rule: TraceWrite,
+        scale: f32,
         mut observe: impl FnMut(usize, f32, f32, f32),
     ) -> Result<(), IterativeError> {
         if self.continuous.is_none() || !(0.0..=1.0).contains(&retention)
+            || !(0.0..=1.0).contains(&scale)
             || [previous, current].into_iter().any(|row| row.len() != self.edges.rows()
                 || row.iter().any(|x| !(-1.0..=1.0).contains(x)))
         {
@@ -852,6 +887,7 @@ impl IterativeExecution {
                     available * raw
                 }
             };
+            let change = change * scale;
             observe(edge, *trace, raw, change);
             *trace = (retention * *trace + change).clamp(-0.9, 0.9);
         }
@@ -1197,6 +1233,21 @@ impl IterativeExecution {
     /// as zeros, which is what makes sparse routing cheaper.
     pub fn step(&mut self, external: &[(NeuronId, f32)]) -> Result<StepReport, IterativeError> {
         self.step_recording(external, true, true)
+    }
+
+    /// Advance one persistent continuous step without starting a new run,
+    /// recording a tape, changing the trace read flag or writing a trace.
+    /// The halting decision is advisory and never prevents a later tick.
+    /// As in inference, the report omits edge observations and activation
+    /// rows. Read the resulting activation through [`Self::outputs`].
+    pub fn tick_inference(
+        &mut self,
+        external: &[(NeuronId, f32)],
+    ) -> Result<StepReport, IterativeError> {
+        if self.continuous.is_none() || !self.config.persistent_state {
+            return Err(IterativeError::Config("tick requires persistent continuous dynamics"));
+        }
+        self.step_impl(external, false)
     }
 
     pub(super) fn step_impl(

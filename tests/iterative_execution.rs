@@ -12,7 +12,7 @@ use nerva::{
     math::Position3D,
     primitives::Weight,
     runtime::iterative::{
-        HaltReason, HaltingConfig, HaltingMode, IterativeConfig, IterativeError,
+        HaltReason, HaltingConfig, HaltingDecision, HaltingMode, IterativeConfig, IterativeError,
         IterativeExecution, RoutingConfig, SignalChannel, SynapticReadGate, SynapticWriteGate,
         TransmissionDynamics, WriteDamping, logistic,
     },
@@ -423,6 +423,162 @@ fn transmission_is_opt_in_and_rejects_bad_coefficients() -> Result<(), Iterative
 
 fn linear_params() -> ContinuousParams {
     ContinuousParams { activation: Activation::Identity, ..Default::default() }
+}
+
+#[test]
+fn persistent_ticks_and_one_boundary_write_match_a_gated_run_bit_for_bit()
+-> Result<(), IterativeError> {
+    use WriteDamping::*;
+    let mut cfg = config(3);
+    cfg.routing = RoutingConfig::soft(0.0, 0.5);
+    let mut source = IterativeExecution::new_continuous(cyclic_network(), cfg, linear_params())?;
+    source.set_transmission_dynamics(Some(TransmissionDynamics::new([0.0, 0.5, 0.0, 0.0])?))?;
+    source.set_synaptic_read_gate(Some(SynapticReadGate::new([-0.5, 1.0, 3.0, -1.0, 8.0])?));
+    let template = source.continuous_template()?;
+    let bits = |row: &[f32]| row.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+    for damping in [Off, Half, Agreement, Depression] {
+        let gate = SynapticWriteGate::new([-0.5, 12.0, 9.0, 8.0])?.with_damping(damping);
+        let mut runs = template.spawn(0)?;
+        let mut ticks = template.spawn(0)?;
+        ticks.set_synaptic_trace_read(true);
+        for lane in [&mut runs, &mut ticks] {
+            lane.set_synaptic_trace(vec![0.4, -0.5])?;
+        }
+        for (x, y) in [(2.5, 0.25), (0.25, -2.0), (-1.5, 0.3), (0.0, 0.0)] {
+            let input = [(NeuronId(1), x), (NeuronId(2), y)];
+            let mut expected = Vec::new();
+            let report = runs.run_gated_trace_observed(&input, 0.9995, gate, |i, s, u, v| {
+                expected.push((i, s.to_bits(), u.to_bits(), v.to_bits()));
+            })?;
+            let previous = ticks.outputs().to_vec();
+            for _ in 0..report.steps {
+                ticks.tick_inference(&input)?;
+            }
+            let mut observed = Vec::new();
+            ticks.advance_gated_trace_observed(&previous, 0.9995, gate, 1.0, |i, s, u, v| {
+                observed.push((i, s.to_bits(), u.to_bits(), v.to_bits()));
+            })?;
+            assert_eq!(observed, expected);
+            assert_eq!(runs.state().time(), ticks.state().time());
+            assert_eq!(bits(runs.outputs()), bits(ticks.outputs()));
+            assert_eq!(bits(runs.gates()), bits(ticks.gates()));
+            assert_eq!(bits(runs.synaptic_trace()), bits(ticks.synaptic_trace()));
+            assert_eq!(
+                bits(runs.write_depression()),
+                bits(ticks.write_depression())
+            );
+        }
+        assert_eq!(ticks.state().step(), 12);
+    }
+    Ok(())
+}
+
+#[test]
+fn ticks_keep_the_read_flag_and_continue_past_a_halt_without_recording()
+-> Result<(), IterativeError> {
+    let mut lane =
+        IterativeExecution::new_continuous(cyclic_network(), config(1), linear_params())?;
+    lane.set_synaptic_trace(vec![0.5, 0.5])?;
+    let first = lane.tick_inference(&[(NeuronId(1), 2.0)])?;
+    assert_eq!(
+        first.decision,
+        HaltingDecision::Halt(HaltReason::FixedStepsReached)
+    );
+    assert!(first.continuous.is_none() && first.outputs.is_empty());
+    assert!(first.gates.is_empty() && first.delivered.is_empty());
+    assert_eq!(lane.tick_inference(&[])?.step, 2);
+    assert_eq!(lane.outputs(), [0.0, 1.0]);
+    lane.set_synaptic_trace_read(true);
+    assert_eq!(lane.tick_inference(&[])?.updates, 6);
+    assert_eq!(lane.outputs(), [0.75, 0.0]);
+    assert_eq!(lane.synaptic_trace(), [0.5, 0.5]);
+    Ok(())
+}
+
+#[test]
+fn scaling_only_changes_the_damped_addition_and_depression_uses_the_write_clock()
+-> Result<(), IterativeError> {
+    let mut lane =
+        IterativeExecution::new_continuous(cyclic_network(), config(1), linear_params())?;
+    let gate = SynapticWriteGate::new([0.0; 4])?.with_damping(WriteDamping::Depression);
+    let input = [(NeuronId(1), 2.0), (NeuronId(2), -2.0)];
+    lane.tick_inference(&input)?;
+    lane.advance_gated_trace_observed(&[2.0, -2.0], 1.0, gate, 1.0, |_, _, _, _| {})?;
+    // At positive scales only the first edge reaches the clip limit.
+    lane.set_synaptic_trace(vec![-0.899, -0.125])?;
+    let previous = lane.outputs().to_vec();
+    let old = lane.synaptic_trace().to_vec();
+    let depression = lane.write_depression().to_vec();
+    assert!(depression.iter().all(|d| *d > 0.0));
+    for _ in 0..4 {
+        lane.tick_inference(&input)?;
+        assert_eq!(lane.synaptic_trace(), old);
+        assert_eq!(lane.write_depression(), depression);
+    }
+    let point = lane.continuous_replay_point()?;
+    for scale in [0.0, 0.375, 1.0] {
+        lane.restore_continuous_replay_point(&point)?;
+        let state = lane.state().clone();
+        let mut writes = 0;
+        lane.advance_gated_trace_observed(&previous, 0.999, gate, scale, |i, s, raw, change| {
+            assert_eq!(s, old[i]);
+            assert_eq!(raw, -0.5 * 0.225);
+            assert_eq!(change, (1.0 - depression[i]) * raw * scale);
+            writes += 1;
+        })?;
+        assert_eq!(writes, 2);
+        assert_eq!(*lane.state(), state);
+        for (i, &d) in depression.iter().enumerate() {
+            let q = 0.1125 / (0.01 + 0.1125);
+            assert_eq!(
+                lane.write_depression()[i],
+                (15.0 / 16.0) * (d + (1.0 - d) * q)
+            );
+            let next = 0.999 * old[i] - (1.0 - d) * 0.1125 * scale;
+            assert_eq!(lane.synaptic_trace()[i], next.clamp(-0.9, 0.9));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn invalid_ticks_and_writes_leave_the_lane_unchanged() -> Result<(), IterativeError> {
+    let mut discrete = IterativeExecution::new(cyclic_network(), config(1))?;
+    assert!(discrete.tick_inference(&[]).is_err());
+    let mut cfg = config(1);
+    cfg.persistent_state = false;
+    let mut reset = IterativeExecution::new_continuous(cyclic_network(), cfg, linear_params())?;
+    assert!(reset.tick_inference(&[]).is_err());
+    let mut lane =
+        IterativeExecution::new_continuous(cyclic_network(), config(1), linear_params())?;
+    let gate = SynapticWriteGate::new([0.0; 4])?.with_damping(WriteDamping::Depression);
+    lane.set_synaptic_trace(vec![0.25, -0.25])?;
+    let state = lane.state().clone();
+    assert!(lane.tick_inference(&[(NeuronId(99), 1.0)]).is_err());
+    let mut reject = |previous: &[f32], retention, scale| {
+        assert!(
+            lane.advance_gated_trace_observed(
+                previous,
+                retention,
+                gate,
+                scale,
+                |_, _, _, _| panic!("invalid write observed")
+            )
+            .is_err()
+        );
+    };
+    reject(&[], 1.0, 1.0);
+    for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        reject(&[bad, 0.0], 1.0, 1.0);
+    }
+    for bad in [f32::NAN, -0.01, 1.01] {
+        reject(&[0.0; 2], bad, 1.0);
+        reject(&[0.0; 2], 1.0, bad);
+    }
+    assert_eq!(*lane.state(), state);
+    assert_eq!(lane.synaptic_trace(), [0.25, -0.25]);
+    assert!(lane.write_depression().is_empty());
+    Ok(())
 }
 
 #[test]
