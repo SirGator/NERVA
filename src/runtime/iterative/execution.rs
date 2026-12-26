@@ -159,6 +159,8 @@ pub struct IterativeExecution {
     memory_offsets: Arc<BTreeMap<NeuronId, f32>>,
     slow_retention_offsets: Arc<BTreeMap<NeuronId, f32>>,
     slow: Vec<f32>,
+    synaptic_trace: Vec<f32>,
+    trace_read: bool,
     noise_rng: DeterministicRng,
     config: IterativeConfig,
     edges: Arc<EdgeTable>,
@@ -183,6 +185,8 @@ pub struct ContinuousReplayPoint {
     time: SimTime,
     outputs: Vec<f32>,
     slow: Vec<f32>,
+    synaptic_trace: Vec<f32>,
+    trace_read: bool,
     noise_rng: DeterministicRng,
 }
 
@@ -259,7 +263,10 @@ impl ContinuousExecutionTemplate {
             &self.memory_offsets,
             &self.slow_retention_offsets,
         )?;
-        self.spawn_lane(point.run_start(), point.slow.clone(), point.noise_rng)
+        let mut lane = self.spawn_lane(point.run_start(), point.slow.clone(), point.noise_rng)?;
+        lane.synaptic_trace.clone_from(&point.synaptic_trace);
+        lane.trace_read = point.trace_read;
+        Ok(lane)
     }
 
     fn spawn_lane(
@@ -277,6 +284,8 @@ impl ContinuousExecutionTemplate {
             memory_offsets: self.memory_offsets.clone(),
             slow_retention_offsets: self.slow_retention_offsets.clone(),
             slow,
+            synaptic_trace: Vec::new(),
+            trace_read: false,
             noise_rng,
             config,
             edges: Arc::clone(&self.edges),
@@ -313,6 +322,8 @@ impl IterativeExecution {
             memory_offsets: Arc::default(),
             slow_retention_offsets: Arc::default(),
             slow: Vec::new(),
+            synaptic_trace: Vec::new(),
+            trace_read: false,
             noise_rng: DeterministicRng::new(0),
             config,
             edges: Arc::new(edges),
@@ -377,6 +388,8 @@ impl IterativeExecution {
             time: self.state.time(),
             outputs: self.state.outputs().to_vec(),
             slow: self.slow.clone(),
+            synaptic_trace: self.synaptic_trace.clone(),
+            trace_read: self.trace_read,
             noise_rng: self.noise_rng,
         })
     }
@@ -398,7 +411,68 @@ impl IterativeExecution {
         )?;
         self.state = point.run_start();
         self.slow.clone_from(&point.slow);
+        self.synaptic_trace.clone_from(&point.synaptic_trace);
+        self.trace_read = point.trace_read;
         self.noise_rng = point.noise_rng;
+        Ok(())
+    }
+
+    /// Install a bounded transient gain per edge in edge-table order.
+    /// This state belongs to the lane and is separate from network weights.
+    pub fn set_synaptic_trace(&mut self, trace: Vec<f32>) -> Result<(), IterativeError> {
+        if self.continuous.is_none() || trace.len() != self.edges.len()
+            || trace.iter().any(|value| !(-0.9..=0.9).contains(value))
+        {
+            return Err(IterativeError::Config("invalid continuous synaptic trace"));
+        }
+        self.synaptic_trace = trace;
+        Ok(())
+    }
+
+    /// Enable trace modulation during reads, independently of trace writes.
+    pub fn set_synaptic_trace_read(&mut self, enabled: bool) {
+        self.trace_read = enabled;
+    }
+
+    /// Access the transient edge state in edge-table order.
+    pub fn synaptic_trace(&self) -> &[f32] {
+        &self.synaptic_trace
+    }
+
+    /// Clear edge memory independently of the neuron reset.
+    pub fn clear_synaptic_trace(&mut self) {
+        self.synaptic_trace.clear();
+    }
+
+    /// Apply a bounded local write at a token boundary. Inputs are
+    /// normalized activity rows for consecutive token boundaries.
+    pub fn advance_synaptic_trace(
+        &mut self, previous: &[f32], current: &[f32], retention: f32, write: f32,
+    ) -> Result<(), IterativeError> {
+        if self.continuous.is_none() || !(0.0..=1.0).contains(&retention)
+            || !(0.0..=1.0).contains(&write)
+            || [previous, current].into_iter().any(|row| row.len() != self.edges.rows()
+                || row.iter().any(|x| !(-1.0..=1.0).contains(x)))
+        {
+            return Err(IterativeError::Config("invalid synaptic trace update"));
+        }
+        self.synaptic_trace.resize(self.edges.len(), 0.0);
+        for (edge, trace) in self.synaptic_trace.iter_mut().enumerate() {
+            let channel = self.edges.channels()[edge];
+            let change = if write == 0.0 || !self.edges.enabled()[edge] {
+                0.0
+            } else {
+                let sign = match channel {
+                    SignalChannel::Excitatory => 1.0,
+                    SignalChannel::Inhibitory => -1.0,
+                    SignalChannel::Gate => 0.0,
+                };
+                let pre = previous[self.edges.sources()[edge] as usize];
+                let post = current[self.edges.targets()[edge] as usize];
+                write * (0.225 * sign * pre * post)
+            };
+            *trace = (retention * *trace + change).clamp(-0.9, 0.9);
+        }
         Ok(())
     }
 
@@ -654,6 +728,7 @@ impl IterativeExecution {
                 .map(|id| self.edges.row_of(*id).map_or(0.0, |row| self.slow[row]))
                 .collect();
         }
+        self.synaptic_trace.clear();
         self.edges = Arc::new(edges);
         if self.bias_offsets.keys().any(|id| self.network.neuron(*id).is_none()) {
             Arc::make_mut(&mut self.bias_offsets).retain(|id, _| self.network.neuron(*id).is_some());
@@ -771,7 +846,8 @@ impl IterativeExecution {
                 self.append_offsets(&self.slow_retention_offsets, &mut retentions);
             }
             #[cfg(all(feature = "cuda", feature = "tensor"))]
-            let fused = if !record && self.backend.supports_compact_continuous_inference()
+            let fused = if !record && !(self.trace_read && !self.synaptic_trace.is_empty())
+                && self.backend.supports_compact_continuous_inference()
                 && self.edges.compact_amplitude_layout().is_some()
                 && retentions.is_empty()
             {
@@ -903,6 +979,11 @@ impl IterativeExecution {
         };
         let mut aggregated_edges = 0_usize;
         self.edges.for_each_gated_amplitude(used_gates, |edge, source, target, gated| {
+            let gated = if self.trace_read && let Some(&trace) = self.synaptic_trace.get(edge) {
+                gated * (1.0 + trace)
+            } else {
+                gated
+            };
             let amplitude = gated * outputs_before[source];
             if record_deliveries {
                 delivered[edge] = amplitude;
