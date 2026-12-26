@@ -161,12 +161,29 @@ fn intrinsic_write(evidence: f32, trace: f32) -> f32 {
     coactivity * mismatch
 }
 
+/// Optional local attenuation of the additive write, before trace clipping.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WriteDamping {
+    /// Keep the full gated write.
+    #[default]
+    Off,
+    /// Halve every gated write.
+    Half,
+    /// Scale reinforcing writes by `1 / (1 + |trace| / 0.01)`.
+    Agreement,
+    /// Multiply a raw write `u` by `1 - d`, then update the edge state
+    /// `d = 15/16 * (d + (1 - d) * |u| / (0.01 + |u|))`. The initial
+    /// state is zero, including after a change of write coefficients.
+    Depression,
+}
+
 /// Shared parameters for a local logistic write decision on each edge.
 /// For signed coactivity `e` and prior trace `s`, set `z = s / (0.001 + |s|)`.
 /// The features, in coefficient order, are `[1, |e|, |z|, e * z]`.
 #[derive(Clone, Copy, Debug)]
 pub struct SynapticWriteGate {
     coefficients: [f32; 4],
+    damping: WriteDamping,
 }
 
 impl SynapticWriteGate {
@@ -175,7 +192,10 @@ impl SynapticWriteGate {
         if coefficients.iter().any(|c| !(-64.0..=64.0).contains(c)) {
             return Err(IterativeError::Config("invalid synaptic write gate coefficients"));
         }
-        Ok(Self { coefficients })
+        Ok(Self {
+            coefficients,
+            damping: WriteDamping::Off,
+        })
     }
 
     /// Returns the parameters in feature order.
@@ -183,11 +203,69 @@ impl SynapticWriteGate {
         self.coefficients
     }
 
+    /// Selects an optional damping rule without changing the logistic gate.
+    pub fn with_damping(mut self, rule: WriteDamping) -> Self {
+        self.damping = rule;
+        self
+    }
+
+    /// Returns the damping rule, initially [`WriteDamping::Off`].
+    pub fn damping(self) -> WriteDamping {
+        self.damping
+    }
+
     fn strength(self, evidence: f32, trace: f32) -> f32 {
         let [bias, activity, magnitude, agreement] = self.coefficients;
         let z = trace / (0.001 + trace.abs());
         logistic(bias + activity * evidence.abs() + magnitude * z.abs() + agreement * evidence * z)
     }
+}
+
+#[derive(Clone, Copy)]
+enum TraceWrite {
+    Explicit(f32),
+    Intrinsic,
+    Gated(SynapticWriteGate),
+}
+
+impl TraceWrite {
+    fn strength(self, evidence: f32, trace: f32) -> f32 {
+        match self {
+            Self::Explicit(write) => write,
+            Self::Intrinsic => intrinsic_write(evidence, trace),
+            Self::Gated(gate) => gate.strength(evidence, trace),
+        }
+    }
+
+    fn prepare(
+        self,
+        history: &mut Option<WriteDepression>,
+        edges: usize,
+    ) -> (WriteDamping, &mut [f32]) {
+        let Self::Gated(gate) = self else {
+            *history = None;
+            return (WriteDamping::Off, &mut []);
+        };
+        if gate.damping() != WriteDamping::Depression {
+            *history = None;
+            return (gate.damping(), &mut []);
+        }
+        let state = history.get_or_insert_with(|| WriteDepression {
+            coefficients: gate.coefficients(),
+            values: vec![0.0; edges],
+        });
+        if state.coefficients != gate.coefficients() {
+            state.coefficients = gate.coefficients();
+            state.values.fill(0.0);
+        }
+        (WriteDamping::Depression, &mut state.values)
+    }
+}
+
+#[derive(Clone)]
+struct WriteDepression {
+    coefficients: [f32; 4],
+    values: Vec<f32>,
 }
 
 /// Shared local read parameters for transient synaptic gains. At every
@@ -307,6 +385,7 @@ pub struct IterativeExecution {
     slow_retention_offsets: Arc<BTreeMap<NeuronId, f32>>,
     slow: Vec<f32>,
     synaptic_trace: Vec<f32>,
+    depression: Option<WriteDepression>,
     trace_read: bool,
     read_gate: Option<SynapticReadGate>,
     transmission: Option<Box<TransmissionState>>,
@@ -335,6 +414,7 @@ pub struct ContinuousReplayPoint {
     outputs: Vec<f32>,
     slow: Vec<f32>,
     synaptic_trace: Vec<f32>,
+    depression: Option<WriteDepression>,
     trace_read: bool,
     read_gate: Option<SynapticReadGate>,
     transmission: Option<Box<TransmissionState>>,
@@ -421,6 +501,7 @@ impl ContinuousExecutionTemplate {
             point.run_start(), point.slow.clone(), point.noise_rng, point.transmission.clone(),
         )?;
         lane.synaptic_trace.clone_from(&point.synaptic_trace);
+        lane.depression.clone_from(&point.depression);
         lane.trace_read = point.trace_read;
         lane.read_gate = point.read_gate;
         Ok(lane)
@@ -443,6 +524,7 @@ impl ContinuousExecutionTemplate {
             slow_retention_offsets: self.slow_retention_offsets.clone(),
             slow,
             synaptic_trace: Vec::new(),
+            depression: None,
             trace_read: false,
             read_gate: self.read_gate,
             transmission,
@@ -483,6 +565,7 @@ impl IterativeExecution {
             slow_retention_offsets: Arc::default(),
             slow: Vec::new(),
             synaptic_trace: Vec::new(),
+            depression: None,
             trace_read: false,
             read_gate: None,
             transmission: None,
@@ -553,6 +636,7 @@ impl IterativeExecution {
             outputs: self.state.outputs().to_vec(),
             slow: self.slow.clone(),
             synaptic_trace: self.synaptic_trace.clone(),
+            depression: self.depression.clone(),
             trace_read: self.trace_read,
             read_gate: self.read_gate,
             transmission: self.transmission.clone(),
@@ -578,6 +662,7 @@ impl IterativeExecution {
         self.state = point.run_start();
         self.slow.clone_from(&point.slow);
         self.synaptic_trace.clone_from(&point.synaptic_trace);
+        self.depression.clone_from(&point.depression);
         self.trace_read = point.trace_read;
         self.read_gate = point.read_gate;
         self.transmission.clone_from(&point.transmission);
@@ -639,9 +724,17 @@ impl IterativeExecution {
         &self.synaptic_trace
     }
 
+    /// Per-edge depression after the last depressed write. Empty before
+    /// the first such write, after clearing or after any other write rule.
+    /// Pure reads and neuronal resets preserve this state.
+    pub fn write_depression(&self) -> &[f32] {
+        self.depression.as_ref().map_or(&[], |state| &state.values)
+    }
+
     /// Clear edge memory independently of the neuron reset.
     pub fn clear_synaptic_trace(&mut self) {
         self.synaptic_trace.clear();
+        self.depression = None;
     }
 
     /// Apply a bounded local write at a token boundary. Inputs are
@@ -652,7 +745,9 @@ impl IterativeExecution {
         if !(0.0..=1.0).contains(&write) {
             return Err(IterativeError::Config("invalid synaptic trace write strength"));
         }
-        self.update_synaptic_trace(previous, current, retention, |_, _| write)
+        self.update_synaptic_trace(
+            previous, current, retention, TraceWrite::Explicit(write), |_, _, _, _| {},
+        )
     }
 
     /// Run one input boundary and let each edge decide its own write strength.
@@ -662,7 +757,7 @@ impl IterativeExecution {
         external: &[(NeuronId, f32)],
         retention: f32,
     ) -> Result<InferenceReport, IterativeError> {
-        self.run_local_trace(external, retention, intrinsic_write)
+        self.run_local_trace(external, retention, TraceWrite::Intrinsic, |_, _, _, _| {})
     }
 
     /// Read the prior trace throughout this run, then write once per edge
@@ -673,14 +768,27 @@ impl IterativeExecution {
         retention: f32,
         gate: SynapticWriteGate,
     ) -> Result<InferenceReport, IterativeError> {
-        self.run_local_trace(external, retention, |e, s| gate.strength(e, s))
+        self.run_gated_trace_observed(external, retention, gate, |_, _, _, _| {})
+    }
+
+    /// As [`Self::run_gated_trace`], reporting each edge index, prior trace,
+    /// raw gated write and effective additive write before trace clipping.
+    pub fn run_gated_trace_observed(
+        &mut self,
+        external: &[(NeuronId, f32)],
+        retention: f32,
+        gate: SynapticWriteGate,
+        observe: impl FnMut(usize, f32, f32, f32),
+    ) -> Result<InferenceReport, IterativeError> {
+        self.run_local_trace(external, retention, TraceWrite::Gated(gate), observe)
     }
 
     fn run_local_trace(
         &mut self,
         external: &[(NeuronId, f32)],
         retention: f32,
-        gate: impl Fn(f32, f32) -> f32,
+        rule: TraceWrite,
+        observe: impl FnMut(usize, f32, f32, f32),
     ) -> Result<InferenceReport, IterativeError> {
         if self.continuous.is_none() || !(0.0..=1.0).contains(&retention) {
             return Err(IterativeError::Config("invalid intrinsic synaptic trace run"));
@@ -696,7 +804,7 @@ impl IterativeExecution {
         self.trace_read = old_read;
         let report = report?;
         let current = bounded(self.state.outputs());
-        self.update_synaptic_trace(&previous, &current, retention, gate)?;
+        self.update_synaptic_trace(&previous, &current, retention, rule, observe)?;
         Ok(report)
     }
 
@@ -705,7 +813,8 @@ impl IterativeExecution {
         previous: &[f32],
         current: &[f32],
         retention: f32,
-        gate: impl Fn(f32, f32) -> f32,
+        rule: TraceWrite,
+        mut observe: impl FnMut(usize, f32, f32, f32),
     ) -> Result<(), IterativeError> {
         if self.continuous.is_none() || !(0.0..=1.0).contains(&retention)
             || [previous, current].into_iter().any(|row| row.len() != self.edges.rows()
@@ -714,9 +823,10 @@ impl IterativeExecution {
             return Err(IterativeError::Config("invalid synaptic trace update"));
         }
         self.synaptic_trace.resize(self.edges.len(), 0.0);
+        let (damping, depression) = rule.prepare(&mut self.depression, self.edges.len());
         for (edge, trace) in self.synaptic_trace.iter_mut().enumerate() {
             let channel = self.edges.channels()[edge];
-            let change = if !self.edges.enabled()[edge] {
+            let raw = if !self.edges.enabled()[edge] {
                 0.0
             } else {
                 let sign = match channel {
@@ -727,8 +837,22 @@ impl IterativeExecution {
                 let pre = previous[self.edges.sources()[edge] as usize];
                 let post = current[self.edges.targets()[edge] as usize];
                 let evidence = sign * pre * post;
-                gate(evidence, *trace) * (0.225 * sign * pre * post)
+                rule.strength(evidence, *trace) * (0.225 * sign * pre * post)
             };
+            let change = match damping {
+                WriteDamping::Off => raw,
+                WriteDamping::Half => raw / 2.0,
+                WriteDamping::Agreement if raw * *trace > 0.0 => raw / (1.0 + trace.abs() / 0.01),
+                WriteDamping::Agreement => raw,
+                WriteDamping::Depression => {
+                    let d = &mut depression[edge];
+                    let available = 1.0 - *d;
+                    let q = raw.abs() / (0.01 + raw.abs());
+                    *d = (15.0 / 16.0) * (*d + available * q);
+                    available * raw
+                }
+            };
+            observe(edge, *trace, raw, change);
             *trace = (retention * *trace + change).clamp(-0.9, 0.9);
         }
         Ok(())
@@ -986,7 +1110,7 @@ impl IterativeExecution {
                 .map(|id| self.edges.row_of(*id).map_or(0.0, |row| self.slow[row]))
                 .collect();
         }
-        self.synaptic_trace.clear();
+        self.clear_synaptic_trace();
         self.edges = Arc::new(edges);
         if let Some(cfg) = self.transmission_dynamics() {
             self.transmission = Some(TransmissionState::zero(cfg, &self.edges));

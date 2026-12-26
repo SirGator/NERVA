@@ -22,7 +22,7 @@ mod transmission;
 pub use execution::{
     ContinuousExecutionTemplate, ContinuousReplayPoint, InferenceReport, IterativeConfig,
     IterativeError, IterativeExecution, IterativeReport, StepReport, SynapticReadGate,
-    SynapticWriteGate,
+    SynapticWriteGate, WriteDamping,
 };
 pub use halting::{
     HaltReason, HaltScorer, HaltingConfig, HaltingController, HaltingDecision, HaltingError,

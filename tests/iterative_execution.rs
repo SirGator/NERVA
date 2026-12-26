@@ -14,7 +14,7 @@ use nerva::{
     runtime::iterative::{
         HaltReason, HaltingConfig, HaltingMode, IterativeConfig, IterativeError,
         IterativeExecution, RoutingConfig, SignalChannel, SynapticReadGate, SynapticWriteGate,
-        TransmissionDynamics, logistic,
+        TransmissionDynamics, WriteDamping, logistic,
     },
 };
 
@@ -149,6 +149,156 @@ fn neutral_local_gate_matches_explicit_half_writes_at_each_boundary() {
         assert_eq!(local.state().time(), time);
         assert_eq!(local.synaptic_trace(), explicit.synaptic_trace());
     }
+}
+
+#[test]
+fn observed_writes_use_the_old_trace_and_report_before_clipping() -> Result<(), IterativeError> {
+    use WriteDamping::*;
+    let mut network = Network::new();
+    for (id, sign) in [
+        (1, Polarity::Excitatory),
+        (2, Polarity::Inhibitory),
+        (3, Polarity::Excitatory),
+        (4, Polarity::Excitatory),
+    ] {
+        network.add_neuron(neuron(id, sign))?;
+    }
+    for (id, pre, post) in [(1, 1, 3), (2, 2, 3), (3, 4, 3), (4, 4, 2)] {
+        network.add_synapse(synapse(id, pre, post))?;
+    }
+    network
+        .synapse_mut(SynapseId(4))
+        .unwrap()
+        .set_enabled(false);
+    let mut lane = IterativeExecution::new_continuous(network, config(1), linear_params())?;
+    lane.set_channels(BTreeMap::from([(SynapseId(3), SignalChannel::Gate)]))?;
+    lane.step(&[(NeuronId(1), 0.73), (NeuronId(2), 0.23), (NeuronId(4), 1.0)])?;
+    let template = lane.continuous_template()?;
+    let base = SynapticWriteGate::new([-0.5, 1.0, 0.25, 0.1])?;
+    assert_eq!(base.damping(), Off);
+    let input = [(NeuronId(3), 2.0), (NeuronId(2), 0.5)];
+    for old in [[0.9, -0.9, 0.3, 0.4], [-0.03, 0.07, 0.0, 0.0], [0.0; 4]] {
+        lane.set_synaptic_trace(old.to_vec())?;
+        let point = lane.continuous_replay_point()?;
+        for rule in [Off, Half, Agreement, Depression] {
+            let gate = base.with_damping(rule);
+            assert_eq!(gate.damping(), rule);
+            assert_eq!(gate.coefficients(), base.coefficients());
+            let mut observed = template.spawn_from_replay(&point)?;
+            let mut direct = template.spawn_from_replay(&point)?;
+            let mut writes = Vec::new();
+            let report =
+                observed.run_gated_trace_observed(&input, 1.0, gate, |i, s, u, change| {
+                    writes.push((i, s, u, change));
+                })?;
+            assert_eq!(report, direct.run_gated_trace(&input, 1.0, gate)?);
+            assert_eq!(observed.outputs(), direct.outputs());
+            assert_eq!(observed.write_depression(), direct.write_depression());
+            assert_eq!(observed.write_depression().is_empty(), rule != Depression);
+            assert_eq!(writes.len(), old.len());
+            let y = observed.outputs()[2].clamp(-1.0, 1.0);
+            for (i, (edge, s, u, change)) in writes.into_iter().enumerate() {
+                assert_eq!((edge, s), (i, old[i]));
+                let x = [0.73, -0.23, 0.0, 0.0][i];
+                let e = x * y;
+                let z = s / (0.001 + s.abs());
+                let strength = logistic(-0.5 + e.abs() + 0.25 * z.abs() + 0.1 * e * z);
+                let raw = strength * (0.225 * x * y);
+                assert_eq!(u.to_bits(), raw.to_bits());
+                let expected = match rule {
+                    Half => raw / 2.0,
+                    Agreement if raw * s > 0.0 => raw / (1.0 + s.abs() / 0.01),
+                    _ => raw,
+                };
+                assert_eq!(change.to_bits(), expected.to_bits());
+                let trace = (s + expected).clamp(-0.9, 0.9).to_bits();
+                assert_eq!(observed.synaptic_trace()[i].to_bits(), trace);
+                assert_eq!(direct.synaptic_trace()[i].to_bits(), trace);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn depression_tracks_attempts_recovers_on_silence_and_replays() -> Result<(), IterativeError> {
+    let mut lane =
+        IterativeExecution::new_continuous(cyclic_network(), config(2), Default::default())?;
+    let template = lane.continuous_template()?;
+    let gate = SynapticWriteGate::new([0.0; 4])?.with_damping(WriteDamping::Depression);
+    let input = [(NeuronId(1), 0.8), (NeuronId(2), 0.3)];
+    let mut expected = [0.0; 2];
+    for _ in 0..4 {
+        lane.run_gated_trace_observed(&input, 0.99, gate, |i, _, raw, change| {
+            let d = expected[i];
+            assert_eq!(change, (1.0 - d) * raw);
+            let q = raw.abs() / (0.01 + raw.abs());
+            expected[i] = (15.0 / 16.0) * (d + (1.0 - d) * q);
+        })?;
+        assert_eq!(lane.write_depression(), expected);
+    }
+    assert!(expected.iter().all(|d| *d > 0.0 && *d < 1.0));
+    assert_ne!(expected[0], expected[1]);
+    let point = lane.continuous_replay_point()?;
+    let mut fork = template.spawn_from_replay(&point)?;
+    assert_eq!(fork.write_depression(), expected);
+    let trace = lane.synaptic_trace().to_vec();
+    lane.set_synaptic_trace_read(true);
+    lane.run_inference(&input)?;
+    lane.reset()?;
+    assert_eq!(lane.write_depression(), expected);
+    assert_eq!(lane.synaptic_trace(), trace);
+    lane.run_gated_trace(&[], 1.0, gate)?;
+    assert_eq!(lane.write_depression(), expected.map(|d| d * 15.0 / 16.0));
+    lane.clear_synaptic_trace();
+    assert!(lane.write_depression().is_empty());
+    assert!(lane.synaptic_trace().is_empty());
+    lane.restore_continuous_replay_point(&point)?;
+    assert_eq!(lane.write_depression(), expected);
+    fork.run_gated_trace(&input, 0.99, gate)?;
+    lane.run_gated_trace(&input, 0.99, gate)?;
+    assert_eq!(lane.synaptic_trace(), fork.synaptic_trace());
+    assert_eq!(lane.write_depression(), fork.write_depression());
+    lane.refresh_edges()?;
+    assert!(lane.write_depression().is_empty());
+    assert!(lane.synaptic_trace().is_empty());
+    assert!(!fork.write_depression().is_empty());
+    assert!(template.spawn(0)?.write_depression().is_empty());
+    Ok(())
+}
+
+#[test]
+fn only_successful_changes_of_write_rule_restart_depression() -> Result<(), IterativeError> {
+    let mut lane =
+        IterativeExecution::new_continuous(cyclic_network(), config(1), Default::default())?;
+    let base = SynapticWriteGate::new([0.0; 4])?;
+    let gate = base.with_damping(WriteDamping::Depression);
+    let input = [(NeuronId(1), 0.8), (NeuronId(2), 0.3)];
+    lane.run_inference(&input)?;
+    lane.run_gated_trace(&input, 0.99, gate)?;
+    let point = lane.continuous_replay_point()?;
+    let expected = lane.write_depression().to_vec();
+    assert!(expected.iter().all(|d| *d > 0.0));
+    assert!(
+        lane.run_gated_trace_observed(&[], f32::NAN, base, |_, _, _, _| panic!())
+            .is_err()
+    );
+    assert!(lane.advance_synaptic_trace(&[], &[], 1.0, 1.0).is_err());
+    assert_eq!(lane.write_depression(), expected);
+    let next = SynapticWriteGate::new([1.0; 4])?.with_damping(WriteDamping::Depression);
+    lane.run_gated_trace_observed(&input, 0.99, next, |_, _, raw, change| {
+        assert_ne!(raw, 0.0);
+        assert_eq!(change, raw);
+    })?;
+    lane.run_gated_trace(&input, 0.99, base)?;
+    assert!(lane.write_depression().is_empty());
+    lane.restore_continuous_replay_point(&point)?;
+    lane.run_intrinsic_trace(&input, 0.99)?;
+    assert!(lane.write_depression().is_empty());
+    lane.restore_continuous_replay_point(&point)?;
+    lane.advance_synaptic_trace(&[1.0; 2], &[1.0; 2], 1.0, 0.5)?;
+    assert!(lane.write_depression().is_empty());
+    Ok(())
 }
 
 #[test]
