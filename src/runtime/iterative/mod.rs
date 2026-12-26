@@ -19,7 +19,8 @@ pub mod state;
 pub mod structure;
 
 pub use execution::{
-    ContinuousExecutionTemplate, ContinuousReplayPoint, InferenceReport, IterativeConfig, IterativeError, IterativeExecution, IterativeReport, StepReport,
+    ContinuousExecutionTemplate, ContinuousReplayPoint, InferenceReport, IterativeConfig,
+    IterativeError, IterativeExecution, IterativeReport, StepReport, SynapticWriteGate,
 };
 pub use halting::{
     HaltReason, HaltScorer, HaltingConfig, HaltingController, HaltingDecision, HaltingError,

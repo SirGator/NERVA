@@ -10,7 +10,7 @@ use nerva::{
     primitives::Weight,
     runtime::iterative::{
         HaltReason, HaltingConfig, HaltingMode, IterativeConfig, IterativeError,
-        IterativeExecution, RoutingConfig, SignalChannel,
+        IterativeExecution, RoutingConfig, SignalChannel, SynapticWriteGate,
     },
 };
 
@@ -119,6 +119,32 @@ fn runs_are_deterministic() {
         first.run(&input).expect("run completes"),
         second.run(&input).expect("run completes")
     );
+}
+
+#[test]
+fn neutral_local_gate_matches_explicit_half_writes_at_each_boundary() {
+    let gate = SynapticWriteGate::new([0.0; 4]).unwrap();
+    let mut local =
+        IterativeExecution::new_continuous(cyclic_network(), config(3), Default::default()).unwrap();
+    let mut explicit = local.continuous_template().unwrap().spawn(0).unwrap();
+    explicit.set_synaptic_trace_read(true);
+    for (id, drive) in [(1, 0.8), (2, 0.5), (1, -0.75), (2, 0.4)] {
+        let input = [(NeuronId(id), drive)];
+        let previous = explicit.outputs().to_vec();
+        let report = explicit.run_inference(&input).unwrap();
+        let current = explicit.outputs().to_vec();
+        explicit.advance_synaptic_trace(&previous, &current, 0.99, 0.5).unwrap();
+        assert_eq!(local.run_gated_trace(&input, 0.99, gate).unwrap(), report);
+        assert_eq!(local.outputs(), current);
+        assert_eq!(local.synaptic_trace(), explicit.synaptic_trace());
+    }
+    assert!(local.synaptic_trace().iter().any(|&s| s != 0.0));
+    let time = local.state().time();
+    for retention in [f32::NAN, -0.01, 1.01] {
+        assert!(local.run_gated_trace(&[], retention, gate).is_err());
+        assert_eq!(local.state().time(), time);
+        assert_eq!(local.synaptic_trace(), explicit.synaptic_trace());
+    }
 }
 
 #[test]

@@ -26,7 +26,7 @@ use super::{
     halting::{
         HaltReason, HaltScorer, HaltingConfig, HaltingController, HaltingDecision, HaltingError,
     },
-    routing::{EdgeTable, RoutingConfig, RoutingError, SignalChannel},
+    routing::{EdgeTable, RoutingConfig, RoutingError, SignalChannel, logistic},
     state::{OutputReadout, StepState},
 };
 
@@ -159,15 +159,73 @@ fn intrinsic_write(evidence: f32, trace: f32) -> f32 {
     coactivity * mismatch
 }
 
+/// Shared parameters for a local logistic write decision on each edge.
+/// For signed coactivity `e` and prior trace `s`, set `z = s / (0.001 + |s|)`.
+/// The features, in coefficient order, are `[1, |e|, |z|, e * z]`.
+#[derive(Clone, Copy, Debug)]
+pub struct SynapticWriteGate {
+    coefficients: [f32; 4],
+}
+
+impl SynapticWriteGate {
+    /// Accepts only finite coefficients in the inclusive range [-64, 64].
+    pub fn new(coefficients: [f32; 4]) -> Result<Self, IterativeError> {
+        if coefficients.iter().any(|c| !(-64.0..=64.0).contains(c)) {
+            return Err(IterativeError::Config("invalid synaptic write gate coefficients"));
+        }
+        Ok(Self { coefficients })
+    }
+
+    /// Returns the parameters in feature order.
+    pub fn coefficients(self) -> [f32; 4] {
+        self.coefficients
+    }
+
+    fn strength(self, evidence: f32, trace: f32) -> f32 {
+        let [bias, activity, magnitude, agreement] = self.coefficients;
+        let z = trace / (0.001 + trace.abs());
+        logistic(bias + activity * evidence.abs() + magnitude * z.abs() + agreement * evidence * z)
+    }
+}
+
 #[cfg(test)]
 mod intrinsic_trace_tests {
-    use super::intrinsic_write;
+    use super::{SynapticWriteGate, intrinsic_write, logistic};
 
     #[test]
     fn local_gate_distinguishes_silence_agreement_and_conflict() {
         assert_eq!(intrinsic_write(0.0, 0.8), 0.0);
         assert_eq!(intrinsic_write(0.8, 0.9 * 0.8), 0.0);
         assert!(intrinsic_write(0.8, -0.72) > intrinsic_write(0.8, 0.0));
+    }
+
+    #[test]
+    fn parameterized_gate_respects_feature_order_and_polarity() {
+        let neutral = SynapticWriteGate::new([0.0; 4]).unwrap();
+        let gate = SynapticWriteGate::new([1.0, -2.0, 3.0, -4.0]).unwrap();
+        // |e| = 1/4, |z| = 1/2. Agreement reduces the write strength here.
+        for sign in [-1.0, 1.0] {
+            assert_eq!(neutral.strength(0.25, sign * 0.001), 0.5);
+            assert_eq!(gate.strength(0.25, 0.0), logistic(0.5));
+            assert_eq!(gate.strength(sign * 0.25, sign * 0.001), logistic(1.5));
+            assert_eq!(gate.strength(sign * 0.25, -sign * 0.001), logistic(2.5));
+        }
+    }
+
+    #[test]
+    fn parameterized_gate_checks_every_coefficient_and_stays_bounded() {
+        for invalid in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -64.01, 64.01] {
+            for index in 0..4 {
+                let mut coefficients = [0.0; 4];
+                coefficients[index] = invalid;
+                assert!(SynapticWriteGate::new(coefficients).is_err());
+            }
+        }
+        for limit in [-64.0, 64.0] {
+            let gate = SynapticWriteGate::new([limit; 4]).unwrap();
+            assert_eq!(gate.coefficients(), [limit; 4]);
+            assert!((0.0..=1.0).contains(&gate.strength(1.0, 0.9)));
+        }
     }
 }
 
@@ -482,6 +540,26 @@ impl IterativeExecution {
         external: &[(NeuronId, f32)],
         retention: f32,
     ) -> Result<InferenceReport, IterativeError> {
+        self.run_local_trace(external, retention, intrinsic_write)
+    }
+
+    /// Read the prior trace throughout this run, then write once per edge
+    /// using the shared parameters and local boundary activities.
+    pub fn run_gated_trace(
+        &mut self,
+        external: &[(NeuronId, f32)],
+        retention: f32,
+        gate: SynapticWriteGate,
+    ) -> Result<InferenceReport, IterativeError> {
+        self.run_local_trace(external, retention, |e, s| gate.strength(e, s))
+    }
+
+    fn run_local_trace(
+        &mut self,
+        external: &[(NeuronId, f32)],
+        retention: f32,
+        gate: impl Fn(f32, f32) -> f32,
+    ) -> Result<InferenceReport, IterativeError> {
         if self.continuous.is_none() || !(0.0..=1.0).contains(&retention) {
             return Err(IterativeError::Config("invalid intrinsic synaptic trace run"));
         }
@@ -496,7 +574,7 @@ impl IterativeExecution {
         self.trace_read = old_read;
         let report = report?;
         let current = bounded(self.state.outputs());
-        self.update_synaptic_trace(&previous, &current, retention, intrinsic_write)?;
+        self.update_synaptic_trace(&previous, &current, retention, gate)?;
         Ok(report)
     }
 
