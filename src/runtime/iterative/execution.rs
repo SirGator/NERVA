@@ -151,6 +151,26 @@ struct EdgeObservations {
     active_edges: usize,
 }
 
+/// Coactivity opens the gate. Agreement with the stored trace reduces
+/// redundant writes. Conflicting coactivity can revise the trace.
+fn intrinsic_write(evidence: f32, trace: f32) -> f32 {
+    let coactivity = ((evidence.abs() - 0.05) / 0.95).clamp(0.0, 1.0);
+    let mismatch = (evidence - trace / 0.9).abs().min(1.0);
+    coactivity * mismatch
+}
+
+#[cfg(test)]
+mod intrinsic_trace_tests {
+    use super::intrinsic_write;
+
+    #[test]
+    fn local_gate_distinguishes_silence_agreement_and_conflict() {
+        assert_eq!(intrinsic_write(0.0, 0.8), 0.0);
+        assert_eq!(intrinsic_write(0.8, 0.9 * 0.8), 0.0);
+        assert!(intrinsic_write(0.8, -0.72) > intrinsic_write(0.8, 0.0));
+    }
+}
+
 /// Second execution mode over one authoritative graph.
 pub struct IterativeExecution {
     network: Arc<Network>,
@@ -449,8 +469,45 @@ impl IterativeExecution {
     pub fn advance_synaptic_trace(
         &mut self, previous: &[f32], current: &[f32], retention: f32, write: f32,
     ) -> Result<(), IterativeError> {
+        if !(0.0..=1.0).contains(&write) {
+            return Err(IterativeError::Config("invalid synaptic trace write strength"));
+        }
+        self.update_synaptic_trace(previous, current, retention, |_, _| write)
+    }
+
+    /// Run one input boundary and let each edge decide its own write strength.
+    /// Reads use the prior trace. A write becomes visible at the next boundary.
+    pub fn run_intrinsic_trace(
+        &mut self,
+        external: &[(NeuronId, f32)],
+        retention: f32,
+    ) -> Result<InferenceReport, IterativeError> {
+        if self.continuous.is_none() || !(0.0..=1.0).contains(&retention) {
+            return Err(IterativeError::Config("invalid intrinsic synaptic trace run"));
+        }
+        let bounded = |row: &[f32]| row.iter().map(|x| x.clamp(-1.0, 1.0)).collect::<Vec<_>>();
+        let previous = if self.config.persistent_state {
+            bounded(self.state.outputs())
+        } else {
+            vec![0.0; self.edges.rows()]
+        };
+        let old_read = std::mem::replace(&mut self.trace_read, true);
+        let report = self.run_inference(external);
+        self.trace_read = old_read;
+        let report = report?;
+        let current = bounded(self.state.outputs());
+        self.update_synaptic_trace(&previous, &current, retention, intrinsic_write)?;
+        Ok(report)
+    }
+
+    fn update_synaptic_trace(
+        &mut self,
+        previous: &[f32],
+        current: &[f32],
+        retention: f32,
+        gate: impl Fn(f32, f32) -> f32,
+    ) -> Result<(), IterativeError> {
         if self.continuous.is_none() || !(0.0..=1.0).contains(&retention)
-            || !(0.0..=1.0).contains(&write)
             || [previous, current].into_iter().any(|row| row.len() != self.edges.rows()
                 || row.iter().any(|x| !(-1.0..=1.0).contains(x)))
         {
@@ -459,7 +516,7 @@ impl IterativeExecution {
         self.synaptic_trace.resize(self.edges.len(), 0.0);
         for (edge, trace) in self.synaptic_trace.iter_mut().enumerate() {
             let channel = self.edges.channels()[edge];
-            let change = if write == 0.0 || !self.edges.enabled()[edge] {
+            let change = if !self.edges.enabled()[edge] {
                 0.0
             } else {
                 let sign = match channel {
@@ -469,7 +526,8 @@ impl IterativeExecution {
                 };
                 let pre = previous[self.edges.sources()[edge] as usize];
                 let post = current[self.edges.targets()[edge] as usize];
-                write * (0.225 * sign * pre * post)
+                let evidence = sign * pre * post;
+                gate(evidence, *trace) * (0.225 * sign * pre * post)
             };
             *trace = (retention * *trace + change).clamp(-0.9, 0.9);
         }
