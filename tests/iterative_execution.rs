@@ -542,6 +542,144 @@ fn scaling_only_changes_the_damped_addition_and_depression_uses_the_write_clock(
 }
 
 #[test]
+fn selected_sources_match_the_corresponding_edges_of_a_full_write() -> Result<(), IterativeError> {
+    let mut network = Network::new();
+    network.add_neuron(neuron(1, Polarity::Excitatory))?;
+    network.add_neuron(neuron(2, Polarity::Inhibitory))?;
+    network.add_neuron(neuron(3, Polarity::Excitatory))?;
+    for (id, pre, post) in [(1, 1, 2), (2, 1, 3), (3, 2, 1), (4, 2, 3), (5, 3, 1)] {
+        network.add_synapse(synapse(id, pre, post))?;
+    }
+    network
+        .synapse_mut(SynapseId(4))
+        .unwrap()
+        .set_enabled(false);
+    let mut lane = IterativeExecution::new_continuous(network, config(1), linear_params())?;
+    lane.set_channels(BTreeMap::from([(SynapseId(5), SignalChannel::Gate)]))?;
+    lane.tick_inference(&[(NeuronId(1), 2.0), (NeuronId(2), -0.7), (NeuronId(3), 0.6)])?;
+    let old = [-0.899, 0.25, -0.0, 0.3, -0.0];
+    lane.set_synaptic_trace(old.to_vec())?;
+    let template = lane.continuous_template()?;
+    let point = lane.continuous_replay_point()?;
+    let gate = SynapticWriteGate::new([-0.5, 12.0, 9.0, 8.0])?;
+    let previous = [2.4, -0.7, 0.35];
+    let sources = [0, 0, 1, 1, 2];
+    for scale in [0.0, 0.375, 1.0] {
+        let mut full = template.spawn_from_replay(&point)?;
+        let mut expected = Vec::new();
+        full.advance_gated_trace_observed(&previous, 1.0, gate, scale, |i, s, u, v| {
+            expected.push((i, s.to_bits(), u.to_bits(), v.to_bits()));
+        })?;
+        assert_eq!(expected.len(), 5);
+        assert_eq!(expected[3].3, 0.0_f32.to_bits());
+        for mask in [
+            [true; 3],
+            [true, false, false],
+            [false, true, true],
+            [false; 3],
+        ] {
+            lane.restore_continuous_replay_point(&point)?;
+            let state = lane.state().clone();
+            let mut observed = Vec::new();
+            lane.advance_gated_sources_observed(&previous, &mask, gate, scale, |i, s, u, v| {
+                observed.push((i, s.to_bits(), u.to_bits(), v.to_bits()));
+            })?;
+            let selected: Vec<_> = expected
+                .iter()
+                .copied()
+                .filter(|e| mask[sources[e.0]])
+                .collect();
+            assert_eq!(observed, selected);
+            assert_eq!(*lane.state(), state);
+            for (i, &source) in sources.iter().enumerate() {
+                let target = if mask[source] {
+                    full.synaptic_trace()[i]
+                } else {
+                    old[i]
+                };
+                assert_eq!(lane.synaptic_trace()[i].to_bits(), target.to_bits());
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn no_selected_edges_leave_an_empty_trace_unallocated() -> Result<(), IterativeError> {
+    let mut graph = cyclic_network();
+    graph.add_neuron(neuron(3, Polarity::Excitatory))?;
+    let mut lane = IterativeExecution::new_continuous(graph, config(1), linear_params())?;
+    let gate = SynapticWriteGate::new([0.0; 4])?;
+    for mask in [[false; 3], [false, false, true]] {
+        lane.advance_gated_sources_observed(&[1.0; 3], &mask, gate, 1.0, |_, _, _, _| panic!())?;
+        assert!(lane.synaptic_trace().is_empty());
+        assert!(lane.write_depression().is_empty());
+    }
+    lane.tick_inference(&[(NeuronId(1), 1.0), (NeuronId(2), 1.0)])?;
+    lane.advance_gated_sources_observed(
+        &[1.0; 3],
+        &[true, false, false],
+        gate,
+        1.0,
+        |_, _, _, _| {},
+    )?;
+    assert_eq!(lane.synaptic_trace(), [0.1125, 0.0]);
+    Ok(())
+}
+
+#[test]
+fn selective_writes_validate_before_mutation_even_for_empty_masks() -> Result<(), IterativeError> {
+    let gate = SynapticWriteGate::new([0.0; 4])?;
+    let never = |_, _, _, _| panic!("invalid write observed");
+    let mut discrete = IterativeExecution::new(cyclic_network(), config(1))?;
+    assert!(
+        discrete
+            .advance_gated_sources_observed(&[1.0; 2], &[false; 2], gate, 1.0, never)
+            .is_err()
+    );
+    let mut lane =
+        IterativeExecution::new_continuous(cyclic_network(), config(1), linear_params())?;
+    lane.tick_inference(&[(NeuronId(1), 1.0), (NeuronId(2), -0.5)])?;
+    let previous = [1.0, 1.0];
+    let none = [false; 2];
+    let mut reject = |prev: &[f32], mask: &[bool], rule, scale| {
+        assert!(
+            lane.advance_gated_sources_observed(prev, mask, rule, scale, never)
+                .is_err()
+        );
+    };
+    reject(&[], &none, gate, 1.0);
+    reject(&previous, &[true], gate, 1.0);
+    for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        reject(&[1.0, bad], &[true, false], gate, 1.0);
+    }
+    for bad in [f32::NAN, -0.1, 1.1] {
+        reject(&previous, &none, gate, bad);
+    }
+    for rule in [
+        WriteDamping::Half,
+        WriteDamping::Agreement,
+        WriteDamping::Depression,
+    ] {
+        reject(&previous, &none, gate.with_damping(rule), 1.0);
+    }
+    assert!(lane.synaptic_trace().is_empty());
+    let depressed = gate.with_damping(WriteDamping::Depression);
+    lane.advance_gated_trace_observed(&previous, 1.0, depressed, 1.0, |_, _, _, _| {})?;
+    let trace = lane.synaptic_trace().to_vec();
+    let d = lane.write_depression().to_vec();
+    for mask in [none, [true; 2]] {
+        assert!(
+            lane.advance_gated_sources_observed(&previous, &mask, gate, 1.0, never)
+                .is_err()
+        );
+        assert_eq!(lane.synaptic_trace(), trace);
+        assert_eq!(lane.write_depression(), d);
+    }
+    Ok(())
+}
+
+#[test]
 fn invalid_ticks_and_writes_leave_the_lane_unchanged() -> Result<(), IterativeError> {
     let mut discrete = IterativeExecution::new(cyclic_network(), config(1))?;
     assert!(discrete.tick_inference(&[]).is_err());

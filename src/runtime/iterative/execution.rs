@@ -755,7 +755,7 @@ impl IterativeExecution {
             return Err(IterativeError::Config("invalid synaptic trace write strength"));
         }
         self.update_synaptic_trace(
-            previous, current, retention, TraceWrite::Explicit(write), 1.0, |_, _, _, _| {},
+            [previous, current], retention, TraceWrite::Explicit(write), 1.0, None, |_, _, _, _| {},
         )
     }
 
@@ -776,15 +776,49 @@ impl IterativeExecution {
         scale: f32,
         observe: impl FnMut(usize, f32, f32, f32),
     ) -> Result<(), IterativeError> {
+        self.advance_gated_rows(previous, retention, gate, scale, None, observe)
+    }
+
+    /// Write only edges whose source neuron is selected in output row order.
+    /// This is [`Self::advance_gated_trace_observed`] with retention one and
+    /// damping off. Existing depression is incompatible with a partial write.
+    /// Unselected edges keep their exact bits and produce no observation.
+    /// With no selected source, even an unallocated trace stays untouched.
+    pub fn advance_gated_sources_observed(
+        &mut self,
+        previous: &[f32],
+        selected: &[bool],
+        gate: SynapticWriteGate,
+        scale: f32,
+        observe: impl FnMut(usize, f32, f32, f32),
+    ) -> Result<(), IterativeError> {
+        if selected.len() != self.edges.rows()
+            || gate.damping() != WriteDamping::Off
+            || self.depression.is_some()
+        {
+            return Err(IterativeError::Config("invalid source-selective synaptic write"));
+        }
+        self.advance_gated_rows(previous, 1.0, gate, scale, Some(selected), observe)
+    }
+
+    fn advance_gated_rows(
+        &mut self,
+        previous: &[f32],
+        retention: f32,
+        gate: SynapticWriteGate,
+        scale: f32,
+        selected: Option<&[bool]>,
+        observe: impl FnMut(usize, f32, f32, f32),
+    ) -> Result<(), IterativeError> {
         if previous.len() != self.edges.rows() || previous.iter().any(|x| !x.is_finite()) {
             return Err(IterativeError::Config("invalid previous activity for synaptic write"));
         }
         self.update_synaptic_trace(
-            &bounded_trace_activity(previous),
-            &bounded_trace_activity(self.state.outputs()),
+            [&bounded_trace_activity(previous), &bounded_trace_activity(self.state.outputs())],
             retention,
             TraceWrite::Gated(gate),
             scale,
+            selected,
             observe,
         )
     }
@@ -842,17 +876,17 @@ impl IterativeExecution {
         self.trace_read = old_read;
         let report = report?;
         let current = bounded_trace_activity(self.state.outputs());
-        self.update_synaptic_trace(&previous, &current, retention, rule, 1.0, observe)?;
+        self.update_synaptic_trace([&previous, &current], retention, rule, 1.0, None, observe)?;
         Ok(report)
     }
 
     fn update_synaptic_trace(
         &mut self,
-        previous: &[f32],
-        current: &[f32],
+        [previous, current]: [&[f32]; 2],
         retention: f32,
         rule: TraceWrite,
         scale: f32,
+        selected: Option<&[bool]>,
         mut observe: impl FnMut(usize, f32, f32, f32),
     ) -> Result<(), IterativeError> {
         if self.continuous.is_none() || !(0.0..=1.0).contains(&retention)
@@ -862,9 +896,18 @@ impl IterativeExecution {
         {
             return Err(IterativeError::Config("invalid synaptic trace update"));
         }
+        if let Some(mask) = selected
+            && (!mask.contains(&true) || (self.synaptic_trace.is_empty()
+                && !self.edges.sources().iter().any(|&i| mask[i as usize])))
+        {
+            return Ok(());
+        }
         self.synaptic_trace.resize(self.edges.len(), 0.0);
         let (damping, depression) = rule.prepare(&mut self.depression, self.edges.len());
         for (edge, trace) in self.synaptic_trace.iter_mut().enumerate() {
+            if selected.is_some_and(|mask| !mask[self.edges.sources()[edge] as usize]) {
+                continue;
+            }
             let channel = self.edges.channels()[edge];
             let raw = if !self.edges.enabled()[edge] {
                 0.0
