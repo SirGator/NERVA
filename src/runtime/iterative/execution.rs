@@ -153,6 +153,19 @@ struct EdgeObservations {
     transmission: Option<Box<TransmissionState>>,
 }
 
+#[derive(Clone, Copy, Default)]
+struct StepOptions {
+    record: bool,
+    record_deliveries: bool,
+    channel_scales: Option<[f32; 2]>,
+}
+
+impl StepOptions {
+    fn recording(record: bool, record_deliveries: bool) -> Self {
+        Self { record, record_deliveries, channel_scales: None }
+    }
+}
+
 /// Coactivity opens the gate. Agreement with the stored trace reduces
 /// redundant writes. Conflicting coactivity can revise the trace.
 fn intrinsic_write(evidence: f32, trace: f32) -> f32 {
@@ -1327,7 +1340,7 @@ impl IterativeExecution {
     /// Connections whose gate is zero are skipped instead of being aggregated
     /// as zeros, which is what makes sparse routing cheaper.
     pub fn step(&mut self, external: &[(NeuronId, f32)]) -> Result<StepReport, IterativeError> {
-        self.step_recording(external, true, true)
+        self.step_with_options(external, StepOptions::recording(true, true))
     }
 
     /// Advance one persistent continuous step without starting a new run,
@@ -1339,10 +1352,30 @@ impl IterativeExecution {
         &mut self,
         external: &[(NeuronId, f32)],
     ) -> Result<StepReport, IterativeError> {
+        self.tick_inference_with_channel_scales(external, 1.0, 1.0)
+    }
+
+    /// Like [`Self::tick_inference`], scaling incoming synaptic amplitudes for
+    /// this tick only. Factors in [0, 1] apply by channel, even when a negative
+    /// source output reverses the sign of a contribution. External inputs,
+    /// cell memory, routing and the stored synaptic traces are not scaled.
+    pub fn tick_inference_with_channel_scales(
+        &mut self,
+        external: &[(NeuronId, f32)],
+        excitatory: f32,
+        inhibitory: f32,
+    ) -> Result<StepReport, IterativeError> {
         if self.continuous.is_none() || !self.config.persistent_state {
             return Err(IterativeError::Config("tick requires persistent continuous dynamics"));
         }
-        self.step_impl(external, false)
+        let scales = [excitatory, inhibitory];
+        if scales.iter().any(|s| !(0.0..=1.0).contains(s)) {
+            return Err(IterativeError::Config("channel scales must be in [0, 1]"));
+        }
+        self.step_with_options(external, StepOptions {
+            channel_scales: (scales != [1.0; 2]).then_some(scales),
+            ..StepOptions::default()
+        })
     }
 
     pub(super) fn step_impl(
@@ -1350,15 +1383,15 @@ impl IterativeExecution {
         external: &[(NeuronId, f32)],
         record: bool,
     ) -> Result<StepReport, IterativeError> {
-        self.step_recording(external, record, record)
+        self.step_with_options(external, StepOptions::recording(record, record))
     }
 
-    fn step_recording(
+    fn step_with_options(
         &mut self,
         external: &[(NeuronId, f32)],
-        record: bool,
-        record_deliveries: bool,
+        options: StepOptions,
     ) -> Result<StepReport, IterativeError> {
+        let record = options.record;
         let time = self
             .state
             .time()
@@ -1380,7 +1413,7 @@ impl IterativeExecution {
                 self.append_offsets(&self.slow_retention_offsets, &mut retentions);
             }
             #[cfg(all(feature = "cuda", feature = "tensor"))]
-            let fused = if !record && self.transmission.is_none()
+            let fused = if !record && options.channel_scales.is_none() && self.transmission.is_none()
                 && !(self.trace_read && !self.synaptic_trace.is_empty())
                 && self.backend.supports_compact_continuous_inference()
                 && self.edges.compact_amplitude_layout().is_some()
@@ -1406,7 +1439,7 @@ impl IterativeExecution {
                     transmission: None,
                 })
             } else {
-                let (sums, observations) = self.aggregate_continuous(external, record, record_deliveries)?;
+                let (sums, observations) = self.aggregate_continuous(external, options)?;
                 let mut inputs = Vec::with_capacity(self.edges.rows());
                 noise_rng = self.append_continuous_inputs(params, sums, &mut inputs);
                 let transitions = self.backend.continuous_step_with_slow_offsets(
@@ -1437,7 +1470,7 @@ impl IterativeExecution {
             )
         } else {
             let (rows, observations) =
-                self.aggregate_step(external, record, record_deliveries, Vec::new, Vec::push, |_, _| {})?;
+                self.aggregate_step(external, options, Vec::new, Vec::push, |_, _| {})?;
             let mut batch = DenseNeuronBatch::from_network(&self.network, self.edges.neuron_ids())?;
 
             let mut inputs =
@@ -1483,23 +1516,22 @@ impl IterativeExecution {
     fn aggregate_continuous(
         &self,
         external: &[(NeuronId, f32)],
-        record: bool,
-        record_deliveries: bool,
+        options: StepOptions,
     ) -> Result<(Vec<f32>, EdgeObservations), IterativeError> {
         // Match the starting value and ordered addition of f32::sum.
-        self.aggregate_step(external, record, record_deliveries, || -0.0,
+        self.aggregate_step(external, options, || -0.0,
             |sum, value| *sum += value, TransmissionState::compete)
     }
 
     fn aggregate_step<Row>(
         &self,
         external: &[(NeuronId, f32)],
-        record: bool,
-        record_deliveries: bool,
+        options: StepOptions,
         empty: impl FnMut() -> Row,
         mut add: impl FnMut(&mut Row, f32),
         compete: impl FnOnce(&TransmissionState, &mut [Row]),
     ) -> Result<(Vec<Row>, EdgeObservations), IterativeError> {
+        let StepOptions { record, record_deliveries, channel_scales } = options;
         let outputs_before = self.state.outputs();
         let used_gates = self.state.gates();
         let active_edges = if record {
@@ -1531,6 +1563,13 @@ impl IterativeExecution {
             let amplitude = gated * outputs_before[source];
             let amplitude = transmission.as_ref().map_or(amplitude, |state| {
                 amplitude * state.gain(edge, source, target)
+            });
+            let amplitude = channel_scales.map_or(amplitude, |[excitatory, inhibitory]| {
+                amplitude * match self.edges.channels()[edge] {
+                    SignalChannel::Excitatory => excitatory,
+                    SignalChannel::Inhibitory => inhibitory,
+                    SignalChannel::Gate => unreachable!("gate channels carry no amplitude"),
+                }
             });
             if record_deliveries {
                 delivered[edge] = amplitude;
@@ -1640,7 +1679,7 @@ impl IterativeExecution {
         self.prepare_run()?;
         let mut step_reports = Vec::new();
         let halt = loop {
-            let report = self.step_recording(external, true, record_deliveries)?;
+            let report = self.step_with_options(external, StepOptions::recording(true, record_deliveries))?;
             let decision = report.decision;
             step_reports.push(report);
             match decision {
@@ -1776,7 +1815,7 @@ impl IterativeExecution {
                     .time()
                     .checked_add_us(execution.config.step_us)
                     .ok_or(IterativeError::TimeOverflow)?;
-                let (sums, observations) = execution.aggregate_continuous(external, record, record)?;
+                let (sums, observations) = execution.aggregate_continuous(external, StepOptions::recording(record, record))?;
                 let start = inputs.len();
                 let rng = execution.append_continuous_inputs(params, sums, &mut inputs);
                 if use_biases {
