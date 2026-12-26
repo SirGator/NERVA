@@ -226,6 +226,29 @@ impl SynapticWriteGate {
 }
 
 #[derive(Clone, Copy)]
+enum WriteScale<'a> {
+    Uniform(f32),
+    PerSource(&'a [f32]),
+}
+
+impl WriteScale<'_> {
+    fn valid(self, rows: usize) -> bool {
+        let valid = |scale: &f32| (0.0..=1.0).contains(scale);
+        match self {
+            Self::Uniform(scale) => valid(&scale),
+            Self::PerSource(scales) => scales.len() == rows && scales.iter().all(valid),
+        }
+    }
+
+    fn for_source(self, source: usize) -> f32 {
+        match self {
+            Self::Uniform(scale) => scale,
+            Self::PerSource(scales) => scales[source],
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
 enum TraceWrite {
     Explicit(f32),
     Intrinsic,
@@ -755,7 +778,8 @@ impl IterativeExecution {
             return Err(IterativeError::Config("invalid synaptic trace write strength"));
         }
         self.update_synaptic_trace(
-            [previous, current], retention, TraceWrite::Explicit(write), 1.0, None, |_, _, _, _| {},
+            [previous, current], retention, TraceWrite::Explicit(write),
+            WriteScale::Uniform(1.0), None, |_, _, _, _| {},
         )
     }
 
@@ -776,7 +800,7 @@ impl IterativeExecution {
         scale: f32,
         observe: impl FnMut(usize, f32, f32, f32),
     ) -> Result<(), IterativeError> {
-        self.advance_gated_rows(previous, retention, gate, scale, None, observe)
+        self.advance_gated_rows(previous, retention, gate, WriteScale::Uniform(scale), None, observe)
     }
 
     /// Write only edges whose source neuron is selected in output row order.
@@ -792,13 +816,26 @@ impl IterativeExecution {
         scale: f32,
         observe: impl FnMut(usize, f32, f32, f32),
     ) -> Result<(), IterativeError> {
-        if selected.len() != self.edges.rows()
-            || gate.damping() != WriteDamping::Off
-            || self.depression.is_some()
-        {
-            return Err(IterativeError::Config("invalid source-selective synaptic write"));
-        }
-        self.advance_gated_rows(previous, 1.0, gate, scale, Some(selected), observe)
+        self.advance_gated_rows(
+            previous, 1.0, gate, WriteScale::Uniform(scale), Some(selected), observe,
+        )
+    }
+
+    /// Like [`Self::advance_gated_sources_observed`] with a separate additive
+    /// scale per source neuron in output row order. All scales must be finite
+    /// and in [0, 1], including those of unselected sources. A selected edge
+    /// with scale zero still reports its raw write and zero scaled change.
+    pub fn advance_modulated_sources_observed(
+        &mut self,
+        previous: &[f32],
+        selected: &[bool],
+        gate: SynapticWriteGate,
+        scales: &[f32],
+        observe: impl FnMut(usize, f32, f32, f32),
+    ) -> Result<(), IterativeError> {
+        self.advance_gated_rows(
+            previous, 1.0, gate, WriteScale::PerSource(scales), Some(selected), observe,
+        )
     }
 
     fn advance_gated_rows(
@@ -806,10 +843,17 @@ impl IterativeExecution {
         previous: &[f32],
         retention: f32,
         gate: SynapticWriteGate,
-        scale: f32,
+        scale: WriteScale<'_>,
         selected: Option<&[bool]>,
         observe: impl FnMut(usize, f32, f32, f32),
     ) -> Result<(), IterativeError> {
+        if let Some(mask) = selected
+            && (mask.len() != self.edges.rows()
+                || gate.damping() != WriteDamping::Off
+                || self.depression.is_some())
+        {
+            return Err(IterativeError::Config("invalid source-selective synaptic write"));
+        }
         if previous.len() != self.edges.rows() || previous.iter().any(|x| !x.is_finite()) {
             return Err(IterativeError::Config("invalid previous activity for synaptic write"));
         }
@@ -876,7 +920,9 @@ impl IterativeExecution {
         self.trace_read = old_read;
         let report = report?;
         let current = bounded_trace_activity(self.state.outputs());
-        self.update_synaptic_trace([&previous, &current], retention, rule, 1.0, None, observe)?;
+        self.update_synaptic_trace(
+            [&previous, &current], retention, rule, WriteScale::Uniform(1.0), None, observe,
+        )?;
         Ok(report)
     }
 
@@ -885,12 +931,12 @@ impl IterativeExecution {
         [previous, current]: [&[f32]; 2],
         retention: f32,
         rule: TraceWrite,
-        scale: f32,
+        scale: WriteScale<'_>,
         selected: Option<&[bool]>,
         mut observe: impl FnMut(usize, f32, f32, f32),
     ) -> Result<(), IterativeError> {
         if self.continuous.is_none() || !(0.0..=1.0).contains(&retention)
-            || !(0.0..=1.0).contains(&scale)
+            || !scale.valid(self.edges.rows())
             || [previous, current].into_iter().any(|row| row.len() != self.edges.rows()
                 || row.iter().any(|x| !(-1.0..=1.0).contains(x)))
         {
@@ -905,7 +951,8 @@ impl IterativeExecution {
         self.synaptic_trace.resize(self.edges.len(), 0.0);
         let (damping, depression) = rule.prepare(&mut self.depression, self.edges.len());
         for (edge, trace) in self.synaptic_trace.iter_mut().enumerate() {
-            if selected.is_some_and(|mask| !mask[self.edges.sources()[edge] as usize]) {
+            let source = self.edges.sources()[edge] as usize;
+            if selected.is_some_and(|mask| !mask[source]) {
                 continue;
             }
             let channel = self.edges.channels()[edge];
@@ -917,7 +964,7 @@ impl IterativeExecution {
                     SignalChannel::Inhibitory => -1.0,
                     SignalChannel::Gate => 0.0,
                 };
-                let pre = previous[self.edges.sources()[edge] as usize];
+                let pre = previous[source];
                 let post = current[self.edges.targets()[edge] as usize];
                 let evidence = sign * pre * post;
                 rule.strength(evidence, *trace) * (0.225 * sign * pre * post)
@@ -935,7 +982,7 @@ impl IterativeExecution {
                     available * raw
                 }
             };
-            let change = change * scale;
+            let change = change * scale.for_source(source);
             observe(edge, *trace, raw, change);
             *trace = (retention * *trace + change).clamp(-0.9, 0.9);
         }

@@ -591,6 +591,16 @@ fn selected_sources_match_the_corresponding_edges_of_a_full_write() -> Result<()
                 .collect();
             assert_eq!(observed, selected);
             assert_eq!(*lane.state(), state);
+            let mut modulated = template.spawn_from_replay(&point)?;
+            let mut per_source = Vec::new();
+            modulated.advance_modulated_sources_observed(
+                &previous,
+                &mask,
+                gate,
+                &[scale; 3],
+                |i, s, u, v| per_source.push((i, s.to_bits(), u.to_bits(), v.to_bits())),
+            )?;
+            assert_eq!(per_source, observed);
             for (i, &source) in sources.iter().enumerate() {
                 let target = if mask[source] {
                     full.synaptic_trace()[i]
@@ -598,8 +608,76 @@ fn selected_sources_match_the_corresponding_edges_of_a_full_write() -> Result<()
                     old[i]
                 };
                 assert_eq!(lane.synaptic_trace()[i].to_bits(), target.to_bits());
+                assert_eq!(modulated.synaptic_trace()[i].to_bits(), target.to_bits());
             }
         }
+    }
+    Ok(())
+}
+
+#[test]
+fn modulation_applies_one_scale_to_every_edge_from_the_same_source() -> Result<(), IterativeError> {
+    let mut graph = cyclic_network();
+    graph.add_neuron(neuron(3, Polarity::Excitatory))?;
+    graph.add_synapse(synapse(3, 1, 3))?;
+    graph.add_synapse(synapse(4, 3, 1))?;
+    let mut lane = IterativeExecution::new_continuous(graph, config(1), linear_params())?;
+    lane.tick_inference(&[(NeuronId(1), 1.0), (NeuronId(2), -1.0), (NeuronId(3), 0.5)])?;
+    let old = [0.4, 0.01, 0.89, -0.88];
+    lane.set_synaptic_trace(old.to_vec())?;
+    let gate = SynapticWriteGate::new([0.0; 4])?;
+    let mut writes = Vec::new();
+    lane.advance_modulated_sources_observed(
+        &[1.0, 1.0, -1.0],
+        &[true; 3],
+        gate,
+        &[0.25, 0.0, 1.0],
+        |i, s, raw, v| {
+            assert_eq!(s.to_bits(), old[i].to_bits());
+            writes.push((i, raw, v));
+        },
+    )?;
+    let raw = [-0.1125, 0.1125, 0.05625, -0.1125];
+    let scaled = [raw[0] * 0.25, 0.0, raw[2] * 0.25, raw[3]];
+    assert_eq!(writes.len(), raw.len());
+    for i in 0..raw.len() {
+        assert_eq!(writes[i], (i, raw[i], scaled[i]));
+        assert_eq!(
+            lane.synaptic_trace()[i],
+            (old[i] + scaled[i]).clamp(-0.9, 0.9)
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn invalid_scales_even_on_unselected_rows_reject_the_whole_write() -> Result<(), IterativeError> {
+    let mut lane =
+        IterativeExecution::new_continuous(cyclic_network(), config(1), linear_params())?;
+    lane.tick_inference(&[(NeuronId(1), 0.5), (NeuronId(2), 1.0)])?;
+    lane.set_synaptic_trace(vec![0.25, -0.25])?;
+    let gate = SynapticWriteGate::new([0.0; 4])?;
+    let state = lane.state().clone();
+    let mut reject = |scales: &[f32], selected: [bool; 2]| {
+        assert!(
+            lane.advance_modulated_sources_observed(
+                &[1.0; 2],
+                &selected,
+                gate,
+                scales,
+                |_, _, _, _| panic!("invalid write observed"),
+            )
+            .is_err()
+        );
+        assert_eq!(*lane.state(), state);
+        assert_eq!(lane.synaptic_trace(), [0.25, -0.25]);
+    };
+    reject(&[0.5], [true; 2]);
+    reject(&[0.5; 3], [false; 2]);
+    for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -0.1, 1.1] {
+        reject(&[1.0, bad], [true, false]);
+        reject(&[1.0, bad], [true; 2]);
+        reject(&[bad, 0.0], [false; 2]);
     }
     Ok(())
 }
@@ -647,6 +725,10 @@ fn selective_writes_validate_before_mutation_even_for_empty_masks() -> Result<()
             lane.advance_gated_sources_observed(prev, mask, rule, scale, never)
                 .is_err()
         );
+        assert!(
+            lane.advance_modulated_sources_observed(prev, mask, rule, &[scale; 2], never)
+                .is_err()
+        );
     };
     reject(&[], &none, gate, 1.0);
     reject(&previous, &[true], gate, 1.0);
@@ -671,6 +753,10 @@ fn selective_writes_validate_before_mutation_even_for_empty_masks() -> Result<()
     for mask in [none, [true; 2]] {
         assert!(
             lane.advance_gated_sources_observed(&previous, &mask, gate, 1.0, never)
+                .is_err()
+        );
+        assert!(
+            lane.advance_modulated_sources_observed(&previous, &mask, gate, &[1.0; 2], never)
                 .is_err()
         );
         assert_eq!(lane.synaptic_trace(), trace);
