@@ -10,7 +10,8 @@ use nerva::{
     primitives::Weight,
     runtime::iterative::{
         HaltReason, HaltingConfig, HaltingMode, IterativeConfig, IterativeError,
-        IterativeExecution, RoutingConfig, SignalChannel, SynapticWriteGate,
+        IterativeExecution, RoutingConfig, SignalChannel, SynapticReadGate, SynapticWriteGate,
+        logistic,
     },
 };
 
@@ -145,6 +146,99 @@ fn neutral_local_gate_matches_explicit_half_writes_at_each_boundary() {
         assert_eq!(local.state().time(), time);
         assert_eq!(local.synaptic_trace(), explicit.synaptic_trace());
     }
+}
+
+#[test]
+fn constant_read_gate_matches_rescaled_traces_without_mutating_edges() -> Result<(), IterativeError> {
+    let mut lane = IterativeExecution::new_continuous(cyclic_network(), config(4), Default::default())?;
+    let template = lane.continuous_template()?;
+    let input = [(NeuronId(1), 0.8), (NeuronId(2), -0.5)];
+    let weights = lane.edges().amplitudes().to_vec();
+    let trace = [0.8, -0.4];
+    assert_eq!(lane.synaptic_read_gate(), None);
+    lane.set_synaptic_trace(trace.to_vec())?;
+    for bias in [0.0, 1.5, -2.0] {
+        lane.reset()?;
+        lane.set_synaptic_trace_read(true);
+        lane.set_synaptic_read_gate(Some(SynapticReadGate::new([bias, 0.0, 0.0, 0.0, 0.0])?));
+        let mut reference = template.spawn(0)?;
+        reference.set_synaptic_trace_read(true);
+        reference.set_synaptic_trace(trace.map(|s| logistic(bias) * s).to_vec())?;
+        lane.run_inference(&input)?;
+        reference.run_inference(&input)?;
+        assert_eq!(lane.outputs(), reference.outputs());
+        assert_eq!(lane.synaptic_trace(), trace);
+        assert_eq!(lane.edges().amplitudes(), weights);
+    }
+    Ok(())
+}
+
+#[test]
+fn dynamic_gate_recomputes_each_delivery_before_writing() -> Result<(), IterativeError> {
+    let mut lane = IterativeExecution::new_continuous(cyclic_network(), config(4), Default::default())?;
+    let template = lane.continuous_template()?;
+    let trace = [0.8, -0.4];
+    let input = [(NeuronId(1), 0.8), (NeuronId(2), -0.5)];
+    lane.set_synaptic_trace(trace.to_vec())?;
+    lane.set_synaptic_read_gate(Some(SynapticReadGate::new([0.0, 2.0, -3.0, 0.0, 0.0])?));
+    // Installing the rule alone leaves reads disabled.
+    let mut reference = template.spawn(0)?;
+    assert_eq!(lane.run(&input)?, reference.run(&input)?);
+    let previous = lane.outputs().to_vec();
+    let write = SynapticWriteGate::new([0.0; 4])?;
+    lane.run_gated_trace(&input, 0.9, write)?;
+    reference.set_synaptic_trace_read(true);
+    for _ in 0..4 {
+        let x = reference.outputs()[0].abs();
+        let y = reference.outputs()[1].abs();
+        reference.set_synaptic_trace(vec![
+            logistic(2.0 * x - 3.0 * y) * trace[0],
+            logistic(2.0 * y - 3.0 * x) * trace[1],
+        ])?;
+        reference.step(&input)?;
+    }
+    assert_eq!(lane.outputs(), reference.outputs());
+    // The local write must start from the original, unscaled trace.
+    reference.set_synaptic_trace(trace.to_vec())?;
+    let current = reference.outputs().to_vec();
+    reference.advance_synaptic_trace(&previous, &current, 0.9, 0.5)?;
+    assert_eq!(lane.synaptic_trace(), reference.synaptic_trace());
+    reference.set_synaptic_trace_read(false);
+    lane.run_inference(&input)?;
+    reference.run_inference(&input)?;
+    assert_eq!(lane.outputs(), reference.outputs());
+    Ok(())
+}
+
+#[test]
+fn read_gate_survives_template_replay_and_packed_inference() -> Result<(), IterativeError> {
+    let mut lane = IterativeExecution::new_continuous(cyclic_network(), config(4), Default::default())?;
+    let template = lane.continuous_template()?;
+    let gate = SynapticReadGate::new([-0.5, 1.0, 3.0, -1.0, 8.0])?;
+    lane.set_synaptic_read_gate(Some(gate));
+    assert_eq!(lane.continuous_template()?.spawn(0)?.synaptic_read_gate(), Some(gate));
+    lane.set_synaptic_trace(vec![0.8, -0.4])?;
+    lane.set_synaptic_trace_read(true);
+    let point = lane.continuous_replay_point()?;
+    let input = vec![(NeuronId(1), 0.8), (NeuronId(2), -0.5)];
+    lane.run_inference(&input)?;
+    let expected = lane.outputs().to_vec();
+    let mut packed = [template.spawn_from_replay(&point)?, template.spawn_from_replay(&point)?];
+    packed[1].set_synaptic_read_gate(None);
+    IterativeExecution::run_inference_batch(
+        &mut packed, &[input.clone(), input.clone()], &mut nerva::compute::CpuCompute,
+    )?;
+    assert_eq!(packed[0].synaptic_read_gate(), Some(gate));
+    assert_eq!(packed[0].outputs(), expected);
+    assert_ne!(packed[1].outputs(), expected);
+    lane.set_synaptic_read_gate(None);
+    lane.set_synaptic_trace_read(false);
+    lane.clear_synaptic_trace();
+    lane.restore_continuous_replay_point(&point)?;
+    assert_eq!(lane.synaptic_read_gate(), Some(gate));
+    lane.run_inference(&input)?;
+    assert_eq!(lane.outputs(), expected);
+    Ok(())
 }
 
 #[test]

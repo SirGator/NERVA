@@ -188,9 +188,47 @@ impl SynapticWriteGate {
     }
 }
 
+/// Shared local read parameters for transient synaptic gains. At every
+/// internal step, the features are `[1, |x|, |y|, |t|, p*x*y*t]` with
+/// previous source and target activities clamped to [-1, 1], trace
+/// `t = s / 0.9`, and signed channel polarity `p`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SynapticReadGate {
+    coefficients: [f32; 5],
+}
+
+impl SynapticReadGate {
+    /// Accepts only finite coefficients in the inclusive range [-64, 64].
+    pub fn new(coefficients: [f32; 5]) -> Result<Self, IterativeError> {
+        if coefficients.iter().any(|c| !(-64.0..=64.0).contains(c)) {
+            return Err(IterativeError::Config("invalid synaptic read gate coefficients"));
+        }
+        Ok(Self { coefficients })
+    }
+
+    /// Returns the parameters in feature order.
+    pub fn coefficients(self) -> [f32; 5] {
+        self.coefficients
+    }
+
+    fn strength(self, pre: f32, post: f32, trace: f32, channel: SignalChannel) -> f32 {
+        let [bias, source, target, magnitude, agreement] = self.coefficients;
+        let x = pre.clamp(-1.0, 1.0);
+        let y = post.clamp(-1.0, 1.0);
+        let t = trace / 0.9;
+        let p = match channel {
+            SignalChannel::Excitatory => 1.0,
+            SignalChannel::Inhibitory => -1.0,
+            SignalChannel::Gate => 0.0,
+        };
+        logistic(bias + source * x.abs() + target * y.abs() + magnitude * t.abs()
+            + agreement * p * x * y * t)
+    }
+}
+
 #[cfg(test)]
 mod intrinsic_trace_tests {
-    use super::{SynapticWriteGate, intrinsic_write, logistic};
+    use super::{SignalChannel, SynapticReadGate, SynapticWriteGate, intrinsic_write, logistic};
 
     #[test]
     fn local_gate_distinguishes_silence_agreement_and_conflict() {
@@ -227,6 +265,35 @@ mod intrinsic_trace_tests {
             assert!((0.0..=1.0).contains(&gate.strength(1.0, 0.9)));
         }
     }
+
+    #[test]
+    fn read_gate_uses_bounded_pre_and_post_activity_and_signed_trace() {
+        use SignalChannel::{Excitatory, Gate, Inhibitory};
+        let coefficients = [1.0, 2.0, -3.0, 4.0, 8.0];
+        let gate = SynapticReadGate::new(coefficients).unwrap();
+        assert_eq!(gate.coefficients(), coefficients);
+        assert_eq!(gate.strength(0.25, -2.0, 0.45, Excitatory), logistic(-0.5));
+        assert_eq!(gate.strength(0.25, -2.0, 0.45, Inhibitory), logistic(1.5));
+        assert_eq!(gate.strength(0.25, -2.0, -0.45, Excitatory), logistic(1.5));
+        assert_eq!(gate.strength(0.25, -2.0, 0.45, Gate), logistic(0.5));
+        assert_eq!(gate.strength(-2.0, 0.0, 0.0, Excitatory), logistic(3.0));
+    }
+
+    #[test]
+    fn read_gate_validates_all_five_coefficients() {
+        for invalid in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -64.01, 64.01] {
+            for index in 0..5 {
+                let mut coefficients = [0.0; 5];
+                coefficients[index] = invalid;
+                assert!(SynapticReadGate::new(coefficients).is_err());
+            }
+        }
+        for limit in [-64.0, 64.0] {
+            let gate = SynapticReadGate::new([limit; 5]).unwrap();
+            let r = gate.strength(1.0, 1.0, 0.9, SignalChannel::Excitatory);
+            assert!((0.0..=1.0).contains(&r));
+        }
+    }
 }
 
 /// Second execution mode over one authoritative graph.
@@ -239,6 +306,7 @@ pub struct IterativeExecution {
     slow: Vec<f32>,
     synaptic_trace: Vec<f32>,
     trace_read: bool,
+    read_gate: Option<SynapticReadGate>,
     noise_rng: DeterministicRng,
     config: IterativeConfig,
     edges: Arc<EdgeTable>,
@@ -265,6 +333,7 @@ pub struct ContinuousReplayPoint {
     slow: Vec<f32>,
     synaptic_trace: Vec<f32>,
     trace_read: bool,
+    read_gate: Option<SynapticReadGate>,
     noise_rng: DeterministicRng,
 }
 
@@ -309,6 +378,7 @@ pub struct ContinuousExecutionTemplate {
     memory_offsets: Arc<BTreeMap<NeuronId, f32>>,
     slow_retention_offsets: Arc<BTreeMap<NeuronId, f32>>,
     initial_gates: Vec<f32>,
+    read_gate: Option<SynapticReadGate>,
 }
 
 impl ContinuousExecutionTemplate {
@@ -344,6 +414,7 @@ impl ContinuousExecutionTemplate {
         let mut lane = self.spawn_lane(point.run_start(), point.slow.clone(), point.noise_rng)?;
         lane.synaptic_trace.clone_from(&point.synaptic_trace);
         lane.trace_read = point.trace_read;
+        lane.read_gate = point.read_gate;
         Ok(lane)
     }
 
@@ -364,6 +435,7 @@ impl ContinuousExecutionTemplate {
             slow,
             synaptic_trace: Vec::new(),
             trace_read: false,
+            read_gate: self.read_gate,
             noise_rng,
             config,
             edges: Arc::clone(&self.edges),
@@ -402,6 +474,7 @@ impl IterativeExecution {
             slow: Vec::new(),
             synaptic_trace: Vec::new(),
             trace_read: false,
+            read_gate: None,
             noise_rng: DeterministicRng::new(0),
             config,
             edges: Arc::new(edges),
@@ -445,6 +518,7 @@ impl IterativeExecution {
             memory_offsets: self.memory_offsets.clone(),
             slow_retention_offsets: self.slow_retention_offsets.clone(),
             initial_gates,
+            read_gate: self.read_gate,
         })
     }
 
@@ -468,6 +542,7 @@ impl IterativeExecution {
             slow: self.slow.clone(),
             synaptic_trace: self.synaptic_trace.clone(),
             trace_read: self.trace_read,
+            read_gate: self.read_gate,
             noise_rng: self.noise_rng,
         })
     }
@@ -491,6 +566,7 @@ impl IterativeExecution {
         self.slow.clone_from(&point.slow);
         self.synaptic_trace.clone_from(&point.synaptic_trace);
         self.trace_read = point.trace_read;
+        self.read_gate = point.read_gate;
         self.noise_rng = point.noise_rng;
         Ok(())
     }
@@ -510,6 +586,18 @@ impl IterativeExecution {
     /// Enable trace modulation during reads, independently of trace writes.
     pub fn set_synaptic_trace_read(&mut self, enabled: bool) {
         self.trace_read = enabled;
+    }
+
+    /// Configures the gain `1 + r * trace` during enabled reads. With
+    /// `None` the full trace is read. This leaves the read flag, stored
+    /// traces and write rule unchanged.
+    pub fn set_synaptic_read_gate(&mut self, gate: Option<SynapticReadGate>) {
+        self.read_gate = gate;
+    }
+
+    /// Returns the local read configuration, independent of the read flag.
+    pub fn synaptic_read_gate(&self) -> Option<SynapticReadGate> {
+        self.read_gate
     }
 
     /// Access the transient edge state in edge-table order.
@@ -1116,7 +1204,11 @@ impl IterativeExecution {
         let mut aggregated_edges = 0_usize;
         self.edges.for_each_gated_amplitude(used_gates, |edge, source, target, gated| {
             let gated = if self.trace_read && let Some(&trace) = self.synaptic_trace.get(edge) {
-                gated * (1.0 + trace)
+                let effective = self.read_gate.map_or(trace, |gate| {
+                    gate.strength(outputs_before[source], outputs_before[target], trace,
+                        self.edges.channels()[edge]) * trace
+                });
+                gated * (1.0 + effective)
             } else {
                 gated
             };

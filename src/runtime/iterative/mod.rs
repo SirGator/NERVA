@@ -20,7 +20,8 @@ pub mod structure;
 
 pub use execution::{
     ContinuousExecutionTemplate, ContinuousReplayPoint, InferenceReport, IterativeConfig,
-    IterativeError, IterativeExecution, IterativeReport, StepReport, SynapticWriteGate,
+    IterativeError, IterativeExecution, IterativeReport, StepReport, SynapticReadGate,
+    SynapticWriteGate,
 };
 pub use halting::{
     HaltReason, HaltScorer, HaltingConfig, HaltingController, HaltingDecision, HaltingError,
