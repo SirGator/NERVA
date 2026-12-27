@@ -7,7 +7,7 @@ use crate::{
     learning::ActivityReleaseConfig,
     runtime::iterative::{IterativeExecution, RoutingConfig, SynapticWriteGate, WriteDamping},
 };
-use cudarc::driver::CudaModule;
+use cudarc::driver::{CudaModule, LaunchConfig};
 use std::sync::Arc;
 
 mod device;
@@ -16,6 +16,7 @@ pub use stream::{CudaActivityStream, CudaActivityStreamConfig};
 
 #[derive(Clone)]
 pub(super) struct Kernels {
+    row_threads: Option<u32>,
     stream_cells: CudaFunction,
     stream_writes: CudaFunction,
     cells: CudaFunction,
@@ -27,7 +28,33 @@ pub(super) struct Kernels {
     reverse_source: CudaFunction,
 }
 
+impl CudaCompute {
+    /// Override the CUDA block size of single-writer activity row kernels.
+    /// Clones may use different layouts on the same stream. Edge kernels and
+    /// the order of every row's accumulation are independent of this choice.
+    pub fn with_activity_block_threads(mut self, threads: u32) -> Result<Self, ComputeError> {
+        if !(32..=1024).contains(&threads) || !threads.is_power_of_two() {
+            return Err(invalid(
+                "expected a power of two from 32 to 1024 CUDA threads per block",
+            ));
+        }
+        self.activity.row_threads = Some(threads);
+        Ok(self)
+    }
+}
+
 impl Kernels {
+    fn rows(&self, count: u32) -> LaunchConfig {
+        let Some(threads) = self.row_threads else {
+            return LaunchConfig::for_num_elems(count);
+        };
+        LaunchConfig {
+            block_dim: (threads, 1, 1),
+            grid_dim: (count.div_ceil(threads), 1, 1),
+            shared_mem_bytes: 0,
+        }
+    }
+
     pub(super) fn load(module: &Arc<CudaModule>) -> Result<Self, ComputeError> {
         let kernel = |name| {
             module
@@ -35,6 +62,7 @@ impl Kernels {
                 .map_err(|e| failure("activity kernel load", e))
         };
         Ok(Self {
+            row_threads: None,
             stream_cells: kernel("nerva_activity_stream_cells")?,
             stream_writes: kernel("nerva_activity_stream_writes")?,
             cells: kernel("nerva_activity_cells")?,

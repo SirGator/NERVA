@@ -460,3 +460,65 @@ fn cuda_activity_uses_one_trajectory_for_both_local_and_global_learning() -> Res
     println!("Maximum CPU/device Oja weight difference {largest:.9}");
     Ok(())
 }
+
+#[test]
+#[ignore = "requires NVIDIA driver and NVRTC"]
+fn cuda_activity_block_override_is_local_and_preserves_partial_rows() -> Result<()> {
+    use nerva::compute::cuda::CudaActivityStreamConfig;
+    let device = CudaCompute::new(0)?;
+    for invalid in [0, 1, 16, 33, 96, 1025, u32::MAX] {
+        assert!(device.clone().with_activity_block_threads(invalid).is_err());
+    }
+    let lane = graph(&VALUES)?;
+    // Multiple blocks, a partial final warp and many completely idle lanes.
+    let drives: Vec<_> = (0..83 * 7)
+        .map(|i| (i % 5 != 3).then_some(IDS[i % 4]))
+        .collect();
+    let spec = CudaActivityInput {
+        periods: 7,
+        ticks_per_period: 3,
+        drives: &drives,
+        amplitude: 0.9,
+        observe: &[IDS[2], IDS[1]],
+        release: ActivityReleaseConfig::new(0.5, 1e-5, 0.5, false)?,
+        gate: SynapticWriteGate::new([-0.5, 12., 9., 8.])?,
+        write_scale: 0.65,
+    };
+    let run = |gpu: &CudaCompute| -> Result<Vec<u32>> {
+        let tape = gpu.record_activity(&lane, spec)?;
+        let mut result = tape.release_origins()?;
+        let bits = |v: Vec<f32>| v.into_iter().map(f32::to_bits);
+        result.extend(bits(tape.states()?));
+        result.extend(bits(tape.terminal_traces()?));
+        result.extend(bits(tape.observations().to_vec()));
+        let seeds: Vec<_> = (0..tape.observations().len())
+            .map(|i| (i % 7) as f32 * 0.13 - 0.27)
+            .collect();
+        let gradient = tape.backward(&seeds)?;
+        result.extend(bits(gradient.weights));
+        result.extend(bits(gradient.biases));
+        result.extend(bits(gradient.memories));
+        let mut stream = gpu.activity_stream(
+            &lane,
+            CudaActivityStreamConfig {
+                amplitude: spec.amplitude,
+                observe: spec.observe,
+                release: spec.release,
+                gate: spec.gate,
+                write_scale: spec.write_scale,
+            },
+        )?;
+        for &drive in &drives[..33] {
+            stream.tick(drive)?;
+            result.extend(bits(stream.observe()?));
+        }
+        Ok(result)
+    };
+    let expected = run(&device.clone().with_activity_block_threads(1024)?)?;
+    for threads in [32, 64, 128, 256, 512] {
+        let actual = run(&device.clone().with_activity_block_threads(threads)?)?;
+        assert!(actual == expected, "mismatched block size {threads}");
+    }
+    assert!(run(&device)? == expected);
+    Ok(())
+}

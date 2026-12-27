@@ -203,7 +203,7 @@ impl CudaActivityStream<'_> {
             .arg(&input);
         // SAFETY: Each row reads a disjoint previous state and writes only
         // its own output, detector and optional unique observation port.
-        unsafe { cell.launch(LaunchConfig::for_num_elems(self.current.len() as u32)) }
+        unsafe { cell.launch(self.backend.activity.rows(self.current.len() as u32)) }
             .map_err(|e| failure("activity stream cells", e))?;
         let edges = self.trace.len() as u32;
         let mut write = stream.launch_builder(&self.backend.activity.stream_writes);
