@@ -335,22 +335,59 @@ impl ActivityFormation {
         execution: &IterativeExecution,
         states: &[Vec<f32>],
     ) -> Result<(), ActivityFormationError> {
-        self.check_layout(execution)?;
         let width = execution.edges().rows();
-        if states.len() < 2
-            || states.iter().any(|row| row.len() != width)
-            || states.windows(2).any(|p| !self.valid_sample(&p[0], &p[1]))
+        if states.iter().any(|row| row.len() != width) {
+            return Err(ActivityFormationError::InvalidActivity);
+        }
+        self.observe_rows(execution, states.len(), 1, |tick, _| &states[tick])
+    }
+
+    /// Independent, equal-length recordings laid out by tick, sample and
+    /// cell, including the initial row of every sample. This matches the
+    /// shared CUDA recorder. Accumulation order and optional centering match
+    /// consecutive calls to [Self::observe_recording]. No rows are copied.
+    /// No sample is counted if any recording is invalid.
+    pub fn observe_batch(
+        &mut self,
+        execution: &IterativeExecution,
+        states: &[f32],
+        batch: usize,
+    ) -> Result<(), ActivityFormationError> {
+        let n = execution.edges().rows();
+        let stride = n
+            .checked_mul(batch)
+            .filter(|&v| v > 0 && states.len().is_multiple_of(v))
+            .ok_or(ActivityFormationError::InvalidActivity)?;
+        self.observe_rows(execution, states.len() / stride, batch, |tick, sample| {
+            let at = tick * stride + sample * n;
+            &states[at..at + n]
+        })
+    }
+
+    fn observe_rows<'a>(
+        &mut self,
+        execution: &IterativeExecution,
+        steps: usize,
+        batch: usize,
+        row: impl Fn(usize, usize) -> &'a [f32],
+    ) -> Result<(), ActivityFormationError> {
+        self.check_layout(execution)?;
+        if steps < 2
+            || (0..batch).any(|b| (1..steps).any(|t| !self.valid_sample(row(t - 1, b), row(t, b))))
         {
             return Err(ActivityFormationError::InvalidActivity);
         }
+        // batch * steps is bounded by the backing slice in both callers.
         self.samples
-            .checked_add(states.len() - 1)
+            .checked_add(batch * (steps - 1))
             .ok_or(ActivityFormationError::SampleCountExhausted)?;
-        if self.center_recordings {
-            self.segment_start = self.samples;
-        }
-        for p in states.windows(2) {
-            self.accumulate(&p[0], &p[1]);
+        for b in 0..batch {
+            if self.center_recordings {
+                self.segment_start = self.samples;
+            }
+            for t in 1..steps {
+                self.accumulate(row(t - 1, b), row(t, b));
+            }
         }
         if self.center_recordings {
             self.segment_start = self.samples;

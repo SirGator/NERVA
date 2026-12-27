@@ -202,6 +202,36 @@ fn independent_recordings_never_link_the_end_to_the_next_start()
     local.observe_recording(&lane, &second)?;
     assert_eq!(local.samples(), 2);
     assert!(local.plan(&lane, SynapseId(0), 1)?.is_empty());
+    let mut batch = local.clone();
+    batch.clear_window();
+    let states = [
+        first[0].clone(),
+        second[0].clone(),
+        first[1].clone(),
+        second[1].clone(),
+    ]
+    .concat();
+    let mut damaged = states.clone();
+    damaged[7] = f32::NAN;
+    for (count, data) in [
+        (2, &damaged[..]),
+        (2, &states[..7]),
+        (2, &states[..4]),
+        (0, &states),
+        (usize::MAX, &states),
+    ] {
+        assert!(matches!(
+            batch.observe_batch(&lane, data, count),
+            Err(ActivityFormationError::InvalidActivity)
+        ));
+        assert_eq!(batch.samples(), 0);
+    }
+    batch.observe_batch(&lane, &states, 2)?;
+    assert_eq!(batch.samples(), local.samples());
+    assert_eq!(
+        batch.plan(&lane, SynapseId(0), 1)?,
+        local.plan(&lane, SynapseId(0), 1)?
+    );
     let contiguous = [first, second].concat();
     joined.observe_recording(&lane, &contiguous)?;
     too_far.observe_recording(&lane, &contiguous)?;
@@ -296,6 +326,16 @@ fn separate_centering_removes_between_recording_offsets_and_controls_keep_budget
         within.observe_recording(&lane, &series)?;
     }
     let plan = within.plan(&lane, floor, 10)?;
+    let mut batched = within.clone();
+    batched.clear_window();
+    let states: Vec<f32> = series
+        .iter()
+        .flat_map(|row| row.iter().chain(row))
+        .copied()
+        .collect();
+    batched.observe_batch(&lane, &states, 2)?;
+    assert_eq!(batched.samples(), within.samples());
+    assert_eq!(batched.plan(&lane, floor, 10)?, plan);
     assert_eq!(
         plan.synapses
             .iter()
