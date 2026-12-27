@@ -1234,8 +1234,8 @@ impl IterativeExecution {
     ///
     /// Continuous cell and transmission state follow neuron IDs. Traces,
     /// write depression and receptors survive only for the same synapse ID
-    /// and ordered endpoint IDs. New contacts start at zero. An unused trace
-    /// remains unallocated. To discard history explicitly, use
+    /// and ordered endpoint IDs with the same signal role. New contacts start
+    /// at zero. An unused trace remains unallocated. To discard history, use
     /// [`Self::clear_synaptic_trace`] and [`Self::set_transmission_dynamics`].
     pub fn refresh_edges(&mut self) -> Result<(), IterativeError> {
         let edges =

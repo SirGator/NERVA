@@ -207,6 +207,7 @@ impl EdgeTable {
             && self.sources == other.sources
             && self.targets == other.targets
             && self.synapse_ids == other.synapse_ids
+            && self.channels == other.channels
     }
 
     pub(super) fn remap_rows<T: Copy + Default>(&self, old: &Self, values: &[T]) -> Vec<T> {
@@ -220,8 +221,8 @@ impl EdgeTable {
             .collect()
     }
 
-    /// Merge the two sorted ID lists. A reused ID with different endpoints
-    /// denotes a different contact. Dense row indices may have moved too.
+    /// Merge the sorted ID lists. Preserve contact state only when the ordered
+    /// endpoints and the signal role are compatible.
     pub(super) fn remap_contacts(&self, old: &Self, values: &[f32]) -> Vec<f32> {
         debug_assert_eq!(values.len(), old.len());
         let endpoints = |table: &Self, edge: usize| {
@@ -238,6 +239,7 @@ impl EdgeTable {
             }
             if old.synapse_ids.get(prior) == Some(id)
                 && endpoints(self, edge) == endpoints(old, prior)
+                && self.channels[edge] == old.channels[prior]
             {
                 result[edge] = values[prior];
             }

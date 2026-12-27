@@ -139,7 +139,7 @@ und übernimmt die neuen Kanten in die Struktur des folgenden
 Trainingsbatches und des Trainingsarchivs.
 
 Der Umbau erhält laufende synaptische Spuren, Schreibdepression und
-Rezeptorzustände, wenn Synapsen-ID und beide Endpunkt-IDs gleich sind.
+Rezeptorzustände, wenn Synapsen-ID, Endpunkt-IDs und Signalrolle gleich sind.
 Neue Kontakte starten mit null Kurzzeitzustand. Der interne
 Schrittzähler startet nach dem Umbau neu. Replay-Punkte der alten
 Topologie behalten ihren Geltungsbereich für die alte Ausführung.

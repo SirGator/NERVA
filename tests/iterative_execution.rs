@@ -336,6 +336,27 @@ fn structural_edits_keep_live_contacts_and_do_not_disturb_unrelated_dynamics()
 }
 
 #[test]
+fn changing_a_contact_role_clears_only_its_history() -> Result<(), Box<dyn std::error::Error>> {
+    let mut lane = IterativeExecution::new_continuous(cyclic_network(), config(1), linear_params())?;
+    let input = [(NeuronId(1), 0.6), (NeuronId(2), 0.4)];
+    let gate = SynapticWriteGate::new([0.0; 4])?.with_damping(WriteDamping::Depression);
+    lane.tick_inference(&input)?;
+    lane.run_gated_trace(&input, 1.0, gate)?;
+    let trace = lane.synaptic_trace().to_vec();
+    let depression = lane.write_depression().to_vec();
+    assert!(trace.iter().all(|&value| value > 0.0));
+    assert!(depression.iter().all(|&value| value > 0.0));
+
+    lane.set_channels(BTreeMap::from([(SynapseId(1), SignalChannel::Gate)]))?;
+    assert_eq!(lane.synaptic_trace(), [0.0, trace[1]]);
+    assert_eq!(lane.write_depression(), [0.0, depression[1]]);
+    lane.set_channels(BTreeMap::new())?;
+    assert_eq!(lane.synaptic_trace(), [0.0, trace[1]]);
+    assert_eq!(lane.write_depression(), [0.0, depression[1]]);
+    Ok(())
+}
+
+#[test]
 fn reused_ids_and_recreated_pairs_do_not_inherit_removed_contact_history()
 -> Result<(), Box<dyn std::error::Error>> {
     let mut network = cyclic_network();
