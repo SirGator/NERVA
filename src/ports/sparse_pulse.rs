@@ -30,6 +30,27 @@ pub struct SparseNeuronPulse {
     slot: usize,
 }
 
+// The delivered row is scratch. Retain the reserved bound even when
+// the most recent pulse happened to touch fewer targets.
+impl Clone for SparseNeuronPulse {
+    fn clone(&self) -> Self {
+        Self {
+            kernel: self.kernel.clone(),
+            history: self.history.clone(),
+            row: Vec::with_capacity(self.kernel.len()),
+            slot: self.slot,
+        }
+    }
+
+    fn clone_from(&mut self, source: &Self) {
+        self.kernel.clone_from(&source.kernel);
+        self.history.clone_from(&source.history);
+        self.row.clear();
+        self.row.reserve(self.kernel.len());
+        self.slot = source.slot;
+    }
+}
+
 impl SparseNeuronPulse {
     /// Create an empty pulse line with finite, nonnegative coefficients.
     pub fn new(kernel: &[f32]) -> Result<Self, SparseNeuronPulseError> {

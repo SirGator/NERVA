@@ -15,7 +15,7 @@ mod indices;
 mod stream;
 pub use indices::CudaActivityIndexStats;
 use indices::{IndexCache, Layout};
-pub use stream::{CudaActivityStream, CudaActivityStreamConfig};
+pub use stream::{CudaActivityPoint, CudaActivityStream, CudaActivityStreamConfig};
 
 #[derive(Clone)]
 pub(super) struct Kernels {

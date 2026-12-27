@@ -20,7 +20,7 @@ pub mod structure;
 mod transmission;
 
 pub use execution::{
-    ContinuousExecutionTemplate, ContinuousReplayPoint, InferenceReport, IterativeConfig,
+    ContinuousExecutionTemplate, ContinuousReplayPoint, ContinuousTickPoint, InferenceReport, IterativeConfig,
     IterativeError, IterativeExecution, IterativeReport, StepReport, SynapticReadGate,
     SynapticWriteGate, WriteDamping,
 };

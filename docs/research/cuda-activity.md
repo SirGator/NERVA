@@ -232,3 +232,29 @@ Periode. Sowohl mit als auch ohne Schreibvorgänge entsprechen die
 Ergebnisse der vollständigen Aufzeichnung und den einzeln ausgewerteten
 Folgen. Die 36 Kombinationen der Block- und Gruppengrößen durchlaufen
 zusätzlich diesen Auswertungspfad.
+
+## Wiederholt vom gleichen Zustand fortsetzen
+
+Für diagnostische Vergleiche kann `CudaActivityStream::point()` den
+aktuellen Zustand auf dem Gerät festhalten. `restore_point` setzt
+denselben Stream mit dieser Aktivität, den lokalen Freisetzungszuständen,
+den synaptischen Spuren, der letzten Ausgabe und dem damaligen Takt fort.
+Fremde Streams werden vor der ersten Kopie abgewiesen. Die Kopien laufen
+auf demselben CUDA-Stream wie die Berechnung. Für N Zellen, M Kanten und
+V beobachtete Ausgänge fallen je explizit behaltenem Punkt zusätzlich
+4 × (4N + M + V) Bytes an. Zwei temporäre Zeilen werden beim nächsten
+Schritt vollständig überschrieben und brauchen keine Sicherung.
+Der normale Lauf erzeugt keine Punkte.
+
+Der [CUDA-Test](../../tests/cuda_activity.rs) prüft in einer
+100-Schritt-Fortsetzung jeden beobachteten Wert nach drei
+Wiederherstellungen gegen die erste ununterbrochene Folge, einschließlich
+Ruhe und gezielt ausgelassener Schreibvorgänge. Auch der Rücksprung zum
+Anfang stimmt mit einem unabhängigen Stream überein.
+
+Für die CPU bewahrt `IterativeExecution::continuous_tick_point` zusätzlich
+zur vorhandenen Laufgrenze den Schrittzähler und die vorherige
+Aktivitätszeile. Die vom Aufrufer geführten Eingabereize und
+Freisetzungszustände sind bei einer Wiederherstellung ebenfalls auf
+diesen Takt zu setzen. Die Punkte sind flüchtige Zustände für Messungen
+innerhalb eines Prozesses.

@@ -64,6 +64,11 @@ impl StepState {
         }
     }
 
+    pub(super) fn restore_history(&mut self, step: u32, previous: &[f32]) {
+        self.previous_outputs.copy_from_slice(previous);
+        self.step = step;
+    }
+
     pub(super) fn restart_run(&mut self) {
         if self.step != 0 {
             self.previous_outputs.copy_from_slice(&self.outputs);

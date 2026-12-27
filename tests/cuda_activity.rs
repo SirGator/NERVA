@@ -892,3 +892,63 @@ fn cuda_activity_omitting_writes_preserves_trace_and_advances_release_history() 
     assert_eq!(size, a.device_bytes());
     Ok(())
 }
+
+#[test]
+#[ignore = "requires NVIDIA driver and NVRTC"]
+fn resident_point_restores_echoes_and_observations_without_replaying_the_prefix() -> Result<()> {
+    use nerva::compute::cuda::CudaActivityStreamConfig;
+    let device = CudaCompute::new(0)?;
+    let lane = graph(&VALUES)?;
+    let config = CudaActivityStreamConfig {
+        amplitude: 0.9,
+        observe: &IDS[1..3],
+        release: ActivityReleaseConfig::new(0.65, 1e-5, 0.5, false)?,
+        gate: SynapticWriteGate::new([-0.5, 12., 9., 8.])?,
+        write_scale: 0.65,
+    };
+    let mut a = device.activity_stream(&lane, config)?;
+    let mut b = device.activity_stream(&lane, config)?;
+    let start = a.point()?;
+    for i in 0..55 {
+        a.tick((i % 7 < 2).then_some(IDS[i % 4]))?;
+    }
+    let at = a.point()?;
+    let y = a.observe()?;
+    assert_eq!(at.device_bytes(), 4 * (4 * IDS.len() + EDGES.len() + 2));
+    assert_eq!(start.device_bytes(), at.device_bytes());
+    assert!(b.restore_point(&at).is_err());
+    assert_eq!((b.ticks(), b.observe()?), (0, vec![0.; 2]));
+    let mut expected = Vec::new();
+    for pass in 0..4 {
+        if pass > 0 {
+            a.reset()?;
+            a.tick(Some(IDS[0]))?;
+            a.restore_point(&at)?;
+        }
+        assert_eq!(a.ticks(), 55);
+        assert_eq!(a.observe()?, y);
+        for i in 0..100 {
+            let input = (i % 5 == 0).then_some(IDS[i % 4]);
+            if i % 7 == 0 {
+                a.tick_without_trace_writes(input)?;
+            } else {
+                a.tick(input)?;
+            }
+            if pass == 0 {
+                expected.push(a.observe()?);
+            } else {
+                assert_eq!(a.observe()?, expected[i]);
+            }
+        }
+        a.clear_synaptic_trace()?;
+    }
+    a.restore_point(&start)?;
+    assert_eq!(a.ticks(), 0);
+    assert_eq!(a.observe()?, vec![0.; 2]);
+    for i in 0..64 {
+        a.tick(Some(IDS[i % 4]))?;
+        b.tick(Some(IDS[i % 4]))?;
+        assert_eq!(a.observe()?, b.observe()?);
+    }
+    Ok(())
+}

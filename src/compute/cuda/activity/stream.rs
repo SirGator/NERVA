@@ -3,6 +3,7 @@ use super::{
     IterativeExecution, NeuronId, Shape, SynapticWriteGate, failure, invalid,
 };
 use cudarc::driver::{LaunchConfig, PushKernelArg};
+use std::sync::Arc;
 
 /// Configuration shared across all steps in an independent stream.
 #[derive(Clone, Copy, Debug)]
@@ -19,6 +20,7 @@ pub struct CudaActivityStreamConfig<'a> {
 /// Two activity rows, one synaptic trace vector and source-local detectors
 /// suffice regardless of the number of stimuli. No training tape is kept.
 pub struct CudaActivityStream<'a> {
+    owner: Arc<()>,
     backend: &'a CudaCompute,
     lane: &'a IterativeExecution,
     graph: DeviceGraph,
@@ -32,6 +34,33 @@ pub struct CudaActivityStream<'a> {
     observed: CudaSlice<f32>,
     ticks: u64,
     failed: bool,
+}
+
+/// A diagnostic branch point owned by a single live stream. All copied
+/// data stays on the GPU. Static parameters are neither copied nor changed.
+/// The next cell kernel overwrites both scratch rows (previous and
+/// released) before any code reads them.
+pub struct CudaActivityPoint {
+    owner: Arc<()>,
+    current: CudaSlice<f32>,
+    peak: CudaSlice<f32>,
+    armed: CudaSlice<u32>,
+    held: CudaSlice<f32>,
+    trace: CudaSlice<f32>,
+    observed: CudaSlice<f32>,
+    ticks: u64,
+}
+
+impl CudaActivityPoint {
+    /// Array payload excluding the allocator and driver.
+    pub fn device_bytes(&self) -> usize {
+        4 * (self.current.len()
+            + self.peak.len()
+            + self.armed.len()
+            + self.held.len()
+            + self.trace.len()
+            + self.observed.len())
+    }
 }
 
 impl CudaCompute {
@@ -81,6 +110,7 @@ impl CudaCompute {
         let m = shape.batch * shape.m;
         let alloc = |e| failure("activity stream allocation", e);
         Ok(CudaActivityStream {
+            owner: Arc::new(()),
             backend: self,
             lane,
             graph: self.activity_graph(lane, shape, config, false)?,
@@ -102,6 +132,53 @@ impl CudaActivityStream<'_> {
     /// Number of successfully submitted physical steps since the last reset.
     pub fn ticks(&self) -> u64 {
         self.ticks
+    }
+
+    /// Capture the state at this tick for counterfactual continuations.
+    /// All copies are ordered on the same CUDA stream as the kernels.
+    pub fn point(&self) -> Result<CudaActivityPoint, ComputeError> {
+        if self.failed {
+            return Err(invalid("reset the failed activity stream"));
+        }
+        let copy = |e| failure("activity point capture", e);
+        Ok(CudaActivityPoint {
+            owner: Arc::clone(&self.owner),
+            current: self.current.try_clone().map_err(copy)?,
+            peak: self.peak.try_clone().map_err(copy)?,
+            armed: self.armed.try_clone().map_err(copy)?,
+            held: self.held.try_clone().map_err(copy)?,
+            trace: self.trace.try_clone().map_err(copy)?,
+            observed: self.observed.try_clone().map_err(copy)?,
+            ticks: self.ticks,
+        })
+    }
+
+    /// Restore a point from this exact stream. A point may be reused after
+    /// intervening ticks and resets. A failed transfer requires a full reset.
+    pub fn restore_point(&mut self, point: &CudaActivityPoint) -> Result<(), ComputeError> {
+        if self.failed || !Arc::ptr_eq(&self.owner, &point.owner) {
+            return Err(invalid(
+                "point requires its original healthy activity stream",
+            ));
+        }
+        self.failed = true;
+        let copy = |e| failure("activity point restore", e);
+        let stream = &self.backend.stream;
+        for (src, dst) in [
+            (&point.current, &mut self.current),
+            (&point.peak, &mut self.peak),
+            (&point.held, &mut self.held),
+            (&point.trace, &mut self.trace),
+            (&point.observed, &mut self.observed),
+        ] {
+            stream.memcpy_dtod(src, dst).map_err(copy)?;
+        }
+        stream
+            .memcpy_dtod(&point.armed, &mut self.armed)
+            .map_err(copy)?;
+        self.ticks = point.ticks;
+        self.failed = false;
+        Ok(())
     }
 
     /// Array payload bytes on the device, including graph indices and

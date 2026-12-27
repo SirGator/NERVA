@@ -464,6 +464,15 @@ pub struct ContinuousReplayPoint {
     noise_rng: DeterministicRng,
 }
 
+/// Complete boundary inside an uninterrupted continuous trajectory.
+/// A run boundary alone would restart step accounting and lose the
+/// previous observation. The topology remains shared by reference.
+pub struct ContinuousTickPoint {
+    point: ContinuousReplayPoint,
+    step: u32,
+    previous: Vec<f32>,
+}
+
 impl ContinuousReplayPoint {
     fn validate_for(
         &self,
@@ -699,6 +708,27 @@ impl IterativeExecution {
             transmission: self.transmission.clone(),
             noise_rng: self.noise_rng,
         })
+    }
+
+    /// Capture the current continuous state without starting another run.
+    pub fn continuous_tick_point(&self) -> Result<ContinuousTickPoint, IterativeError> {
+        Ok(ContinuousTickPoint {
+            point: self.continuous_replay_point()?,
+            step: self.state.step(),
+            previous: self.state.previous_outputs().to_vec(),
+        })
+    }
+
+    /// Rewind a diagnostic branch, including absolute time and both
+    /// adjacent activity rows. The caller must also restore any external
+    /// pulse line and local release history before taking another step.
+    pub fn restore_continuous_tick_point(
+        &mut self,
+        point: &ContinuousTickPoint,
+    ) -> Result<(), IterativeError> {
+        self.restore_continuous_replay_point(&point.point)?;
+        self.state.restore_history(point.step, &point.previous);
+        Ok(())
     }
 
     /// Restores a boundary for the next run. Gates are reconstructed from

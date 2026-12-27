@@ -153,3 +153,24 @@ fn token_ports_fail_closed_on_stale_or_removed_cells() -> Result<(), Box<dyn std
     assert_eq!(ports.into_lists(), (vec![a, b], vec![d, c]));
     Ok(())
 }
+
+#[test]
+fn branching_a_pulse_retains_pending_drives_and_the_scratch_bound()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut pulse = SparseNeuronPulse::new(&[1., 0.5, 0.25])?;
+    let id = NeuronId(7);
+    pulse.try_tick(Some((id, 4.)), |_| Ok::<_, Box<dyn std::error::Error>>(()))?;
+    let mut branch = pulse.clone();
+    assert_eq!(pulse.buffer_bytes(), branch.buffer_bytes());
+    pulse.reset();
+    pulse.clone_from(&branch);
+    for stream in [&mut pulse, &mut branch] {
+        for v in [2., 1.] {
+            stream.try_tick(None, |row| -> Result<(), Box<dyn std::error::Error>> {
+                assert_eq!(row, &[(id, v)]);
+                Ok(())
+            })?;
+        }
+    }
+    Ok(())
+}

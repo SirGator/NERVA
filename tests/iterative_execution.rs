@@ -2126,3 +2126,38 @@ fn paired_trace_exchange_is_involutive_and_does_not_transfer_detector_state()
     assert!(build()?.exchange_synaptic_traces(&mut plain).is_err());
     Ok(())
 }
+
+#[test]
+fn tick_points_preserve_history_time_and_the_next_transition() -> Result<(), IterativeError> {
+    let mut cfg = config(5);
+    cfg.persistent_state = true;
+    let build = || {
+        IterativeExecution::new_continuous(cyclic_network(), cfg.clone(), Default::default())
+    };
+    let mut lane = build()?;
+    let mut other = build()?;
+    lane.set_synaptic_trace_read(true);
+    lane.set_synaptic_trace(vec![-0.1, 0.3])?;
+    for _ in 0..7 {
+        lane.tick_inference(&[(NeuronId(1), 0.75)])?;
+    }
+    let before = lane.state().clone();
+    assert_ne!(before.outputs(), before.previous_outputs());
+    let point = lane.continuous_tick_point()?;
+    let untouched = other.state().clone();
+    assert!(other.restore_continuous_tick_point(&point).is_err());
+    assert_eq!(other.state(), &untouched);
+    let next = lane.tick_inference(&[])?;
+    let after = lane.state().clone();
+    for _ in 0..3 {
+        lane.clear_synaptic_trace();
+        lane.reset()?;
+        lane.tick_inference(&[(NeuronId(2), -0.5)])?;
+        lane.restore_continuous_tick_point(&point)?;
+        assert_eq!(lane.state(), &before);
+        assert_eq!(lane.synaptic_trace(), &[-0.1, 0.3]);
+        assert_eq!(lane.tick_inference(&[])?, next);
+        assert_eq!(lane.state(), &after);
+    }
+    Ok(())
+}
