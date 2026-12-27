@@ -1,0 +1,183 @@
+// Continuous tanh dynamics with source-triggered gated trace updates.
+// Dimensions and layouts are validated in activity.rs. B is a set of
+// independent recordings, each starting from rest. One thread owns one
+// row or one edge. Gather reductions always visit stable edge order.
+namespace nv_activity {
+using Index = unsigned long long;
+constexpr unsigned none = ~0u;
+struct Shape {
+    unsigned n, m, batch, period, events, width, stride;
+    __device__ Shape(const unsigned *d)
+        : n(d[0]), m(d[1]), batch(d[2]), period(d[3]), events(d[4]), width(d[5]), stride(d[6]) {}
+    __device__ Index row(unsigned t, unsigned r) const { return Index(t) * batch * n + r; }
+    __device__ Index edge(unsigned t, unsigned k) const {
+        // Keep checkpoints and one replay block. An incomplete final block
+        // is still resident at the start of the reverse pass.
+        unsigned rem = t % stride;
+        unsigned slot = rem ? (events * period) / stride + rem : t / stride;
+        return Index(slot) * batch * m + k;
+    }
+};
+__device__ float logistic(float x) { return 1.0f / (1.0f + expf(-x)); }
+__device__ float gain(const float *p, float e, float z) {
+    return logistic(p[5] + p[6]*fabsf(e) + p[7]*fabsf(z) + p[8]*e*z);
+}
+__device__ float slope_abs(float v) { return v == 0.f ? 0.f : copysignf(1.f, v); }
+}
+
+extern "C" __global__ void nerva_activity_cells(
+    const unsigned *dims, const float *p, const unsigned *offset, const unsigned *incoming,
+    const unsigned *src, const float *amp, const unsigned *input, const unsigned *port,
+    const float *trace, float *h, unsigned *origin, unsigned *last,
+    float *peak, unsigned *armed, float *readout, unsigned t
+) {
+    using namespace nv_activity;
+    const Shape d(dims);
+    const unsigned r = blockIdx.x * blockDim.x + threadIdx.x;
+    if (r >= d.n * d.batch) return;
+    const unsigned j = r % d.n, b = r / d.n;
+    const unsigned event = b * d.events + (t - 1) / d.period;
+    const float old = h[d.row(t-1, r)];
+    float sum = -0.f;
+    for (unsigned q=offset[j]; q<offset[j+1]; ++q) {
+        const unsigned k = incoming[q];
+        const float x = h[d.row(t-1, b*d.n + src[k])];
+        const float w = logistic(0.5f * x) * amp[k];
+        sum += w * (1.f + trace[d.edge(t-1, b*d.m + k)]) * x;
+    }
+    if (input[event] == j) sum += p[0];
+    const float y = tanhf(p[9+d.n+j] * old + sum + p[9+j]);
+    h[d.row(t,r)] = y;
+    const float change = fabsf(y - old);
+    const float high = fmaxf(change, peak[r] * p[1]);
+    peak[r] = high;
+    const bool release = armed[r] && change <= p[3] * high;
+    if (release) armed[r] = 0;
+    else if (change > p[2] && change == high) armed[r] = 1;
+    origin[d.row(t,r)] = release ? last[r] : none;
+    if (release) last[r] = t;
+    if (!(t % d.period) && port[j] != none)
+        readout[Index(event)*d.width + port[j]] = y;
+}
+
+// Exactly the same update is used when replaying the interior of a block.
+extern "C" __global__ void nerva_activity_writes(
+    const unsigned *dims, const float *p, const unsigned *src, const unsigned *dst,
+    const float *sign, const float *h, const unsigned *origin, float *trace,
+    unsigned first, unsigned end
+) {
+    using namespace nv_activity;
+    const Shape d(dims);
+    const unsigned e = blockIdx.x * blockDim.x + threadIdx.x;
+    if (e >= d.m*d.batch) return;
+    const unsigned k = e % d.m, base = e / d.m * d.n;
+    const unsigned i = base+src[k], j = base+dst[k];
+    float s = trace[d.edge(first-1, e)];
+    for (unsigned t=first; t<end; ++t) {
+        const unsigned from = origin[d.row(t,i)];
+        if (from != none) {
+            const float a = h[d.row(from,i)], y = h[d.row(t,j)];
+            const float z = s / (0.001f + fabsf(s));
+            const float raw = gain(p, sign[k]*a*y, z) * (0.225f*sign[k]*a*y);
+            s = fminf(0.9f, fmaxf(-0.9f, s + raw*p[4]));
+        }
+        trace[d.edge(t,e)] = s;
+    }
+}
+
+// Seeds start in an otherwise empty adjoint tape. A release can point
+// to a much earlier port observation, whose seed must already be present.
+extern "C" __global__ void nerva_activity_seeds(
+    const unsigned *dims, const unsigned *port, const float *seeds, float *adj
+) {
+    using namespace nv_activity;
+    const Shape d(dims);
+    const unsigned r = blockIdx.x * blockDim.x + threadIdx.x;
+    if (r >= d.n*d.batch || port[r % d.n] == none) return;
+    for (unsigned g=0; g<d.events; ++g)
+        adj[d.row((g+1)*d.period,r)] = seeds[(Index(r / d.n)*d.events+g)*d.width + port[r % d.n]];
+}
+
+// Reverse the local trace write. Release decisions are held fixed.
+extern "C" __global__ void nerva_activity_reverse_write(
+    const unsigned *dims, const float *p, const unsigned *src, const unsigned *dst,
+    const float *sign, const float *h, const unsigned *origin, const float *trace,
+    float *ds, float *pair, unsigned t
+) {
+    using namespace nv_activity;
+    const Shape d(dims);
+    const unsigned e = blockIdx.x * blockDim.x + threadIdx.x;
+    if (e >= d.m*d.batch) return;
+    const unsigned k = e % d.m, base = e / d.m * d.n;
+    const unsigned i = base+src[k], j = base+dst[k], from = origin[d.row(t,i)];
+    pair[e] = 0.f;
+    if (from == none || ds[e] == 0.f) return;
+    if (fabsf(trace[d.edge(t,e)]) >= 0.9f) {
+        ds[e] = 0.f;
+        return;
+    }
+    const float s = trace[d.edge(t-1,e)], denom = 0.001f + fabsf(s), z = s/denom;
+    const float evidence = sign[k] * h[d.row(from,i)] * h[d.row(t,j)];
+    const float g = gain(p, evidence, z);
+    const float scale = p[4]*0.225f, slope = scale*evidence*g*(1.f-g);
+    const float de = scale*g + slope*(p[6]*slope_abs(evidence) + p[8]*z);
+    pair[e] = ds[e]*de*sign[k];
+    ds[e] *= 1.f + slope*(p[7]*slope_abs(z) + p[8]*evidence)*0.001f/(denom*denom);
+}
+
+extern "C" __global__ void nerva_activity_reverse_cell(
+    const unsigned *dims, const unsigned *offset, const unsigned *incoming, const unsigned *src,
+    const float *h, const unsigned *origin, const float *pair,
+    float *adj, float *db, float *dm, unsigned t
+) {
+    using namespace nv_activity;
+    const Shape d(dims);
+    const unsigned r = blockIdx.x * blockDim.x + threadIdx.x;
+    if (r >= d.n*d.batch) return;
+    const unsigned j = r % d.n, b = r / d.n;
+    float dy = adj[d.row(t,r)];
+    for (unsigned q=offset[j]; q<offset[j+1]; ++q) {
+        const unsigned k = incoming[q];
+        const float value = pair[b*d.m+k];
+        if (value == 0.f) continue;
+        const unsigned i = b*d.n+src[k], from = origin[d.row(t,i)];
+        dy += value * h[d.row(from,i)];
+    }
+    const float y = h[d.row(t,r)];
+    dy *= 1.f - y*y;
+    adj[d.row(t,r)] = dy;
+    db[r] += dy;
+    dm[r] += dy*h[d.row(t-1,r)];
+}
+
+extern "C" __global__ void nerva_activity_reverse_source(
+    const unsigned *dims, const float *p, const unsigned *offset, const unsigned *outgoing,
+    const unsigned *dst, const float *amp, const float *sign, const float *h,
+    const unsigned *origin, const float *trace, const float *pair,
+    float *adj, float *ds, float *dw, unsigned t
+) {
+    using namespace nv_activity;
+    const Shape d(dims);
+    const unsigned r = blockIdx.x * blockDim.x + threadIdx.x;
+    if (r >= d.n*d.batch) return;
+    const unsigned i = r % d.n, b = r / d.n, from = origin[d.row(t,r)];
+    if (from != none) {
+        float prior = adj[d.row(from,r)];
+        for (unsigned q=offset[i]; q<offset[i+1]; ++q) {
+            const unsigned k = outgoing[q];
+            prior += pair[b*d.m+k]*h[d.row(t,b*d.n+dst[k])];
+        }
+        adj[d.row(from,r)] = prior;
+    }
+    const float x = h[d.row(t-1,r)], gate = logistic(0.5f*x);
+    float dx = adj[d.row(t-1,r)] + p[9+d.n+i]*adj[d.row(t,r)];
+    for (unsigned q=offset[i]; q<offset[i+1]; ++q) {
+        const unsigned k = outgoing[q], e = b*d.m+k;
+        const float delta = adj[d.row(t,b*d.n+dst[k])] * gate;
+        const float z = 1.f + trace[d.edge(t-1,e)];
+        dw[e] += delta*sign[k]*z*x;
+        ds[e] += delta*amp[k]*x;
+        dx += delta*amp[k]*z*(1.f+0.5f*x*(1.f-gate));
+    }
+    adj[d.row(t-1,r)] = dx;
+}

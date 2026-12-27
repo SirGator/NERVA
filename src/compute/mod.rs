@@ -6,7 +6,7 @@
 //! and shared analytical kernels live in core, which has no backend dependency.
 //! Inputs use a flat amplitude array with explicit per-cell offsets.
 //! The optional CUDA prototype translates these records into its own device
-//! arrays; no dense synapse graph or persistent device state is provided.
+//! arrays. Sparse activity batches retain a device tape for differentiation.
 
 /// Backend contract and numerical errors.
 pub mod backend;

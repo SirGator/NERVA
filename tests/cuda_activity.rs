@@ -1,0 +1,277 @@
+#![cfg(all(feature = "cuda", feature = "training", feature = "tensor"))]
+use nerva::{
+    compute::cuda::{CudaActivityInput, CudaCompute},
+    config::NeuronConfig,
+    core::{
+        Network, Neuron, NeuronId, Polarity, SimTime, Synapse, SynapseId,
+        continuous::ContinuousParams,
+    },
+    learning::{ActivityReleaseConfig, ActivityReleaseDetector},
+    math::Position3D,
+    primitives::Weight,
+    runtime::iterative::{IterativeConfig, IterativeExecution, RoutingConfig, SynapticWriteGate},
+};
+
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+const IDS: [NeuronId; 4] = [NeuronId(7), NeuronId(11), NeuronId(31), NeuronId(50)];
+const EDGES: [(usize, usize); 7] = [(3, 0), (2, 0), (3, 2), (0, 1), (0, 3), (1, 3), (1, 2)];
+
+fn graph(parameters: &[f32; 15]) -> Result<IterativeExecution> {
+    let mut net = Network::new();
+    for (i, id) in IDS.into_iter().enumerate() {
+        let polarity = if i == 2 {
+            Polarity::Inhibitory
+        } else {
+            Polarity::Excitatory
+        };
+        net.add_neuron(Neuron::new(
+            id,
+            Position3D::new(i as f32, 0., 0.),
+            polarity,
+            None,
+            NeuronConfig::default(),
+            SimTime::ZERO,
+        )?)?;
+    }
+    for (k, (i, j)) in EDGES.into_iter().enumerate() {
+        net.add_synapse(Synapse::new(
+            SynapseId(k as u64 + 20),
+            IDS[i],
+            IDS[j],
+            Weight::new(parameters[k])?,
+            1,
+            true,
+        )?)?;
+    }
+    let mut lane = IterativeExecution::new_continuous(
+        net,
+        IterativeConfig {
+            routing: RoutingConfig::soft(0.0, 0.5),
+            persistent_state: true,
+            ..Default::default()
+        },
+        ContinuousParams {
+            memory: 0.3,
+            ..Default::default()
+        },
+    )?;
+    let offsets = |j| {
+        IDS.into_iter()
+            .zip(parameters[j..j + 4].iter().copied())
+            .collect()
+    };
+    lane.set_continuous_bias_offsets(offsets(7))?;
+    lane.set_continuous_memory_offsets(offsets(11))?;
+    Ok(lane)
+}
+
+const VALUES: [f32; 15] = [
+    0.27, 0.44, 0.56, 0.88, 0.13, 0.19, 0.73, 0.015, 0.07, -0.05, 0.12, -0.07, 0.18, 0.08, -0.02,
+];
+
+#[test]
+#[ignore = "requires NVIDIA driver and NVRTC"]
+fn cuda_activity_uses_sparse_ids_and_checks_shapes() -> Result<()> {
+    let device = CudaCompute::new(0)?;
+    let lane = graph(&VALUES)?;
+    let spec = CudaActivityInput {
+        periods: 2,
+        ticks_per_period: 4,
+        drives: &[Some(IDS[0]), None],
+        amplitude: 0.9,
+        observe: &[IDS[2], IDS[1]],
+        release: ActivityReleaseConfig::new(0.5, 1e-5, 0.5, false)?,
+        gate: SynapticWriteGate::new([-0.5, 12., 9., 8.])?,
+        write_scale: 0.65,
+    };
+    for bad in [
+        CudaActivityInput {
+            amplitude: f32::NAN,
+            ..spec
+        },
+        CudaActivityInput { periods: 0, ..spec },
+        CudaActivityInput { periods: 3, ..spec },
+        CudaActivityInput {
+            ticks_per_period: usize::MAX,
+            ..spec
+        },
+        CudaActivityInput {
+            observe: &[IDS[0], IDS[0]],
+            ..spec
+        },
+        CudaActivityInput {
+            drives: &[None, Some(NeuronId(1))],
+            ..spec
+        },
+        CudaActivityInput {
+            release: ActivityReleaseConfig::new(0.5, 1e-5, 0.5, true)?,
+            ..spec
+        },
+    ] {
+        assert!(device.record_activity(&lane, bad).is_err());
+    }
+    let tape = device.record_activity(&lane, spec)?;
+    assert_eq!(tape.observations().len(), 4);
+    assert!(tape.observations().iter().any(|&v| v != 0.));
+    assert!(tape.backward(&[0.]).is_err());
+    let tape = device.record_activity(&lane, spec)?;
+    let g = tape.backward(&[1., 2., 3., 4.])?;
+    assert_eq!(g.weights.len(), EDGES.len());
+    assert!(g.weights.iter().any(|&v| v.abs() > 0.001));
+    Ok(())
+}
+
+struct Reference {
+    states: Vec<f32>,
+    origins: Vec<u32>,
+    terminal: Vec<f32>,
+    output: Vec<f32>,
+}
+
+fn reference(parameters: &[f32; 15], spec: CudaActivityInput<'_>) -> Result<Reference> {
+    let count = spec.drives.len() / spec.periods;
+    let ticks = spec.periods * spec.ticks_per_period;
+    let mut record = Reference {
+        states: vec![0.; (ticks + 1) * count * 4],
+        origins: vec![u32::MAX; ticks * count * 4],
+        terminal: vec![],
+        output: vec![],
+    };
+    for (b, sequence) in spec.drives.chunks_exact(spec.periods).enumerate() {
+        let mut lane = graph(parameters)?;
+        lane.set_synaptic_trace_read(true);
+        let mut last = [0; 4];
+        let mut held = [0.; 4];
+        let mut detectors = [ActivityReleaseDetector::default(); 4];
+        for t in 0..ticks {
+            let at = (t * count + b) * 4;
+            let input = sequence[t / spec.ticks_per_period].map(|id| (id, spec.amplitude));
+            lane.tick_inference(input.as_slice())?;
+            let mut selected = [false; 4];
+            for i in 0..4 {
+                let change = (lane.outputs()[i] - lane.state().previous_outputs()[i]).abs();
+                selected[i] = detectors[i].sample(change, spec.release).released;
+            }
+            lane.advance_gated_sources_observed(
+                &held,
+                &selected,
+                spec.gate,
+                spec.write_scale,
+                |_, _, _, _| {},
+            )?;
+            for i in 0..4 {
+                record.states[at + 4 * count + i] = lane.outputs()[i];
+                if selected[i] {
+                    record.origins[at + i] = last[i];
+                    held[i] = lane.outputs()[i];
+                    last[i] = t as u32 + 1;
+                }
+            }
+            if (t + 1).is_multiple_of(spec.ticks_per_period) {
+                for &id in spec.observe {
+                    record
+                        .output
+                        .push(lane.outputs()[lane.edges().row_of(id).unwrap()]);
+                }
+            }
+        }
+        record.terminal.extend_from_slice(lane.synaptic_trace());
+        record.terminal.resize((b + 1) * EDGES.len(), 0.);
+    }
+    Ok(record)
+}
+
+fn error(a: &[f32], b: &[f32]) -> f32 {
+    assert_eq!(a.len(), b.len());
+    a.iter()
+        .zip(b)
+        .map(|(x, y)| {
+            assert!(x.is_finite() && y.is_finite());
+            (x - y).abs()
+        })
+        .fold(0., f32::max)
+}
+
+#[test]
+#[ignore = "requires NVIDIA driver and NVRTC"]
+fn cuda_activity_trajectory_and_adjoint_match_the_live_lane() -> Result<()> {
+    let device = CudaCompute::new(0)?;
+    let lane = graph(&VALUES)?;
+    for (events, period) in [(1, 1), (3, 3), (4, 4), (5, 4), (7, 5), (22, 4)] {
+        let stimuli: Vec<_> = (0..events * 2)
+            .map(|i| (i % 4 != 2).then_some(IDS[i % 4]))
+            .collect();
+        let spec = CudaActivityInput {
+            periods: events,
+            ticks_per_period: period,
+            drives: &stimuli,
+            amplitude: 0.9,
+            observe: &[IDS[3], IDS[2], IDS[0]],
+            release: ActivityReleaseConfig::new(0.65, 1e-5, 0.5, false)?,
+            gate: SynapticWriteGate::new([-0.5, 12., 9., 8.])?,
+            write_scale: 0.65,
+        };
+        let tape = device.record_activity(&lane, spec)?;
+        let cpu = reference(&VALUES, spec)?;
+        let state_err = error(&tape.states()?, &cpu.states);
+        let trace_err = error(&tape.terminal_traces()?, &cpu.terminal);
+        assert!(
+            state_err < 2e-6 && trace_err < 2e-6,
+            "states={state_err} traces={trace_err}"
+        );
+        assert_eq!(
+            tape.release_origins()?,
+            cpu.origins,
+            "discrete releases, t={period}x{events}"
+        );
+        assert!(error(tape.observations(), &cpu.output) < 2e-6);
+        if events >= 5 {
+            assert!(cpu.terminal.iter().any(|a| a.abs() > 0.001));
+            assert!(tape.trace_slots() < events * period * EDGES.len() * 2);
+        }
+        let seeds: Vec<_> = (0..cpu.output.len())
+            .map(|i| 0.07 * ((i * 13 % 9) as f32 - 4.))
+            .collect();
+        let adjoint = tape.backward(&seeds)?;
+        let gradient = [adjoint.weights, adjoint.biases, adjoint.memories].concat();
+        let loss = |r: &Reference| -> f64 {
+            r.output
+                .iter()
+                .zip(&seeds)
+                .map(|(&x, &g)| f64::from(x) * f64::from(g))
+                .sum()
+        };
+        let mut max_error = 0f64;
+        for i in 0..VALUES.len() {
+            // Differentiate only within a region of constant release decisions.
+            let mut checked = false;
+            for step in [0.001, 0.0003, 0.0001, 0.00003] {
+                let (mut plus, mut minus) = (VALUES, VALUES);
+                plus[i] += step;
+                minus[i] -= step;
+                let u = reference(&plus, spec)?;
+                let v = reference(&minus, spec)?;
+                if u.origins != cpu.origins || v.origins != cpu.origins {
+                    continue;
+                }
+                let numerical = (loss(&u) - loss(&v)) / f64::from(plus[i] - minus[i]);
+                let delta = (numerical - f64::from(gradient[i])).abs();
+                assert!(
+                    delta < 0.001,
+                    "i={i} grad={} numerical={numerical} step={step}",
+                    gradient[i]
+                );
+                max_error = max_error.max(delta);
+                checked = true;
+                break;
+            }
+            assert!(checked, "no stable perturbation for parameter {i}");
+        }
+        println!(
+            "ticks={} states={state_err:.8} traces={trace_err:.8} adjoint_fd={max_error:.7}",
+            events * period
+        );
+    }
+    Ok(())
+}

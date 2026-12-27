@@ -3,7 +3,9 @@
 //! Canonical input reduction stays on the host. CUDA computes analytical cell
 //! transitions; CPU scheduling, learning, propagation and prediction stay intact.
 //! Numerical failures replay the original CPU error path to preserve prefix
-//! mutation and poisoning semantics. Driver/transfer failures never silently
+//! mutation and poisoning semantics. The separate explicit activity batch API
+//! keeps sparse trace recordings and their adjoints on-device for fixed graphs.
+//! Driver/transfer failures never silently
 //! fall back. This prototype makes no speed or bit-identical replay promise.
 
 use std::sync::{Arc, Mutex};
@@ -24,6 +26,10 @@ use crate::core::{
     continuous::{Activation, ContinuousInput, ContinuousParams, ContinuousStep},
 };
 
+#[cfg(all(feature = "tensor", feature = "training"))]
+mod activity;
+#[cfg(all(feature = "tensor", feature = "training"))]
+pub use activity::{CudaActivityGradient, CudaActivityInput, CudaActivityTape};
 #[cfg(feature = "tensor")]
 mod attention;
 #[cfg(feature = "tensor")]
@@ -51,6 +57,8 @@ pub struct CudaCompute {
     stream: Arc<CudaStream>,
     kernel: CudaFunction,
     continuous: CudaFunction,
+    #[cfg(all(feature = "tensor", feature = "training"))]
+    activity: activity::Kernels,
     continuous_scratch: Arc<Mutex<Option<ContinuousScratch>>>,
     #[cfg(feature = "tensor")]
     normalize: CudaFunction,
@@ -120,20 +128,23 @@ impl CudaCompute {
         let (major, minor) = context
             .compute_capability()
             .map_err(|e| failure("device architecture", e))?;
+        let src = concat!(
+            include_str!("cuda_kernel.cu"),
+            "\n",
+            include_str!("continuous_kernel.cu"),
+            "\n",
+            include_str!("cuda/normalization.cu"),
+            "\n",
+            include_str!("cuda/attention.cu"),
+            "\n",
+            include_str!("cuda/synapse_aggregation.cu"),
+            "\n",
+            include_str!("cuda/projection.cu")
+        );
+        #[cfg(all(feature = "tensor", feature = "training"))]
+        let src = [src, "\n", include_str!("cuda/activity.cu")].concat();
         let ptx = compile_ptx_with_opts(
-            concat!(
-                include_str!("cuda_kernel.cu"),
-                "\n",
-                include_str!("continuous_kernel.cu"),
-                "\n",
-                include_str!("cuda/normalization.cu"),
-                "\n",
-                include_str!("cuda/attention.cu"),
-                "\n",
-                include_str!("cuda/synapse_aggregation.cu"),
-                "\n",
-                include_str!("cuda/projection.cu")
-            ),
+            src,
             CompileOptions {
                 fmad: Some(false),
                 ftz: Some(false),
@@ -156,6 +167,8 @@ impl CudaCompute {
             stream: context.default_stream(),
             kernel,
             continuous,
+            #[cfg(all(feature = "tensor", feature = "training"))]
+            activity: activity::Kernels::load(&module)?,
             continuous_scratch: Arc::default(),
             #[cfg(feature = "tensor")]
             attention: module

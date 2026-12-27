@@ -1,0 +1,226 @@
+use super::{ComputeError, CudaActivityGradient, CudaActivityTape, failure, invalid};
+use cudarc::driver::{LaunchConfig, PushKernelArg};
+
+impl CudaActivityTape<'_> {
+    fn cells(&self) -> LaunchConfig {
+        LaunchConfig::for_num_elems((self.shape.batch * self.shape.n) as u32)
+    }
+
+    fn edges(&self) -> LaunchConfig {
+        LaunchConfig::for_num_elems((self.shape.batch * self.shape.m) as u32)
+    }
+
+    /// The observed activities in sample, period, port order.
+    pub fn observations(&self) -> &[f32] {
+        &self.observed
+    }
+
+    /// Number of individual float slots in the trace checkpoints and replay block.
+    pub fn trace_slots(&self) -> usize {
+        self.shape.traces
+    }
+
+    /// Diagnostic copy in tick, sample, cell order including initial rest.
+    pub fn states(&self) -> Result<Vec<f32>, ComputeError> {
+        self.backend
+            .stream
+            .clone_dtoh(&self.states)
+            .map_err(|e| failure("activity states download", e))
+    }
+
+    /// Previous release tick for each firing source, or u32::MAX. Excludes
+    /// the initial state. The order is tick, sample, cell.
+    pub fn release_origins(&self) -> Result<Vec<u32>, ComputeError> {
+        let start = self.shape.n * self.shape.batch;
+        self.backend
+            .stream
+            .clone_dtoh(&self.origins.slice(start..))
+            .map_err(|e| failure("activity origins download", e))
+    }
+
+    /// Diagnostic copy of the last trace vector, in sample, edge order.
+    pub fn terminal_traces(&self) -> Result<Vec<f32>, ComputeError> {
+        let s = self.shape;
+        let width = s.m * s.batch;
+        let offset = (s.tick / s.stride + s.tick % s.stride) as usize * width;
+        self.backend
+            .stream
+            .clone_dtoh(&self.traces.slice(offset..offset + width))
+            .map_err(|e| failure("activity trace download", e))
+    }
+
+    fn writes(&mut self, first: u32, end: u32) -> Result<(), ComputeError> {
+        let grid = self.edges();
+        let mut call = self
+            .backend
+            .stream
+            .launch_builder(&self.backend.activity.writes);
+        call.arg(&self.dims)
+            .arg(&self.params)
+            .arg(&self.sources)
+            .arg(&self.targets)
+            .arg(&self.signs)
+            .arg(&self.states)
+            .arg(&self.origins)
+            .arg(&mut self.traces)
+            .arg(&first)
+            .arg(&end);
+        // SAFETY: Each edge of a sample has a unique slot at each tick
+        // inside this block. Only completed cell rows and origins are read.
+        unsafe { call.launch(grid) }.map_err(|e| failure("activity writes", e))?;
+        Ok(())
+    }
+
+    pub(super) fn record(&mut self, drives: &[u32]) -> Result<(), ComputeError> {
+        let stream = &self.backend.stream;
+        let s = self.shape;
+        let grid = self.cells();
+        let n = s.batch * s.n;
+        let staging = |e| failure("activity recording buffers", e);
+        let inputs = stream.clone_htod(drives).map_err(staging)?;
+        let mut output = stream.alloc_zeros::<f32>(s.signals).map_err(staging)?;
+        let mut last = stream.alloc_zeros::<u32>(n).map_err(staging)?;
+        let mut peak = stream.alloc_zeros::<f32>(n).map_err(staging)?;
+        let mut armed = stream.alloc_zeros::<u32>(n).map_err(staging)?;
+        for tick in 1..=s.tick {
+            let mut call = stream.launch_builder(&self.backend.activity.cells);
+            call.arg(&self.dims)
+                .arg(&self.params)
+                .arg(&self.incoming.offsets)
+                .arg(&self.incoming.edges)
+                .arg(&self.sources)
+                .arg(&self.amplitudes)
+                .arg(&inputs)
+                .arg(&self.ports)
+                .arg(&self.traces)
+                .arg(&mut self.states)
+                .arg(&mut self.origins)
+                .arg(&mut last)
+                .arg(&mut peak)
+                .arg(&mut armed)
+                .arg(&mut output)
+                .arg(&tick);
+            // SAFETY: Each row reads the preceding time slice and owns the
+            // next one. Ports are distinct, and input and graph indices were
+            // checked before upload. All launches use the same stream.
+            unsafe { call.launch(grid) }.map_err(|e| failure("activity cells", e))?;
+            self.writes(tick, tick + 1)?;
+        }
+        self.observed = stream.clone_dtoh(&output).map_err(staging)?;
+        stream.synchronize().map_err(staging)?;
+        if self.observed.iter().any(|a| !a.is_finite()) {
+            return Err(invalid("non-finite CUDA activity observation"));
+        }
+        Ok(())
+    }
+
+    /// Reverse through the recurrent trajectory and trace reads and writes.
+    /// The discrete release pattern is fixed. The seed shape and order are
+    /// those of [Self::observations]. This consumes the replay scratch.
+    pub fn backward(mut self, seeds: &[f32]) -> Result<CudaActivityGradient, ComputeError> {
+        let s = self.shape;
+        if seeds.len() != s.signals || seeds.iter().any(|v| !v.is_finite()) {
+            return Err(invalid(
+                "expected one finite gradient per CUDA activity observation",
+            ));
+        }
+        let stream = &self.backend.stream;
+        let kernels = &self.backend.activity;
+        let (cells, edges) = (self.cells(), self.edges());
+        let staging = |e| failure("activity backward buffers", e);
+        let mut adj = stream.alloc_zeros::<f32>(s.samples).map_err(staging)?;
+        let mut ds = stream.alloc_zeros::<f32>(s.batch * s.m).map_err(staging)?;
+        let mut dw = stream.alloc_zeros::<f32>(s.batch * s.m).map_err(staging)?;
+        let mut pair = stream.alloc_zeros::<f32>(s.batch * s.m).map_err(staging)?;
+        let mut db = stream.alloc_zeros::<f32>(s.batch * s.n).map_err(staging)?;
+        let mut dm = stream.alloc_zeros::<f32>(s.batch * s.n).map_err(staging)?;
+        let seed_input = stream.clone_htod(seeds).map_err(staging)?;
+        let mut call = stream.launch_builder(&kernels.seeds);
+        call.arg(&self.dims)
+            .arg(&self.ports)
+            .arg(&seed_input)
+            .arg(&mut adj);
+        // SAFETY: The validated port mapping is injective within each
+        // sample. Only observation ticks are initialized in the zero tape.
+        unsafe { call.launch(cells) }.map_err(|e| failure("activity adjoint seeds", e))?;
+
+        for tick in (1..=s.tick).rev() {
+            if tick < s.tick && s.stride > 1 && tick.is_multiple_of(s.stride) {
+                self.writes(tick - s.stride + 1, tick)?;
+            }
+            let mut write = stream.launch_builder(&kernels.reverse_write);
+            write
+                .arg(&self.dims)
+                .arg(&self.params)
+                .arg(&self.sources)
+                .arg(&self.targets)
+                .arg(&self.signs)
+                .arg(&self.states)
+                .arg(&self.origins)
+                .arg(&self.traces)
+                .arg(&mut ds)
+                .arg(&mut pair)
+                .arg(&tick);
+            // SAFETY: Each thread writes its own edge contribution, reading
+            // either two checkpoints or the just reconstructed interior.
+            unsafe { write.launch(edges) }.map_err(|e| failure("activity write gradient", e))?;
+
+            let mut cell = stream.launch_builder(&kernels.reverse_cell);
+            cell.arg(&self.dims)
+                .arg(&self.incoming.offsets)
+                .arg(&self.incoming.edges)
+                .arg(&self.sources)
+                .arg(&self.states)
+                .arg(&self.origins)
+                .arg(&pair)
+                .arg(&mut adj)
+                .arg(&mut db)
+                .arg(&mut dm)
+                .arg(&tick);
+            // SAFETY: The receiver owns its row and gathers incident pairs.
+            // Nonzero pairs only refer to releases with an earlier origin.
+            unsafe { cell.launch(cells) }.map_err(|e| failure("activity cell gradient", e))?;
+
+            let mut source = stream.launch_builder(&kernels.reverse_source);
+            source
+                .arg(&self.dims)
+                .arg(&self.params)
+                .arg(&self.outgoing.offsets)
+                .arg(&self.outgoing.edges)
+                .arg(&self.targets)
+                .arg(&self.amplitudes)
+                .arg(&self.signs)
+                .arg(&self.states)
+                .arg(&self.origins)
+                .arg(&self.traces)
+                .arg(&pair)
+                .arg(&mut adj)
+                .arg(&mut ds)
+                .arg(&mut dw)
+                .arg(&tick);
+            // SAFETY: Every source owns its outgoing edges and all earlier
+            // adjoints of that cell. Adjoints at this tick are read-only.
+            unsafe { source.launch(cells) }.map_err(|e| failure("activity source gradient", e))?;
+        }
+        let reduce = |device, count| -> Result<Vec<f32>, ComputeError> {
+            let values: Vec<f32> = stream.clone_dtoh(device).map_err(staging)?;
+            let mut total = vec![0.0f32; count];
+            for sample in values.chunks_exact(count) {
+                for (sum, &v) in total.iter_mut().zip(sample) {
+                    *sum += v;
+                }
+            }
+            if total.iter().any(|v| !v.is_finite()) {
+                return Err(invalid("non-finite CUDA activity gradient"));
+            }
+            Ok(total)
+        };
+        let gradients = CudaActivityGradient {
+            weights: reduce(&dw, s.m)?,
+            biases: reduce(&db, s.n)?,
+            memories: reduce(&dm, s.n)?,
+        };
+        stream.synchronize().map_err(staging)?;
+        Ok(gradients)
+    }
+}

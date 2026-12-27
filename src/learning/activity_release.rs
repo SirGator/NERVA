@@ -23,6 +23,11 @@ impl fmt::Display for InvalidActivityRelease {
 impl Error for InvalidActivityRelease {}
 
 impl ActivityReleaseConfig {
+    #[cfg(all(feature = "cuda", feature = "tensor", feature = "training"))]
+    pub(crate) fn immediate_parameters(self) -> Option<[f32; 3]> {
+        (!self.delayed).then_some([self.peak_retention, self.threshold, self.release_fraction])
+    }
+
     /// Threshold is strictly positive, peak retention is in (0, 1], and the
     /// release fraction is in (0, 1). Delayed mode postpones release by one
     /// sample for a timing control.
