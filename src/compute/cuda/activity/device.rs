@@ -3,9 +3,10 @@ use cudarc::driver::{LaunchConfig, PushKernelArg};
 
 impl CudaActivityTape<'_> {
     fn cells(&self) -> LaunchConfig {
-        self.backend
-            .activity
-            .rows((self.shape.batch * self.shape.n) as u32)
+        self.backend.activity.rows(
+            (self.shape.batch * self.shape.n) as u32,
+            (self.shape.batch * self.shape.m) as u32,
+        )
     }
 
     fn edges(&self) -> LaunchConfig {

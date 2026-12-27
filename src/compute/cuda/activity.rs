@@ -20,7 +20,7 @@ pub use stream::{CudaActivityStream, CudaActivityStreamConfig};
 #[derive(Clone)]
 pub(super) struct Kernels {
     row_threads: Option<u32>,
-    row_lanes: u32,
+    row_lanes: Option<u32>,
     indices: Option<Arc<std::sync::Mutex<IndexCache>>>,
     stream_cells: CudaFunction,
     stream_writes: CudaFunction,
@@ -37,6 +37,8 @@ impl CudaCompute {
     /// Override the CUDA block size of single-writer activity row kernels.
     /// Clones may use different layouts on the same stream. Edge kernels and
     /// the order of every row's accumulation are independent of this choice.
+    /// Setting either override disables automatic sizing. The other setting
+    /// keeps its original explicit-mode default of 1024 threads or one lane.
     pub fn with_activity_block_threads(mut self, threads: u32) -> Result<Self, ComputeError> {
         if !(32..=1024).contains(&threads) || !threads.is_power_of_two() {
             return Err(invalid(
@@ -56,22 +58,43 @@ impl CudaCompute {
                 "expected a power of two from 1 to 32 CUDA lanes per row",
             ));
         }
-        self.activity.row_lanes = lanes;
+        self.activity.row_lanes = Some(lanes);
         Ok(self)
     }
 }
 
-impl Kernels {
-    fn rows(&self, count: u32) -> LaunchConfig {
-        // Each group lies within a warp. A whole group can exit on a
-        // padded row without removing any lanes from a neighboring gather.
-        let lanes = self.row_lanes;
-        let rows = self.row_threads.unwrap_or(1024) / lanes;
-        LaunchConfig {
-            block_dim: (lanes, rows, 1),
-            grid_dim: (count.div_ceil(rows), 1, 1),
-            shared_mem_bytes: 0,
+// The row count includes all independent samples. Keep the scalar
+// baseline outside the range covered by the launch study. An explicit
+// single override keeps its previous meaning even on a measured shape.
+fn row_launch(count: u32, edges: u32, threads: Option<u32>, lanes: Option<u32>) -> LaunchConfig {
+    let (threads, lanes) = match (threads, lanes) {
+        (None, None)
+            if (512..=40_000).contains(&count) && (16 * count..=64 * count).contains(&edges) =>
+        {
+            (
+                128,
+                if count <= 2048 || edges >= 32 * count {
+                    16
+                } else {
+                    8
+                },
+            )
         }
+        _ => (threads.unwrap_or(1024), lanes.unwrap_or(1)),
+    };
+    // A whole group can exit on a padded row without removing any
+    // participating lanes from a neighboring warp-local gather.
+    let rows = threads / lanes;
+    LaunchConfig {
+        block_dim: (lanes, rows, 1),
+        grid_dim: (count.div_ceil(rows), 1, 1),
+        shared_mem_bytes: 0,
+    }
+}
+
+impl Kernels {
+    fn rows(&self, count: u32, edges: u32) -> LaunchConfig {
+        row_launch(count, edges, self.row_threads, self.row_lanes)
     }
 
     pub(super) fn load(module: &Arc<CudaModule>) -> Result<Self, ComputeError> {
@@ -82,7 +105,7 @@ impl Kernels {
         };
         Ok(Self {
             row_threads: None,
-            row_lanes: 1,
+            row_lanes: None,
             indices: None,
             stream_cells: kernel("nerva_activity_stream_cells")?,
             stream_writes: kernel("nerva_activity_stream_writes")?,
@@ -412,5 +435,35 @@ impl CudaCompute {
             amplitudes: self.stream.clone_htod(edges.amplitudes()).map_err(upload)?,
             ports: self.stream.clone_htod(&ports).map_err(upload)?,
         })
+    }
+}
+
+#[cfg(test)]
+mod row_tests {
+    use super::row_launch;
+
+    #[test]
+    fn bounded_automatic_launch_keeps_fixed_overrides_and_covers_partial_rows() {
+        for (n, m, expected) in [
+            (526, 32_000, (16, 8, 1)),
+            (4 * 526, 4 * 32_000, (16, 8, 1)),
+            (1_000, 16_000, (16, 8, 1)),
+            (4_000, 64_000, (8, 16, 1)),
+            (4 * 1_730, 4 * 32_000, (8, 16, 1)),
+            (40_000, 640_000, (8, 16, 1)),
+            (511, 16_000, (1, 1024, 1)),
+            (40_001, 640_016, (1, 1024, 1)),
+            (1_000, 15_999, (1, 1024, 1)),
+            (1_000, 64_001, (1, 1024, 1)),
+            (1_000_000, 16_000_000, (1, 1024, 1)),
+            (i32::MAX as u32 - 16, i32::MAX as u32, (1, 1024, 1)),
+        ] {
+            let config = row_launch(n, m, None, None);
+            assert_eq!(config.block_dim, expected);
+            assert_eq!(config.grid_dim.0, n.div_ceil(expected.1));
+            assert_eq!(row_launch(n, m, Some(128), None).block_dim, (1, 128, 1));
+            assert_eq!(row_launch(n, m, None, Some(4)).block_dim, (4, 256, 1));
+            assert_eq!(row_launch(n, m, Some(64), Some(4)).block_dim, (4, 16, 1));
+        }
     }
 }

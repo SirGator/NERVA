@@ -244,9 +244,9 @@ impl CudaActivityStream<'_> {
         // detector and unique port. The scalar path has one sample and one
         // observation. The batch path validates all drives and offsets via
         // Shape and uploads the complete schedule before the first tick.
-        unsafe { cell.launch(self.backend.activity.rows(self.current.len() as u32)) }
-            .map_err(|e| failure("activity stream cells", e))?;
         let edges = self.trace.len() as u32;
+        unsafe { cell.launch(self.backend.activity.rows(self.current.len() as u32, edges)) }
+            .map_err(|e| failure("activity stream cells", e))?;
         let mut write = stream.launch_builder(&self.backend.activity.stream_writes);
         write
             .arg(&g.dims)

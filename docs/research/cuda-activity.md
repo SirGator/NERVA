@@ -146,6 +146,20 @@ Stream ist weiterhin ein vollständiges `reset` erforderlich.
 Einstellungen sind Zweierpotenzen und gelten nur für das jeweilige
 Backend. Sie lassen sich auf Klonen desselben CUDA-Kontexts vergleichen.
 
+Für 512 bis 40.000 gleichzeitig zu verarbeitende Zeilen und
+durchschnittlich 16 bis 64 Kontakte je Zeile nutzt der Backend-Standard
+128 Threads je Block. Bis 2.048 Zeilen oder ab 32 Kontakten pro Zeile
+berechnen 16 Threads die Produkte einer Zelle, sonst acht. Die Zahl der
+Zeilen ist die Zellzahl mal Batchgröße. Außerhalb dieses Bereichs gelten
+weiterhin 1.024 Threads mit einem Thread je Zelle. Dies ist eine Heuristik
+aus dem [Vergleich auf der RTX 3060](https://github.com/SirGator/Nerva-Token/blob/main/docs/benchmarks/direct-launch.md),
+deren Übertragbarkeit auf andere Geräte offen ist.
+
+Eine explizite Vorgabe für einen der beiden Werte schaltet die Heuristik
+ab. Dabei erhält der zweite Wert ohne eigene Vorgabe seinen ursprünglichen
+Standard. Der Aufruf `with_activity_row_lanes(1)` stellt zum Beispiel
+die bisherige Referenz für alle Größen her.
+
 Jede Gruppe liegt vollständig innerhalb eines Warps. In jedem Abschnitt
 berechnen ihre Threads die Kantenprodukte gleichzeitig. Ein Shuffle mit
 gruppenlokaler Maske liefert die Produkte in der Reihenfolge des
