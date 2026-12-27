@@ -29,7 +29,11 @@ use super::{
     structural_drive::IncomingGrowthDrive,
 };
 
-pub(super) fn sources_in_x_range<'a>(sorted: &'a [&Neuron], x: f32, radius: f32) -> &'a [&'a Neuron] {
+pub(super) fn sources_in_x_range<'a>(
+    sorted: &'a [&Neuron],
+    x: f32,
+    radius: f32,
+) -> &'a [&'a Neuron] {
     let within = |source_x: f32| {
         let dx = x - source_x;
         dx.mul_add(dx, 0.0).sqrt() <= radius

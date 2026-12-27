@@ -23,7 +23,7 @@ Versuche und ihre Grenzen mit möglichen Übertragungen.
 | Neuronale und synaptische Zustände | Zellübergänge, kurzzeitige synaptische Prozesse und der lokale Auslöser aus H82 liegen im Framework. Sensory betreibt lokale Spike-Regeln. | Gemeinsame Schreibregeln anhand ihrer Eingangszustände, Zeitkonventionen und Ablationen vergleichen. |
 | Plastizität und Regulation | Sensory schaltet Lernen, Entwicklung und Homöostase konfigurierbar. Token verwendet `PhaseScheduler`, lokales Oja und BPTT. | Unabhängig steuerbare Kurzzeitspuren, Langzeitgewichte, Zellparameter, Struktur und regionale Entwicklung überprüfen. |
 | Regionen | `system::Region`, `NeuralSpace` und räumliche Felder besitzen überlappende Einflüsse und lokale Parameter. Sensory verwendet im Modell zusätzlich räumliche `AreaField`-Profile. Der direkte Token-Graph weist Ports und Innenzellen zu. | Vorhandene räumliche Mechanismen auf einen vergleichbaren Graphen anwenden und die Spezialisierung bei gleichen Budgets messen. |
-| Synaptogenese | `development::DevelopmentPlan` bildet in der Ereignislaufzeit tatsächlich fehlende Kanten. Sensory verwendet lokale Kandidaten dafür. Der direkte Tokenpfad verwendet Gradienten für Relais und Pruning. | Aktivitäts- und Korrelationsbelege in Fast definieren und prüfen, ob der bestehende Kandidatenmechanismus daraus neue Kanten finden kann. |
+| Synaptogenese | `development::DevelopmentPlan` bildet in der Ereignislaufzeit tatsächlich fehlende Kanten. Fast kann mit `ActivityFormation` anhand lokaler Aktivitätsbeobachtungen fehlende Kontakte erkennen. Token kann diese Kontakte in Entwicklung und Konsolidierung installieren. | Dieselben kontrollierten Zuordnungen in Token und Sensory lernen lassen und stärker prüfen, wann der Ausbau alte Fähigkeiten erhält. |
 | Backend und Skalierung | Die Modelle teilen Rust-Bausteine. Continuous-CUDA unterstützt ausgewählte Fast-Pfade. Die Ereignisausführung und GPU-Vorhersage haben verschiedene Abdeckungen. | CPU/GPU-Parität für jeden übertragenen Mechanismus belegen. H101 liefert einen kurzen Lauf bei einer Million Zellen und 32.768 Tokens. Vollständiges Training und Sprachqualität bleiben offene Messungen. |
 
 Der tatsächliche Sensory-Modellcode liegt derzeit in
@@ -106,19 +106,56 @@ Aktivität und dieselben Port-IDs. Einen Tick später erreicht A den
 Ausgang B mit rund 0,04214. Im festen Kontrollgraphen und beim Reiz
 der Alternativquelle C bleibt B bei null.
 
-Die Kantenauswahl lief in diesem Versuch in der Ereignislaufzeit.
-Für die Kandidatensuche aus Fast-Aktivitäten fehlt noch ein
-gemeinsamer Beobachtungspfad. `refresh_edges` räumt aktuell
-kurzzeitige Kantenspuren ab und startet den internen Schrittzähler
-neu. Der Übergabetest beginnt mit einem kantenlosen Graphen. Vor
-einem Umbau im laufenden Kontext braucht es deshalb zusätzlich
-einen Test, der bestehende Spuren über stabile Kanten-IDs verfolgt.
+Die Kantenauswahl dieses ersten Versuchs lief in der Ereignislaufzeit.
+Der Fast-Graph startete ohne Kanten. Die späteren Versuche unten
+prüfen die Kandidatensuche aus Fast-Aktivitäten und den Umbau eines
+Graphen mit vorhandener synaptischer Vorgeschichte.
 
 ~~~bash
 cargo test --locked --release --test indexed_ports
 cargo test --locked --release --features development --test m1_formation
 cargo test --locked --release --lib learning::activity_release
 ~~~
+
+### Lokale Kontaktbildung in Fast
+
+[`ActivityFormation`](../../src/development/activity_formation.rs) bindet
+die nächstgelegenen fehlenden Quellen in einem konfigurierten Radius
+um die freigegebenen Ziele. Der Beginn des Beobachtungsfensters benötigt
+die aktuelle Graphgeometrie. Danach wächst der Speicher mit der Zahl
+der gebundenen Kandidatenpaare. Jede Beobachtung betrachtet den letzten
+Fast-Übergang. Gewertet wird die zentrierte Kovarianz zwischen der
+vorherigen absoluten Quellaktivität und der aktuellen absoluten
+Zielaktivität. Ein dauerhaft aktiver Nachbar erhält aus seiner
+konstanten Aktivität allein keinen positiven Wert.
+
+Die Regel schlägt pro Fenster höchstens eine Kante je Ziel und eine
+konfigurierbare Gesamtzahl vor. Token setzt den Vorschlag explizit
+zwischen Entwicklungssitzungen auf dem CPU-Backend um. In der
+Konsolidierung gilt eine reduzierte Kantenobergrenze. In Fine-Tuning
+und eingefrorener Inferenz sind solche Änderungen gesperrt. Der
+Einbau erhöht die nötige obere Grenze für eingehende Gewichte
+und übernimmt die neuen Kanten in die Struktur des folgenden
+Trainingsbatches und des Trainingsarchivs.
+
+Der Umbau erhält laufende synaptische Spuren, Schreibdepression und
+Rezeptorzustände, wenn Synapsen-ID und beide Endpunkt-IDs gleich sind.
+Neue Kontakte starten mit null Kurzzeitzustand. Der interne
+Schrittzähler startet nach dem Umbau neu. Replay-Punkte der alten
+Topologie behalten ihren Geltungsbereich für die alte Ausführung.
+Explizite Resets löschen die entsprechenden Zustände weiterhin.
+[Laufzeitprüfung](../../tests/iterative_execution.rs)
+
+~~~bash
+cargo test --locked --release --features development --test continuous_formation
+cargo test --locked --release --test iterative_execution
+~~~
+
+Die [Lean-Erweiterung](https://github.com/SirGator/NERVA_Math/blob/32e0ce95f0d4d8ee1abbd0a0f2535329139536e3/src/NERVA/Development/EdgeInsertion.lean)
+charakterisiert, wann ein gerichteter Weg durch genau eine
+neu hinzugefügte Kante möglich wird. Für eine zuvor unerreichbare
+Zuordnung muss jeder verbleibende Weg diese Kante verwenden.
+Der Satz trifft eine Aussage über die Graphstruktur.
 
 ## Offene Hypothesen der nächsten Phase
 
