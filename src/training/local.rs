@@ -129,6 +129,28 @@ impl LocalUpdates {
         Ok(())
     }
 
+    /// Pool unnormalised local sums from disjoint recordings of the same
+    /// frozen forward graph. A short sequence contributes only its actual
+    /// steps. Normalize once in `apply`, after every recording has joined.
+    /// Validation completes before any sum or count changes.
+    pub fn merge(&mut self, other: Self) -> Result<(), LocalLearningError> {
+        if self.rule != other.rule
+            || self.magnitudes != other.magnitudes
+            || self.edges != other.edges
+        {
+            return Err(LocalLearningError::Layout);
+        }
+        let steps = self.steps.checked_add(other.steps).ok_or(LocalLearningError::Layout)?;
+        if self.deltas.iter().zip(&other.deltas).any(|(a, b)| !(a + b).is_finite()) {
+            return Err(LocalLearningError::NonFinite);
+        }
+        for (sum, increment) in self.deltas.iter_mut().zip(other.deltas) {
+            *sum += increment;
+        }
+        self.steps = steps;
+        Ok(())
+    }
+
     /// Adds the average local update to optimizer candidates. The caller
     /// applies the same magnitude bounds as for ordinary global updates.
     pub fn apply(&self, parameters: &mut ParameterBuffers) -> Result<(), LocalLearningError> {

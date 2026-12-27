@@ -1675,3 +1675,44 @@ fn omitting_edge_deliveries_preserves_the_continuous_backward_result() {
         backward.backward_continuous(&compact, &seed).unwrap(),
     );
 }
+
+#[test]
+fn pooled_local_updates_count_real_steps_and_reject_different_weights() {
+    use nerva::training::{LocalOja, LocalUpdates, UnrolledStep};
+
+    let rule = LocalOja { learning_rate: 0.125 };
+    let lane = IterativeExecution::new(cyclic_network(), IterativeConfig::default()).unwrap();
+    let mut params = ParameterBuffers::from_execution(
+        lane.network(), lane.edges(), &lane.config().routing,
+    ).unwrap();
+    let mut reference = LocalUpdates::new(rule, &lane).unwrap();
+    let mut pooled = LocalUpdates::new(rule, &lane).unwrap();
+    for (n, value) in [(1, 0.25), (4, 0.75), (2, 0.5)] {
+        let mut tape = Tape::new();
+        for index in 0..n {
+            tape.push(UnrolledStep {
+                step: index + 1,
+                time: SimTime::ZERO,
+                outputs_before: vec![value, -value],
+                outputs_after: vec![0.5, 0.25],
+                gates: vec![1.0, 0.5],
+                delivered: vec![0.0; 2],
+            });
+        }
+        reference.observe(&tape).unwrap();
+        let mut one = LocalUpdates::new(rule, &lane).unwrap();
+        one.observe(&tape).unwrap();
+        pooled.merge(one).unwrap();
+    }
+    let changed = LocalUpdates::new(LocalOja { learning_rate: 0.25 }, &lane).unwrap();
+    assert!(pooled.merge(changed).is_err());
+    let mut graph = cyclic_network();
+    graph.synapse_mut(SynapseId(1)).unwrap().set_weight(Weight::new(0.7).unwrap()).unwrap();
+    let other = IterativeExecution::new(graph, IterativeConfig::default()).unwrap();
+    assert!(pooled.merge(LocalUpdates::new(rule, &other).unwrap()).is_err());
+    let mut expected = params.clone();
+    reference.apply(&mut expected).unwrap();
+    assert_ne!(params.weights(), expected.weights());
+    pooled.apply(&mut params).unwrap();
+    assert_eq!(params.weights(), expected.weights());
+}
