@@ -2084,3 +2084,45 @@ fn rejected_continuous_batch_keeps_weights_and_live_history()
     assert_eq!(live.edges().amplitudes(), &[0.9, 0.5]);
     Ok(())
 }
+
+#[test]
+fn paired_trace_exchange_is_involutive_and_does_not_transfer_detector_state()
+-> Result<(), IterativeError> {
+    let build = || IterativeExecution::new_continuous(cyclic_network(), config(2), linear_params());
+    let mut x = build()?;
+    let mut y = build()?;
+    let gate = SynapticWriteGate::new([0.; 4])?.with_damping(WriteDamping::Depression);
+    x.run_gated_trace(&[(NeuronId(1), 0.8), (NeuronId(2), 0.3)], 0.99, gate)?;
+    let first = x.synaptic_trace().to_vec();
+    let depression = x.write_depression().to_vec();
+    assert!(x.exchange_synaptic_traces(&mut y).is_err());
+    assert_eq!(x.synaptic_trace(), first);
+    assert!(y.synaptic_trace().is_empty());
+    y.run_inference(&[(NeuronId(1), -0.5)])?;
+    x.set_synaptic_trace_read(true);
+    y.set_synaptic_trace_read(false);
+    let a = x.state().clone();
+    let b = y.state().clone();
+    assert_ne!(a, b);
+    x.exchange_synaptic_traces(&mut y)?;
+    assert_eq!(x.state(), &a);
+    assert_eq!(y.state(), &b);
+    assert!(x.synaptic_trace().is_empty());
+    assert_eq!(y.synaptic_trace(), first);
+    assert_eq!(x.write_depression(), depression);
+    assert!(y.write_depression().is_empty());
+    assert!(x.synaptic_trace_read() && !y.synaptic_trace_read());
+    y.exchange_synaptic_traces(&mut x)?;
+    assert_eq!(x.synaptic_trace(), first);
+    assert!(y.synaptic_trace().is_empty());
+    let mut other = build()?;
+    other.set_channels(BTreeMap::from([(SynapseId(1), SignalChannel::Gate)]))?;
+    other.run_inference(&[])?;
+    assert_eq!(other.state().time(), x.state().time());
+    assert!(x.exchange_synaptic_traces(&mut other).is_err());
+    assert_eq!(x.synaptic_trace(), first);
+    assert!(other.synaptic_trace().is_empty());
+    let mut plain = IterativeExecution::new(cyclic_network(), config(2))?;
+    assert!(build()?.exchange_synaptic_traces(&mut plain).is_err());
+    Ok(())
+}

@@ -776,3 +776,56 @@ fn cuda_activity_batch_observation_keeps_independent_streams_in_sample_order() -
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "requires NVIDIA driver and NVRTC"]
+fn cuda_activity_exchange_preserves_time_and_transfers_only_the_edge_trace() -> Result<()> {
+    use nerva::compute::cuda::CudaActivityStreamConfig;
+    let device = CudaCompute::new(0)?;
+    let lane = graph(&VALUES)?;
+    let mut permuted = EDGES;
+    permuted.swap(0, 1);
+    let incompatible = connections(&VALUES, None, permuted)?;
+    let config = CudaActivityStreamConfig {
+        amplitude: 0.9,
+        observe: &IDS,
+        release: ActivityReleaseConfig::new(0.65, 1e-5, 0.5, false)?,
+        gate: SynapticWriteGate::new([-0.5, 12., 9., 8.])?,
+        write_scale: 0.65,
+    };
+    let mut a = device.activity_stream(&lane, config)?;
+    let mut b = device.activity_stream(&lane, config)?;
+    let mut control = device.activity_stream(&lane, config)?;
+    let mut other = device.activity_stream(&incompatible, config)?;
+    let size = a.device_bytes();
+    for i in 0..55 {
+        let x = (i % 7 == 0).then_some(IDS[0]);
+        a.tick(x)?;
+        assert!(a.exchange_synaptic_traces(&mut b).is_err());
+        b.tick((i % 4 == 0).then_some(IDS[1]))?;
+        control.tick(x)?;
+        other.tick(x)?;
+    }
+    let before = (a.observe()?, b.observe()?);
+    assert_ne!(before.0, before.1);
+    assert!(a.exchange_synaptic_traces(&mut other).is_err());
+    a.exchange_synaptic_traces(&mut b)?;
+    assert_eq!(before, (a.observe()?, b.observe()?));
+    assert_eq!((a.ticks(), b.ticks()), (55, 55));
+    assert_eq!(size, b.device_bytes());
+    // Erase all non-trace history, then probe with the same future input.
+    for s in [&mut a, &mut b, &mut control] {
+        s.reset_activity_keep_trace()?;
+    }
+    let mut differs = false;
+    for i in 0..12 {
+        let drive = Some(IDS[i % 4]);
+        a.tick(drive)?;
+        b.tick(drive)?;
+        control.tick(drive)?;
+        assert_eq!(b.observe()?, control.observe()?);
+        differs |= a.observe()? != b.observe()?;
+    }
+    assert!(differs);
+    Ok(())
+}

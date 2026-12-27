@@ -161,6 +161,27 @@ impl CudaActivityStream<'_> {
         self.clear_state(false, true)
     }
 
+    /// Paired intervention on two synchronized trajectories. The streams
+    /// must use the same backend so that all prior and subsequent launches
+    /// remain ordered on a single CUDA stream. The host swaps handles only.
+    pub fn exchange_synaptic_traces(
+        &mut self,
+        other: &mut CudaActivityStream<'_>,
+    ) -> Result<(), ComputeError> {
+        if self.failed
+            || other.failed
+            || self.ticks != other.ticks
+            || !std::ptr::eq(self.backend, other.backend)
+            || !self.lane.matches_trace_layout(other.lane)
+        {
+            return Err(invalid(
+                "trace exchange needs aligned streams on one backend",
+            ));
+        }
+        std::mem::swap(&mut self.trace, &mut other.trace);
+        Ok(())
+    }
+
     fn clear_state(&mut self, cells: bool, traces: bool) -> Result<(), ComputeError> {
         if self.failed && !(cells && traces) {
             return Err(invalid("reset the failed activity stream"));

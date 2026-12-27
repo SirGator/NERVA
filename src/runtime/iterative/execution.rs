@@ -739,6 +739,26 @@ impl IterativeExecution {
         Ok(())
     }
 
+    /// Test the causal contribution of the transient edge gains. Only the
+    /// trace buffers trade places. Both live graphs keep their own weights,
+    /// dynamics, write depression, routing and read settings. Identical
+    /// layouts are necessary for the elementwise correspondence. Callers
+    /// control the preceding stimuli and any other experimental differences.
+    pub fn exchange_synaptic_traces(&mut self, other: &mut Self) -> Result<(), IterativeError> {
+        if self.continuous.is_none() || other.continuous.is_none()
+            || self.state.time() != other.state.time()
+            || !self.matches_trace_layout(other)
+        {
+            return Err(IterativeError::Config("trace exchange needs aligned continuous lanes"));
+        }
+        std::mem::swap(&mut self.synaptic_trace, &mut other.synaptic_trace);
+        Ok(())
+    }
+
+    pub(crate) fn matches_trace_layout(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.edges, &other.edges) || self.edges.same_layout(&other.edges)
+    }
+
     /// Enable trace modulation during reads, independently of trace writes.
     pub fn set_synaptic_trace_read(&mut self, enabled: bool) {
         self.trace_read = enabled;
