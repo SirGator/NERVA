@@ -8,6 +8,7 @@
 #[cfg(feature = "development")]
 pub mod aesm;
 pub mod budget;
+pub mod contacts;
 /// Layered construction over the existing sparse graph.
 pub mod layered;
 pub mod mechanism;

@@ -174,3 +174,26 @@ Der Satz trifft eine Aussage über die Graphstruktur.
 | H113 | Bilden sich funktionale Spezialisierungen durch lokale Wechselwirkungen? |
 | H114 | Erhält die gemeinsame Architektur bei einer Million Zellen ihre gemessenen Eigenschaften? |
 | H115 | Ermöglichen unterschiedliche Plastizitätsprofile eine Spezialisierung auf derselben neuronalen Grundlage? |
+
+### Gemeinsame Startverbindungen von Regionen
+
+[framework::contacts::sample_contacts](../../src/framework/contacts.rs)
+zieht bei festem Budget verschiedene gerichtete Verbindungen zwischen
+zwei Mengen stabiler Neuron-IDs. Dafür eignen sich unter anderem die
+Geburtslisten bestehender Regionen, sensorische und motorische
+Zellgruppen oder beliebige Teilmengen des Graphen. Auch überlappende
+Mengen und Verbindungen innerhalb einer Region sind möglich. Eine
+Selbstkante ist ausgeschlossen.
+
+Je nach gewählter Richtung unterscheiden sich die Kontaktzahlen pro
+Quelle oder pro Ziel um höchstens eins. Das jeweils andere Ende
+wird ohne Zurücklegen innerhalb der Zeile ausgewählt. Unterschiedliche
+Projektionen können sich einzelne Kontakte teilen. Bei der Anlage
+mehrerer Projektionen prüft der Aufrufer ihre gemeinsame Topologie.
+Die Konstruktion braucht Platz proportional zu den Populationsgrößen.
+Das Fundament bleibt der bestehende Graph mit seinen gewöhnlichen
+Synapsen. H104 behandelt die spätere Neubildung aus laufender Aktivität.
+
+~~~bash
+cargo test --locked --release --lib framework::contacts
+~~~
