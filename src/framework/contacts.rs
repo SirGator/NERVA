@@ -50,6 +50,8 @@ fn sorted(ids: &[NeuronId]) -> Result<Vec<NeuronId>, ContactError> {
 /// Subsets can overlap, including a recurrent projection onto the same cells.
 /// Permuting a population leaves the seeded result unchanged. Storage is
 /// linear in population sizes, even when the projection is nearly complete.
+/// With a fixed seed, every row keeps its original contacts if the total
+/// budget grows. This supports comparisons at several graph densities.
 ///
 /// Sampling is independent of the graph. Use disjoint pair domains for
 /// separate projections, and check that all ids still exist on installation.
@@ -91,13 +93,16 @@ pub fn sample_contacts(
     let mut swaps = Vec::new();
     let mut rows = rows.into_iter().enumerate();
     let mut row = None;
+    // A row's sample stream depends on its identity, never on a preceding
+    // row's degree. Every longer sample includes all earlier draws.
+    let mut draw = DeterministicRng::new(seed);
     Ok(std::iter::from_fn(move || {
         loop {
             if let Some((id, skip, degree)) = row {
                 let i = swaps.len();
                 if i < degree {
                     let remaining = pool.len() - usize::from(skip < pool.len()) - i;
-                    let chosen = i + (rng.next_u64() % remaining as u64) as usize;
+                    let chosen = i + (draw.next_u64() % remaining as u64) as usize;
                     swaps.push(chosen);
                     indices.swap(i, chosen);
                     let other = pool[indices[i] + usize::from(indices[i] >= skip)];
@@ -111,6 +116,7 @@ pub fn sample_contacts(
                 }
             }
             let (i, (id, skip)) = rows.next()?;
+            draw = DeterministicRng::new(seed ^ id.get());
             row = Some((
                 id,
                 skip.unwrap_or(pool.len()),
@@ -136,12 +142,16 @@ mod tests {
                     let capacity = sources.len() * targets.len()
                         - sources.iter().filter(|x| targets.contains(x)).count();
                     for balance in [Balance::Incoming, Balance::Outgoing] {
+                        let mut prior = BTreeSet::new();
                         for count in 0..=capacity {
                             let edges: Vec<_> =
                                 sample_contacts(&sources, &targets, count, balance, 811)
                                     .unwrap()
                                     .collect();
                             assert_eq!(edges.len(), count);
+                            let set = edges.iter().copied().collect::<BTreeSet<_>>();
+                            assert!(prior.is_subset(&set));
+                            prior = set;
                             assert_eq!(edges.iter().collect::<BTreeSet<_>>().len(), count);
                             assert!(edges.iter().all(|(i, j)| i != j
                                 && sources.contains(i)
