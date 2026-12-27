@@ -6,8 +6,8 @@
 //!   A     B     C
 //!
 //!   B needs input (positive structural drive).
-//!   A and B fired repeatedly at nearby times (correlated).
-//!   C is close but fired at unrelated times (uncorrelated).
+//!   A and B receive paired inputs and fire close together.
+//!   C is closer to B but receives its input after the formation window.
 //!
 //!             ↓ DevelopmentPlan::build + commit
 //!
@@ -16,7 +16,7 @@
 //!   C   (no connection)
 //! ```
 //!
-//! The single test asserts every M1.3a/M1.5a invariant at once:
+//! These tests cover the M1.3a/M1.5a invariants:
 //! - no self-loop,
 //! - no duplicate synapse,
 //! - no candidate below the minimum score,
@@ -362,4 +362,82 @@ fn m1_formation_structural_drive_interpretation() {
         drive.demand, 0.0,
         "negative drive must clamp to zero, not produce pruning demand"
     );
+}
+
+/// Only the spiking simulation ranks sources. Transfer its new edge, not its
+/// neuron state, into an already active continuous execution.
+#[test]
+fn formed_contact_connects_previously_isolated_continuous_ports()
+-> Result<(), Box<dyn std::error::Error>> {
+    use nerva::{
+        core::continuous::ContinuousParams,
+        ports::{
+            indexed_neuron_drive, read_neuron_activities, resolve_neuron_port_rows,
+            validate_indexed_neuron_ports,
+        },
+        runtime::iterative::{
+            IterativeConfig, IterativeExecution, RoutingConfig, StructuralPlan, logistic,
+        },
+    };
+
+    let mut simulation = correlated_ab_uses_c_as_decoy();
+    let inputs = [C, A];
+    let outputs = [B];
+    validate_indexed_neuron_ports(simulation.network(), &inputs, &outputs)?;
+    assert_eq!(simulation.network().synapse_count(), 0);
+    let template = IterativeExecution::new_continuous(
+        simulation.network().clone(),
+        IterativeConfig {
+            routing: RoutingConfig::soft(0.0, 0.5),
+            ..Default::default()
+        },
+        ContinuousParams {
+            memory: 0.3,
+            ..Default::default()
+        },
+    )?
+    .continuous_template()?;
+
+    let config = formation_config(0.0, 1_000_000.0);
+    let plan = DevelopmentPlan::build(&simulation, &config)?;
+    let created = plan.commit(&mut simulation, &config, FIRST_SYNAPSE)?;
+    assert_eq!(created.len(), 1);
+    let contact = simulation.network().synapse(created[0].synapse_id).unwrap();
+    assert_eq!((contact.pre(), contact.post()), (A, B));
+    let edit = StructuralPlan {
+        synapses: vec![contact.clone()],
+        ..Default::default()
+    };
+
+    for (index, source) in inputs.into_iter().enumerate() {
+        let mut lane = template.spawn(1)?;
+        lane.set_synaptic_trace_read(true);
+        lane.tick_inference(&[indexed_neuron_drive(&inputs, index, 0.9)?])?;
+        let mut control = template.spawn_from_replay(&lane.continuous_replay_point()?)?;
+        let rows = resolve_neuron_port_rows(lane.neuron_ids(), &outputs)?;
+        assert_eq!(read_neuron_activities(lane.outputs(), &rows)?, [0.0]);
+        // The graph was empty. There are no earlier edge traces to remap.
+        assert_eq!(edit.apply(&mut lane)?.synapses_added, 1);
+        assert_eq!(lane.network().synapse(FIRST_SYNAPSE), Some(contact));
+        assert_eq!(control.network().synapse_count(), 0);
+        validate_indexed_neuron_ports(lane.network(), &inputs, &outputs)?;
+        assert_eq!(lane.neuron_ids(), control.neuron_ids());
+        assert_eq!(lane.outputs(), control.outputs());
+        assert_eq!(lane.state().time(), control.state().time());
+        assert!(lane.synaptic_trace_read());
+
+        // No second external drive. Only the new contact can carry A into B.
+        control.tick_inference(&[])?;
+        lane.tick_inference(&[])?;
+        assert_eq!(read_neuron_activities(control.outputs(), &rows)?, [0.0]);
+        let observed = read_neuron_activities(lane.outputs(), &rows)?[0];
+        if source == A {
+            let a = 0.9_f32.tanh();
+            let expected = (config.initial_weight.get() * a * logistic(0.5 * a)).tanh();
+            assert!((observed - expected).abs() < 1e-6);
+        } else {
+            assert_eq!(lane.outputs(), control.outputs());
+        }
+    }
+    Ok(())
 }
