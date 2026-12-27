@@ -134,13 +134,11 @@ impl StructuralPlan {
         &self,
         execution: &mut IterativeExecution,
     ) -> Result<StructuralOutcome, StructuralError> {
-        self.validate(execution.network())?;
         if self.is_empty() {
             return Ok(StructuralOutcome::default());
         }
 
-        let mut network = execution.network().clone();
-        self.commit(&mut network)?;
+        let network = self.network_after(execution.network())?;
         execution
             .replace_network(network)
             .map_err(StructuralError::Execution)?;
@@ -150,6 +148,15 @@ impl StructuralPlan {
             synapses_added: self.synapses.len(),
             synapses_removed: self.removed_synapses.len(),
         })
+    }
+
+    /// Validate and stage the resulting graph without changing execution.
+    /// Hosts can prepare dependent parameter and optimizer state before installation.
+    pub fn network_after(&self, before: &Network) -> Result<Network, StructuralError> {
+        self.validate(before)?;
+        let mut network = before.clone();
+        self.commit(&mut network)?;
+        Ok(network)
     }
 
     fn commit(&self, network: &mut Network) -> Result<(), StructuralError> {

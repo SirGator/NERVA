@@ -33,6 +33,8 @@
 //! This is not derived from the postsynaptic neuron feeling "over-supplied";
 //! the connection itself is evaluated.
 
+/// Sparse, local formation based on successive continuous activity samples.
+pub mod activity_formation;
 /// Finds and scores nearby, not-yet-connected local formation candidates.
 pub mod candidate_search;
 /// Competitive local recruitment and one-window eligibility.
@@ -58,6 +60,7 @@ pub mod sensory;
 /// Splits a signed local structural signal into growth and pruning requests.
 pub mod structural_drive;
 
+pub use activity_formation::{ActivityFormation, ActivityFormationConfig, ActivityFormationError};
 pub use candidate_search::{
     Candidate, CandidateSearchConfig, CandidateSearchError, local_candidates, local_candidates_in,
 };
