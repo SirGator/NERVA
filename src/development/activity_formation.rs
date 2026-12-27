@@ -3,6 +3,7 @@ use super::plan::sources_in_x_range;
 use crate::{
     core::{Network, NeuronId, SimTime, Synapse, SynapseError, SynapseId},
     primitives::Weight,
+    rng::DeterministicRng,
     runtime::iterative::{IterativeExecution, StructuralPlan},
 };
 use std::{
@@ -21,6 +22,22 @@ pub struct ActivityFormationConfig {
     pub max_new_synapses: usize,
     pub initial_weight: Weight,
     pub delay_us: u64,
+}
+
+/// Experimental endpoint controls for a matched structural budget.
+/// The default rule alone requires evidence for both endpoints. All
+/// variants respect sample count, geometry, identity and contact caps.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FormationSelection {
+    /// Rank targets and their best missing sources by lagged covariance.
+    #[default]
+    Covariance,
+    /// Draw a target and a missing source independently of their activities.
+    Random { seed: u64 },
+    /// Keep target ranking by best covariance, draw a missing source at each.
+    RandomSource { seed: u64 },
+    /// Shuffle eligible targets, keep their best evidence-qualified sources.
+    RandomTarget { seed: u64 },
 }
 
 /// A rejected configuration, observation or proposed contact.
@@ -101,6 +118,9 @@ struct Site {
 pub struct ActivityFormation {
     config: ActivityFormationConfig,
     sites: Vec<Site>,
+    selection: FormationSelection,
+    center_recordings: bool,
+    segment_start: usize,
     samples: usize,
     last_time: SimTime,
 }
@@ -235,9 +255,32 @@ impl ActivityFormation {
         Ok(Self {
             config,
             sites,
+            selection: FormationSelection::default(),
+            center_recordings: false,
+            segment_start: 0,
             samples: 0,
             last_time: execution.state().time(),
         })
+    }
+
+    /// Use a reproducible experimental control at proposal time. This
+    /// leaves recorded evidence untouched. Random and RandomSource may
+    /// select a contact whose own covariance falls below the threshold.
+    #[must_use]
+    pub fn with_selection(mut self, selection: FormationSelection) -> Self {
+        self.selection = selection;
+        self
+    }
+
+    /// Start a fresh observation window centered separately inside each
+    /// recording. A run of consecutive live observations is one segment.
+    /// The sum of within-segment co-moments is divided by the total number
+    /// of transitions, keeping the same units as the default estimator.
+    #[must_use]
+    pub fn centered_per_recording(mut self) -> Self {
+        self.clear_window();
+        self.center_recordings = true;
+        self
     }
 
     fn check_layout(&self, execution: &IterativeExecution) -> Result<(), ActivityFormationError> {
@@ -303,8 +346,14 @@ impl ActivityFormation {
         self.samples
             .checked_add(states.len() - 1)
             .ok_or(ActivityFormationError::SampleCountExhausted)?;
+        if self.center_recordings {
+            self.segment_start = self.samples;
+        }
         for p in states.windows(2) {
             self.accumulate(&p[0], &p[1]);
+        }
+        if self.center_recordings {
+            self.segment_start = self.samples;
         }
         Ok(())
     }
@@ -349,9 +398,18 @@ impl ActivityFormation {
 
     fn accumulate(&mut self, previous: &[f32], current: &[f32]) {
         let count = self.samples + 1;
-        let n = count as f64;
+        let n = (count - self.segment_start) as f64;
         for site in &mut self.sites {
             let y = f64::from(current[site.target.row].abs());
+            if self.samples == self.segment_start {
+                // Starting at the sample avoids residuals from the previous
+                // segment even for very different activation magnitudes.
+                site.mean = y;
+                for source in &mut site.sources {
+                    source.mean = f64::from(previous[source.cell.row].abs());
+                }
+                continue;
+            }
             site.mean += (y - site.mean) / n;
             for source in &mut site.sources {
                 let x = f64::from(previous[source.cell.row].abs());
@@ -366,6 +424,7 @@ impl ActivityFormation {
     /// Discard used evidence while retaining the row layout and clock.
     pub fn clear_window(&mut self) {
         self.samples = 0;
+        self.segment_start = 0;
         for site in &mut self.sites {
             site.mean = 0.0;
             for source in &mut site.sources {
@@ -399,26 +458,49 @@ impl ActivityFormation {
         let mut choices = Vec::new();
         for site in &self.sites {
             let incoming = incoming_sources(execution.network(), site.target.id);
-            if let Some(source) = site
+            let mut missing = site
                 .sources
                 .iter()
-                .filter(|source| {
-                    source.co_moment >= min_moment && !incoming.contains(&source.cell.id)
-                })
+                .filter(|s| !incoming.contains(&s.cell.id));
+            let best = missing
+                .clone()
+                .filter(|s| s.co_moment >= min_moment)
                 .max_by(|a, b| {
                     a.co_moment
                         .total_cmp(&b.co_moment)
                         .then_with(|| b.cell.id.cmp(&a.cell.id))
-                })
-            {
-                choices.push((source.co_moment, site.target.id, source.cell.id));
+                });
+            let score = match (self.selection, best) {
+                (FormationSelection::Random { .. }, _) => 0.0,
+                (_, Some(s)) => s.co_moment,
+                (_, None) => continue,
+            };
+            let source = match self.selection {
+                FormationSelection::Random { seed } | FormationSelection::RandomSource { seed } => {
+                    let count = missing.clone().count();
+                    if count == 0 {
+                        continue;
+                    }
+                    let mut rng = DeterministicRng::new(seed ^ site.target.id.get() ^ 0xba3e_1c77);
+                    let index = rng.next_u64() % count as u64;
+                    missing.nth(index as usize)
+                }
+                _ => best,
+            };
+            if let Some(source) = source {
+                choices.push((score, site.target.id, source.cell.id));
             }
         }
-        choices.sort_unstable_by(|a, b| {
-            b.0.total_cmp(&a.0)
-                .then_with(|| a.1.cmp(&b.1))
-                .then_with(|| a.2.cmp(&b.2))
-        });
+        match self.selection {
+            FormationSelection::Random { seed } | FormationSelection::RandomTarget { seed } => {
+                DeterministicRng::new(seed).shuffle(&mut choices);
+            }
+            _ => choices.sort_unstable_by(|a, b| {
+                b.0.total_cmp(&a.0)
+                    .then_with(|| a.1.cmp(&b.1))
+                    .then_with(|| a.2.cmp(&b.2))
+            }),
+        }
         let mut identity = execution
             .edges()
             .synapse_ids()

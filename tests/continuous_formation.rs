@@ -212,3 +212,116 @@ fn independent_recordings_never_link_the_end_to_the_next_start()
     assert_eq!(local.samples(), 0);
     Ok(())
 }
+
+#[test]
+fn separate_centering_removes_between_recording_offsets_and_controls_keep_budgets()
+-> Result<(), Box<dyn std::error::Error>> {
+    use nerva::development::FormationSelection;
+    use std::collections::BTreeSet;
+
+    let [a, b, x, y] = [1, 2, 3, 4].map(NeuronId);
+    let mut graph = Network::new();
+    for id in [a, b, x, y] {
+        graph.add_neuron(Neuron::new(
+            id,
+            Position3D::new(id.get() as f32, 0., 0.),
+            Polarity::Excitatory,
+            None,
+            NeuronConfig::default(),
+            SimTime::ZERO,
+        )?)?;
+    }
+    let lane = IterativeExecution::new_continuous(
+        graph,
+        IterativeConfig::default(),
+        ContinuousParams::default(),
+    )?;
+    let config = ActivityFormationConfig {
+        radius: 5.,
+        candidates_per_target: 2,
+        min_samples: 4,
+        min_covariance: 0.01,
+        max_new_synapses: 2,
+        initial_weight: Weight::new(0.1)?,
+        delay_us: 1,
+    };
+    let mut pooled = ActivityFormation::from_candidates(
+        &lane,
+        [(a, x), (b, x), (a, y), (b, y), (y, y)],
+        config,
+    )?;
+    let mut within = pooled.clone().centered_per_recording();
+    let floor = SynapseId(10);
+    let random = FormationSelection::Random { seed: 3 };
+    for window in [&mut pooled, &mut within] {
+        window.observe_recording(&lane, &vec![vec![0.; 4]; 3])?;
+        assert!(
+            window
+                .clone()
+                .with_selection(random)
+                .plan(&lane, floor, 2)?
+                .is_empty()
+        );
+        window.observe_recording(&lane, &vec![vec![1.; 4]; 3])?;
+    }
+    assert_eq!(pooled.samples(), 4);
+    assert_eq!(within.samples(), 4);
+    assert_eq!(pooled.plan(&lane, floor, 2)?.synapses.len(), 2);
+    assert!(within.plan(&lane, floor, 2)?.is_empty());
+    assert_eq!(
+        within
+            .clone()
+            .with_selection(random)
+            .plan(&lane, floor, 2)?
+            .synapses
+            .len(),
+        2
+    );
+    assert!(
+        within
+            .clone()
+            .with_selection(FormationSelection::RandomSource { seed: 1 })
+            .plan(&lane, floor, 2)?
+            .is_empty()
+    );
+
+    // x follows a, y follows b at half the amplitude.
+    let series = vec![
+        vec![1., 0., 0., 0.],
+        vec![0., 1., 1., 0.],
+        vec![1., 0., 0., 0.5],
+    ];
+    within.clear_window();
+    for _ in 0..2 {
+        within.observe_recording(&lane, &series)?;
+    }
+    let plan = within.plan(&lane, floor, 10)?;
+    assert_eq!(
+        plan.synapses
+            .iter()
+            .map(|s| (s.pre(), s.post()))
+            .collect::<Vec<_>>(),
+        [(a, x), (b, y)]
+    );
+    let mut targets = BTreeSet::new();
+    let mut sources = BTreeSet::new();
+    for seed in 0..32 {
+        let control = |choice| within.clone().with_selection(choice).plan(&lane, floor, 1);
+        let target = control(FormationSelection::RandomTarget { seed })?;
+        let source = control(FormationSelection::RandomSource { seed })?;
+        let both = control(FormationSelection::Random { seed })?;
+        assert_eq!(both, control(FormationSelection::Random { seed })?);
+        assert_eq!(both.synapses.len(), 1);
+        assert_eq!(both.synapses[0].id(), SynapseId(11));
+        let t = &target.synapses[0];
+        let s = &source.synapses[0];
+        assert!([(a, x), (b, y)].contains(&(t.pre(), t.post())));
+        assert_eq!(s.post(), x);
+        assert_eq!(both.synapses[0].post(), t.post());
+        targets.insert(t.post());
+        sources.insert(s.pre());
+    }
+    assert_eq!(targets, BTreeSet::from([x, y]));
+    assert_eq!(sources, BTreeSet::from([a, b]));
+    Ok(())
+}

@@ -146,6 +146,27 @@ vergleichen Live- und aufgezeichnete Daten und zeigen an einem
 Gegenbeispiel, wie bloßes Verketten zweier Folgen fälschlich
 eine neue Verbindung auslösen würde.
 
+Die [Herleitung in Lean](https://github.com/SirGator/NERVA_Math/blob/main/src/NERVA/Development/ActivityFormation.lean)
+beweist für reelle Zahlen die Übereinstimmung der laufenden Schätzung
+mit der zentrierten Summe. Auch ohne einen Übergang zwischen Folgen
+können unterschiedliche Mittelwerte einen zusätzlichen Term bilden.
+`centered_per_recording` startet ein leeres Fenster, in dem nur die
+Kovariation innerhalb der einzelnen Aufzeichnungen zählt. Die Summe
+aller so zentrierten Produkte wird durch die Gesamtzahl der Übergänge
+geteilt. Aufeinanderfolgende Live-Messungen bilden ein Segment.
+
+`FormationSelection` bietet explizite Kontrollen für Entwicklungsversuche.
+Die Voreinstellung `Covariance` verlangt für jede neu gebildete Synapse
+die lokale Mindestevidenz. `Random` zieht zuerst Ziele und je Ziel
+eine fehlende Quelle aus den zulässigen Kandidaten, unabhängig von
+Aktivitäten. `RandomSource` erhält die Rangfolge der Ziele nach ihrer
+besten lokalen Evidenz und zieht dann die jeweilige Quelle zufällig.
+`RandomTarget` mischt nur die Ziele mit ausreichender Evidenz und
+behält je Ziel die Quelle mit der stärksten Kovarianz. Alle Verfahren
+verwenden dieselben räumlichen Grenzen, Mindestbeobachtungszahlen und
+Budgets. Die beiden zufälligen Quellregeln erlauben auch Verbindungen
+ohne eigene Mindestevidenz.
+
 Die Regel schlägt pro Fenster höchstens eine Kante je Ziel und eine
 konfigurierbare Gesamtzahl vor. Token setzt den Vorschlag explizit
 zwischen Entwicklungssitzungen auf dem CPU-Backend um. In der
