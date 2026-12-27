@@ -75,3 +75,27 @@ fn rejected_delivery_leaves_previous_pulses_pending() -> Result<(), Box<dyn std:
     })?;
     Ok(())
 }
+
+#[test]
+fn reset_discards_even_overlapping_pulses_without_reallocating()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut pulse = SparseNeuronPulse::new(&[1., 0.75, 0.5])?;
+    let allocated = pulse.buffer_bytes();
+    for i in [3, 5, 3, 5] {
+        pulse.try_tick(Some((NeuronId(i), 2.)), |_| {
+            Ok::<_, Box<dyn std::error::Error>>(())
+        })?;
+    }
+    pulse.reset();
+    let mut rows = vec![];
+    for input in [None, Some((NeuronId(5), 2.)), None, None, None] {
+        pulse.try_tick(input, |row| -> Result<(), Box<dyn std::error::Error>> {
+            rows.push(row.to_vec());
+            Ok(())
+        })?;
+    }
+    assert!(rows[0].is_empty() && rows[4].is_empty());
+    assert_eq!(rows[1..4], [2., 1.5, 1.].map(|x| vec![(NeuronId(5), x)]));
+    assert_eq!(allocated, pulse.buffer_bytes());
+    Ok(())
+}

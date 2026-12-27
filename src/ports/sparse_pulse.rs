@@ -44,6 +44,14 @@ impl SparseNeuronPulse {
         })
     }
 
+    /// Discard pending stimuli between independent trajectories, keeping
+    /// the impulse response and all reserved storage.
+    pub fn reset(&mut self) {
+        self.history.fill(None);
+        self.row.clear();
+        self.slot = 0;
+    }
+
     /// Deliver the next sparse input row. Overlapping pulses to the same neuron
     /// are added oldest first. A rejected input or delivery leaves pending pulses
     /// and the pulse clock unchanged.
