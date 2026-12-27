@@ -235,3 +235,15 @@ Synapsen. H104 behandelt die spätere Neubildung aus laufender Aktivität.
 ~~~bash
 cargo test --locked --release --lib framework::contacts
 ~~~
+
+## Direkte Ports und gemeinsame Synaptogenese
+
+`ports::TokenPorts` bindet eine geordnete Liste von Eingangs- und Ausgangs-IDs. Die Gruppen sind disjunkt und pro Token ist jeweils eine eigene Zelle reserviert. Für das Ereignismodell liest `read_spike_traces` die abgeklungene Aktivität am Beobachtungszeitpunkt. Für die kontinuierliche Rechnung bleiben die aktuellen Aktivitätszeilen maßgeblich. Dadurch teilen beide Ausführungsarten den Vertrag für die Identitäten und behalten ihre jeweiligen Zeitskalen.
+
+`development::SpikeFormation` liest aus dem tatsächlichen Ereignisgraphen. `sample` verbindet zwei aufeinanderfolgende Messungen zu einer lokalen Beobachtung. `end_recording` trennt unabhängige Episoden und bewahrt die gesammelten Statistiken. Die Zentrierung bezieht sich auf alle gültigen Übergänge. `clear_window` verwirft auch die Statistik. Die Kandidaten, die Aktualisierung der Kovarianz, die Auswahlkontrollen und die Kontaktvorschläge verwenden denselben Code wie `ActivityFormation`. Die Vorbedingung für die Stichprobe ist eine bis zum Messzeitpunkt abgearbeitete Ereigniswarteschlange. Der Beobachter führt selbst keine Simulation aus.
+
+Acht Episoden mit unveränderten Zell-IDs prüfen die Gleichheit der Vorschläge, wenn der kontinuierlichen Auswertung genau die gemessenen Spike-Spuren vorliegen. Eine tonisch aktive Quelle, eine entfernte Quelle, bereits existierende Kanten, ein rückläufiger Zeitstempel und eine entfernte Zelle sind gesonderte Kontrollen. Das prüft die gemeinsame Regel bei gleichen Stichproben. Ein Aufgabenvorteil und identische Trajektorien beider Ausführungen folgen daraus nicht.
+
+~~~bash
+cargo test --locked --release --features development --test continuous_formation --test spike_formation
+~~~

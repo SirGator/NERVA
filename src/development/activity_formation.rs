@@ -1,4 +1,7 @@
 //! Formation of missing incoming contacts from local, lagged activity covariance.
+mod spiking;
+pub use spiking::SpikeFormation;
+
 use super::plan::sources_in_x_range;
 use crate::{
     core::{Network, NeuronId, SimTime, Synapse, SynapseError, SynapseId},
@@ -169,6 +172,27 @@ impl ActivityFormation {
         config: ActivityFormationConfig,
         allowed: Option<BTreeMap<NeuronId, BTreeSet<NeuronId>>>,
     ) -> Result<Self, ActivityFormationError> {
+        if execution.continuous_params().is_none() {
+            return Err(ActivityFormationError::ContinuousExecutionRequired);
+        }
+        Self::bind_graph(
+            execution.network(),
+            |id| execution.edges().row_of(id),
+            execution.state().time(),
+            targets,
+            config,
+            allowed,
+        )
+    }
+
+    fn bind_graph(
+        network: &Network,
+        row_of: impl Fn(NeuronId) -> Option<usize>,
+        now: SimTime,
+        targets: BTreeSet<NeuronId>,
+        config: ActivityFormationConfig,
+        allowed: Option<BTreeMap<NeuronId, BTreeSet<NeuronId>>>,
+    ) -> Result<Self, ActivityFormationError> {
         if !config.radius.is_finite()
             || config.radius <= 0.0
             || config.candidates_per_target == 0
@@ -181,11 +205,6 @@ impl ActivityFormation {
         {
             return Err(ActivityFormationError::InvalidConfig);
         }
-        if execution.continuous_params().is_none() {
-            return Err(ActivityFormationError::ContinuousExecutionRequired);
-        }
-
-        let network = execution.network();
         let mut spatial: Vec<_> = if allowed.is_none() {
             network.neurons().collect()
         } else {
@@ -193,10 +212,7 @@ impl ActivityFormation {
         };
         spatial.sort_unstable_by(|a, b| a.position().x.total_cmp(&b.position().x));
         let bind = |id| {
-            let row = execution
-                .edges()
-                .row_of(id)
-                .ok_or(ActivityFormationError::UnknownCell(id))?;
+            let row = row_of(id).ok_or(ActivityFormationError::UnknownCell(id))?;
             Ok(Cell { id, row })
         };
         let mut sites = Vec::with_capacity(targets.len());
@@ -259,7 +275,7 @@ impl ActivityFormation {
             center_recordings: false,
             segment_start: 0,
             samples: 0,
-            last_time: execution.state().time(),
+            last_time: now,
         })
     }
 
@@ -486,6 +502,17 @@ impl ActivityFormation {
         edge_limit: usize,
     ) -> Result<StructuralPlan, ActivityFormationError> {
         self.check_layout(execution)?;
+        let highest = execution.edges().synapse_ids().last().copied();
+        self.propose(execution.network(), highest, last_synapse_id, edge_limit)
+    }
+
+    fn propose(
+        &self,
+        network: &Network,
+        highest: Option<SynapseId>,
+        last_synapse_id: SynapseId,
+        edge_limit: usize,
+    ) -> Result<StructuralPlan, ActivityFormationError> {
         let mut plan = StructuralPlan::default();
         if self.samples < self.config.min_samples || edge_limit == 0 {
             return Ok(plan);
@@ -494,7 +521,7 @@ impl ActivityFormation {
         let min_moment = self.config.min_covariance * self.samples as f64;
         let mut choices = Vec::new();
         for site in &self.sites {
-            let incoming = incoming_sources(execution.network(), site.target.id);
+            let incoming = incoming_sources(network, site.target.id);
             let mut missing = site
                 .sources
                 .iter()
@@ -538,11 +565,7 @@ impl ActivityFormation {
                     .then_with(|| a.2.cmp(&b.2))
             }),
         }
-        let mut identity = execution
-            .edges()
-            .synapse_ids()
-            .last()
-            .copied()
+        let mut identity = highest
             .unwrap_or(last_synapse_id)
             .max(last_synapse_id)
             .get();
