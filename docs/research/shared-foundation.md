@@ -62,6 +62,15 @@ Laufzeit liefert die Abtastzeitpunkte und entscheidet, wie das
 Signal auf ihre Synapsenspuren wirkt. Token nutzt denselben
 Auslöser im Fast-Strom bei Inferenz und Training.
 
+Die Token-Wiederholungen von H102 reproduzieren Signalwege und
+Relaisversuch bytegenau. Im Matrixexperiment stimmen die
+Qualitätsdaten ohne Laufzeit und Speicherbelegung überein. Der
+Sensory-Regressionsversuch vergleicht die Ankunftszeit, Neuron-ID und
+Amplitude der Eingaben aus einem echten 8×8-Frame mit der Bindung
+über die Bildfasern. Er liest Motoraktivität in Tastenreihenfolge
+und prüft denselben Laufzeitzustand vor und nach der Beobachtung.
+[Sensory-Porttest](https://github.com/SirGator/NERVA_Modell/blob/7c3bf742c6e493880467a5c0b0d3184765061c85/Modell/src/model/arrival_tape_tests.rs#L196)
+
 ## Gemeinsamer Prüfstand
 
 1. **Framework.** Ausbreitung, aktive Pfade und Erhalt der
@@ -85,6 +94,31 @@ zwischen alten Zellen schafft. Die gemeinsame Formalisierung liegt
 in `NERVA.Development.RelayPaths`. Die lineare Acht-Token-Referenz
 bleibt im Token-Teil der Lean-Bibliothek.
 [H102-Messungen](https://github.com/SirGator/Nerva-Token/blob/dfb344161bda1a0b05f3d39af8267eb8447d7a6c/docs/benchmarks/h102.md)
+
+### Erster H104-Übergabetest
+
+Im Drei-Zellen-Graphen bildet die ereignisbasierte M1-Regel anhand
+lokaler Korrelation eine Kante von A nach B. Der
+[Test](../../tests/m1_formation.rs) übernimmt dieselbe Kante über einen
+`StructuralPlan` in einen separaten, bereits aktiven Fast-Graphen.
+Zur gleichen Simulationszeit haben beide Zweige noch die gleiche
+Aktivität und dieselben Port-IDs. Einen Tick später erreicht A den
+Ausgang B mit rund 0,04214. Im festen Kontrollgraphen und beim Reiz
+der Alternativquelle C bleibt B bei null.
+
+Die Kantenauswahl lief in diesem Versuch in der Ereignislaufzeit.
+Für die Kandidatensuche aus Fast-Aktivitäten fehlt noch ein
+gemeinsamer Beobachtungspfad. `refresh_edges` räumt aktuell
+kurzzeitige Kantenspuren ab und startet den internen Schrittzähler
+neu. Der Übergabetest beginnt mit einem kantenlosen Graphen. Vor
+einem Umbau im laufenden Kontext braucht es deshalb zusätzlich
+einen Test, der bestehende Spuren über stabile Kanten-IDs verfolgt.
+
+~~~bash
+cargo test --locked --release --test indexed_ports
+cargo test --locked --release --features development --test m1_formation
+cargo test --locked --release --lib learning::activity_release
+~~~
 
 ## Offene Hypothesen der nächsten Phase
 
