@@ -275,3 +275,68 @@ fn cuda_activity_trajectory_and_adjoint_match_the_live_lane() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "requires NVIDIA driver and NVRTC"]
+fn cuda_activity_stream_matches_full_recording_after_silence_reobservation_and_reset() -> Result<()>
+{
+    use nerva::compute::cuda::CudaActivityStreamConfig;
+    let device = CudaCompute::new(0)?;
+    let lane = graph(&VALUES)?;
+    let sequence: Vec<_> = (0..4096)
+        .map(|t| match (t / 4) % 11 {
+            2 | 3 | 8 => None,
+            n => Some(IDS[n % 4]),
+        })
+        .collect();
+    let spec = CudaActivityInput {
+        periods: sequence.len(),
+        ticks_per_period: 1,
+        drives: &sequence,
+        amplitude: 0.9,
+        observe: &[IDS[2], IDS[0], IDS[3], IDS[1]],
+        release: ActivityReleaseConfig::new(0.65, 1e-5, 0.5, false)?,
+        gate: SynapticWriteGate::new([-0.5, 12., 9., 8.])?,
+        write_scale: 0.65,
+    };
+    let expected = device.record_activity(&lane, spec)?;
+    let mut live = device.activity_stream(
+        &lane,
+        CudaActivityStreamConfig {
+            amplitude: spec.amplitude,
+            observe: spec.observe,
+            release: spec.release,
+            gate: spec.gate,
+            write_scale: spec.write_scale,
+        },
+    )?;
+    let payload = live.device_bytes();
+    for repeat in 0..2 {
+        assert_eq!(live.ticks(), 0);
+        assert_eq!(live.observe()?, vec![0.; 4]);
+        for (index, (&id, reference)) in sequence
+            .iter()
+            .zip(expected.observations().chunks_exact(4))
+            .enumerate()
+        {
+            live.tick(id)?;
+            if repeat == 0 || index + 1 == sequence.len() {
+                assert_eq!(live.observe()?, reference);
+                if repeat == 0 {
+                    assert!(live.tick(Some(NeuronId(49))).is_err());
+                    assert_eq!(live.observe()?, reference);
+                }
+                assert_eq!(live.ticks() as usize, index + 1);
+                assert_eq!(live.device_bytes(), payload);
+            }
+        }
+        live.reset()?;
+    }
+    assert_eq!(lane.outputs(), &[0.; 4]);
+    assert!(lane.synaptic_trace().is_empty());
+    println!(
+        "fixed stream payload {payload} bytes over {} ticks",
+        sequence.len()
+    );
+    Ok(())
+}

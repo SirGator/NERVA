@@ -11,9 +11,13 @@ use cudarc::driver::CudaModule;
 use std::sync::Arc;
 
 mod device;
+mod stream;
+pub use stream::{CudaActivityStream, CudaActivityStreamConfig};
 
 #[derive(Clone)]
 pub(super) struct Kernels {
+    stream_cells: CudaFunction,
+    stream_writes: CudaFunction,
     cells: CudaFunction,
     writes: CudaFunction,
     seeds: CudaFunction,
@@ -30,6 +34,8 @@ impl Kernels {
                 .map_err(|e| failure("activity kernel load", e))
         };
         Ok(Self {
+            stream_cells: kernel("nerva_activity_stream_cells")?,
+            stream_writes: kernel("nerva_activity_stream_writes")?,
             cells: kernel("nerva_activity_cells")?,
             writes: kernel("nerva_activity_writes")?,
             seeds: kernel("nerva_activity_seeds")?,
@@ -84,31 +90,34 @@ struct Shape {
 }
 
 impl Shape {
-    fn new(n: usize, m: usize, spec: CudaActivityInput<'_>) -> Result<Self, ComputeError> {
-        let events = spec.periods;
-        let width = spec.observe.len();
+    fn new(
+        n: usize,
+        m: usize,
+        events: usize,
+        period: usize,
+        drives: usize,
+        width: usize,
+    ) -> Result<Self, ComputeError> {
         if n == 0
             || m == 0
             || events == 0
-            || spec.ticks_per_period == 0
+            || period == 0
             || width == 0
             || width > n
-            || spec.drives.is_empty()
-            || !spec.drives.len().is_multiple_of(events)
+            || drives == 0
+            || !drives.is_multiple_of(events)
         {
             return Err(invalid("invalid activity trajectory shape"));
         }
-        let batch = spec.drives.len() / events;
+        let batch = drives / events;
         let overflow = || invalid("CUDA activity indexing range exceeded");
-        let ticks = events
-            .checked_mul(spec.ticks_per_period)
-            .ok_or_else(overflow)?;
+        let ticks = events.checked_mul(period).ok_or_else(overflow)?;
         // Kernels use 32-bit row/edge work-item indices, 64-bit time offsets,
         // and reserve UINT_MAX for silence and for absent source releases.
         if n.checked_mul(batch).ok_or_else(overflow)? > i32::MAX as usize - 16
             || m.checked_mul(batch).ok_or_else(overflow)? > i32::MAX as usize
             || ticks >= u32::MAX as usize
-            || spec.drives.len() > u32::MAX as usize
+            || drives > u32::MAX as usize
         {
             return Err(overflow());
         }
@@ -119,7 +128,7 @@ impl Shape {
                 .filter(|&v| v <= isize::MAX as usize / 4)
                 .ok_or_else(overflow)
         };
-        let signals = size(spec.drives.len(), width)?;
+        let signals = size(drives, width)?;
         let samples = size(batch * n, ticks + 1)?;
         let traces = size(batch * m, (tick / stride + stride) as usize)?;
         Ok(Self {
@@ -135,7 +144,7 @@ impl Shape {
                 n as u32,
                 m as u32,
                 batch as u32,
-                spec.ticks_per_period as u32,
+                period as u32,
                 events as u32,
                 width as u32,
                 stride,
@@ -149,6 +158,15 @@ impl Shape {
 pub struct CudaActivityTape<'a> {
     backend: &'a CudaCompute,
     shape: Shape,
+    graph: DeviceGraph,
+    outgoing: Index,
+    states: CudaSlice<f32>,
+    origins: CudaSlice<u32>,
+    traces: CudaSlice<f32>,
+    observed: Vec<f32>,
+}
+
+struct DeviceGraph {
     dims: CudaSlice<u32>,
     params: CudaSlice<f32>,
     sources: CudaSlice<u32>,
@@ -156,12 +174,7 @@ pub struct CudaActivityTape<'a> {
     amplitudes: CudaSlice<f32>,
     signs: CudaSlice<f32>,
     incoming: Index,
-    outgoing: Index,
     ports: CudaSlice<u32>,
-    states: CudaSlice<f32>,
-    origins: CudaSlice<u32>,
-    traces: CudaSlice<f32>,
-    observed: Vec<f32>,
 }
 
 struct Index {
@@ -197,7 +210,66 @@ impl CudaCompute {
         spec: CudaActivityInput<'_>,
     ) -> Result<CudaActivityTape<'_>, ComputeError> {
         let edges = lane.edges();
-        let shape = Shape::new(edges.rows(), edges.len(), spec)?;
+        let shape = Shape::new(
+            edges.rows(),
+            edges.len(),
+            spec.periods,
+            spec.ticks_per_period,
+            spec.drives.len(),
+            spec.observe.len(),
+        )?;
+        let row = |id| {
+            edges
+                .row_of(id)
+                .map(|r| r as u32)
+                .ok_or_else(|| invalid("unknown activity port"))
+        };
+        let drives = spec
+            .drives
+            .iter()
+            .map(|id| id.map_or(Ok(u32::MAX), row))
+            .collect::<Result<Vec<_>, _>>()?;
+        let upload = |e| failure("activity tape allocation", e);
+        let mut tape = CudaActivityTape {
+            backend: self,
+            shape,
+            graph: self.activity_graph(
+                lane,
+                shape,
+                CudaActivityStreamConfig {
+                    amplitude: spec.amplitude,
+                    observe: spec.observe,
+                    release: spec.release,
+                    gate: spec.gate,
+                    write_scale: spec.write_scale,
+                },
+            )?,
+            outgoing: self.activity_index(shape.n, edges.sources())?,
+            states: self.stream.alloc_zeros(shape.samples).map_err(upload)?,
+            origins: self.stream.alloc_zeros(shape.samples).map_err(upload)?,
+            traces: self.stream.alloc_zeros(shape.traces).map_err(upload)?,
+            observed: Vec::new(),
+        };
+        tape.record(&drives)?;
+        Ok(tape)
+    }
+
+    fn activity_index(&self, n: usize, rows: &[u32]) -> Result<Index, ComputeError> {
+        let upload = |e| failure("activity index upload", e);
+        let (offsets, order) = ordered_indices(n, rows);
+        Ok(Index {
+            offsets: self.stream.clone_htod(&offsets).map_err(upload)?,
+            edges: self.stream.clone_htod(&order).map_err(upload)?,
+        })
+    }
+
+    fn activity_graph(
+        &self,
+        lane: &IterativeExecution,
+        shape: Shape,
+        spec: CudaActivityStreamConfig<'_>,
+    ) -> Result<DeviceGraph, ComputeError> {
+        let edges = lane.edges();
         let p = lane
             .continuous_params()
             .ok_or_else(|| invalid("activity recording requires continuous cells"))?;
@@ -250,11 +322,6 @@ impl CudaCompute {
                 .map(|r| r as u32)
                 .ok_or_else(|| invalid("unknown activity port"))
         };
-        let drives = spec
-            .drives
-            .iter()
-            .map(|id| id.map_or(Ok(u32::MAX), row))
-            .collect::<Result<Vec<_>, _>>()?;
         let mut ports = vec![u32::MAX; shape.n];
         for (i, &id) in spec.observe.iter().enumerate() {
             let at = &mut ports[row(id)? as usize];
@@ -264,16 +331,7 @@ impl CudaCompute {
             *at = i as u32;
         }
         let upload = |e| failure("activity graph upload", e);
-        let index = |rows| {
-            let (offsets, order) = ordered_indices(shape.n, rows);
-            Ok::<_, ComputeError>(Index {
-                offsets: self.stream.clone_htod(&offsets).map_err(upload)?,
-                edges: self.stream.clone_htod(&order).map_err(upload)?,
-            })
-        };
-        let mut tape = CudaActivityTape {
-            backend: self,
-            shape,
+        Ok(DeviceGraph {
             dims: self.stream.clone_htod(&shape.dims).map_err(upload)?,
             params: self.stream.clone_htod(&params).map_err(upload)?,
             sources: self.stream.clone_htod(edges.sources()).map_err(upload)?,
@@ -283,15 +341,8 @@ impl CudaCompute {
                 .stream
                 .clone_htod(edges.weight_sensitivities())
                 .map_err(upload)?,
-            incoming: index(edges.targets())?,
-            outgoing: index(edges.sources())?,
+            incoming: self.activity_index(shape.n, edges.targets())?,
             ports: self.stream.clone_htod(&ports).map_err(upload)?,
-            states: self.stream.alloc_zeros(shape.samples).map_err(upload)?,
-            origins: self.stream.alloc_zeros(shape.samples).map_err(upload)?,
-            traces: self.stream.alloc_zeros(shape.traces).map_err(upload)?,
-            observed: Vec::new(),
-        };
-        tape.record(&drives)?;
-        Ok(tape)
+        })
     }
 }

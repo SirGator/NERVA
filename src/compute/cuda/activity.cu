@@ -23,6 +23,33 @@ __device__ float gain(const float *p, float e, float z) {
     return logistic(p[5] + p[6]*fabsf(e) + p[7]*fabsf(z) + p[8]*e*z);
 }
 __device__ float slope_abs(float v) { return v == 0.f ? 0.f : copysignf(1.f, v); }
+__device__ float transition(
+    Shape d, const float *p, const unsigned *offset, const unsigned *incoming,
+    const unsigned *src, const float *amp, const float *prev, const float *trace,
+    unsigned j, unsigned input
+) {
+    float sum = -0.f;
+    for (unsigned q=offset[j]; q<offset[j+1]; ++q) {
+        const unsigned k = incoming[q];
+        const float x = prev[src[k]];
+        const float w = logistic(0.5f * x) * amp[k];
+        sum += w * (1.f + trace[k]) * x;
+    }
+    if (input == j) sum += p[0];
+    return tanhf(p[9+d.n+j] * prev[j] + sum + p[9+j]);
+}
+__device__ bool detect(const float *p, float &peak, unsigned &armed, float change) {
+    peak = fmaxf(change, peak * p[1]);
+    const bool release = armed && change <= p[3] * peak;
+    if (release) armed = 0;
+    else if (change > p[2] && change == peak) armed = 1;
+    return release;
+}
+__device__ float update(const float *p, float s, float sign, float a, float y) {
+    const float z = s / (0.001f + fabsf(s));
+    const float raw = gain(p, sign*a*y, z) * (0.225f*sign*a*y);
+    return fminf(0.9f, fmaxf(-0.9f, s + raw*p[4]));
+}
 }
 
 extern "C" __global__ void nerva_activity_cells(
@@ -38,22 +65,10 @@ extern "C" __global__ void nerva_activity_cells(
     const unsigned j = r % d.n, b = r / d.n;
     const unsigned event = b * d.events + (t - 1) / d.period;
     const float old = h[d.row(t-1, r)];
-    float sum = -0.f;
-    for (unsigned q=offset[j]; q<offset[j+1]; ++q) {
-        const unsigned k = incoming[q];
-        const float x = h[d.row(t-1, b*d.n + src[k])];
-        const float w = logistic(0.5f * x) * amp[k];
-        sum += w * (1.f + trace[d.edge(t-1, b*d.m + k)]) * x;
-    }
-    if (input[event] == j) sum += p[0];
-    const float y = tanhf(p[9+d.n+j] * old + sum + p[9+j]);
+    const float y = transition(d, p, offset, incoming, src, amp, h+d.row(t-1, b*d.n),
+        trace+d.edge(t-1, b*d.m), j, input[event]);
     h[d.row(t,r)] = y;
-    const float change = fabsf(y - old);
-    const float high = fmaxf(change, peak[r] * p[1]);
-    peak[r] = high;
-    const bool release = armed[r] && change <= p[3] * high;
-    if (release) armed[r] = 0;
-    else if (change > p[2] && change == high) armed[r] = 1;
+    const bool release = detect(p, peak[r], armed[r], fabsf(y - old));
     origin[d.row(t,r)] = release ? last[r] : none;
     if (release) last[r] = t;
     if (!(t % d.period) && port[j] != none)
@@ -77,9 +92,7 @@ extern "C" __global__ void nerva_activity_writes(
         const unsigned from = origin[d.row(t,i)];
         if (from != none) {
             const float a = h[d.row(from,i)], y = h[d.row(t,j)];
-            const float z = s / (0.001f + fabsf(s));
-            const float raw = gain(p, sign[k]*a*y, z) * (0.225f*sign[k]*a*y);
-            s = fminf(0.9f, fmaxf(-0.9f, s + raw*p[4]));
+            s = update(p, s, sign[k], a, y);
         }
         trace[d.edge(t,e)] = s;
     }
@@ -180,4 +193,35 @@ extern "C" __global__ void nerva_activity_reverse_source(
         dx += delta*amp[k]*z*(1.f+0.5f*x*(1.f-gate));
     }
     adj[d.row(t-1,r)] = dx;
+}
+
+// A live stream reuses two state rows and one trace vector. Store the
+// source value at the last release instead of indexing earlier states.
+extern "C" __global__ void nerva_activity_stream_cells(
+    const unsigned *dims, const float *p, const unsigned *offset, const unsigned *incoming,
+    const unsigned *src, const float *amp, const unsigned *port,
+    const float *trace, const float *prev, float *next, float *held, float *released,
+    float *peak, unsigned *armed, float *readout, unsigned input
+) {
+    using namespace nv_activity;
+    const Shape d(dims);
+    const unsigned j = blockIdx.x * blockDim.x + threadIdx.x;
+    if (j >= d.n) return;
+    const float y = transition(d, p, offset, incoming, src, amp, prev, trace, j, input);
+    next[j] = y;
+    const bool release = detect(p, peak[j], armed[j], fabsf(y - prev[j]));
+    released[j] = release ? held[j] : 0.f;
+    if (release) held[j] = y;
+    if (port[j] != none) readout[port[j]] = y;
+}
+
+extern "C" __global__ void nerva_activity_stream_writes(
+    const unsigned *dims, const float *p, const unsigned *src, const unsigned *dst,
+    const float *sign, const float *next, const float *released, float *trace
+) {
+    const unsigned k = blockIdx.x * blockDim.x + threadIdx.x;
+    if (k >= dims[1]) return;
+    const float a = released[src[k]];
+    if (a != 0.f)
+        trace[k] = nv_activity::update(p, trace[k], sign[k], a, next[dst[k]]);
 }

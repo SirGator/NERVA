@@ -1,0 +1,204 @@
+use super::{
+    ActivityReleaseConfig, ComputeError, CudaCompute, CudaSlice, DeviceGraph, IterativeExecution,
+    NeuronId, Shape, SynapticWriteGate, failure, invalid,
+};
+use cudarc::driver::{LaunchConfig, PushKernelArg};
+
+/// Configuration shared across all steps in an independent stream.
+#[derive(Clone, Copy, Debug)]
+pub struct CudaActivityStreamConfig<'a> {
+    pub amplitude: f32,
+    pub observe: &'a [NeuronId],
+    pub release: ActivityReleaseConfig,
+    pub gate: SynapticWriteGate,
+    pub write_scale: f32,
+}
+
+/// Independent recurrent state on one CUDA stream. The host graph is
+/// borrowed immutably, so weights and stable identities cannot change.
+/// Two activity rows, one synaptic trace vector and source-local detectors
+/// suffice regardless of the number of stimuli. No training tape is kept.
+pub struct CudaActivityStream<'a> {
+    backend: &'a CudaCompute,
+    lane: &'a IterativeExecution,
+    graph: DeviceGraph,
+    previous: CudaSlice<f32>,
+    current: CudaSlice<f32>,
+    peak: CudaSlice<f32>,
+    armed: CudaSlice<u32>,
+    held: CudaSlice<f32>,
+    released: CudaSlice<f32>,
+    trace: CudaSlice<f32>,
+    observed: CudaSlice<f32>,
+    ticks: u64,
+    failed: bool,
+}
+
+impl CudaCompute {
+    /// Start a new independent trajectory from rest. The lane supplies only
+    /// the graph and trained parameters. All live state belongs to the stream.
+    pub fn activity_stream<'a>(
+        &'a self,
+        lane: &'a IterativeExecution,
+        config: CudaActivityStreamConfig<'_>,
+    ) -> Result<CudaActivityStream<'a>, ComputeError> {
+        let n = lane.edges().rows();
+        let m = lane.edges().len();
+        let shape = Shape::new(n, m, 1, 1, 1, config.observe.len())?;
+        let alloc = |e| failure("activity stream allocation", e);
+        Ok(CudaActivityStream {
+            backend: self,
+            lane,
+            graph: self.activity_graph(lane, shape, config)?,
+            previous: self.stream.alloc_zeros(n).map_err(alloc)?,
+            current: self.stream.alloc_zeros(n).map_err(alloc)?,
+            peak: self.stream.alloc_zeros(n).map_err(alloc)?,
+            armed: self.stream.alloc_zeros(n).map_err(alloc)?,
+            held: self.stream.alloc_zeros(n).map_err(alloc)?,
+            released: self.stream.alloc_zeros(n).map_err(alloc)?,
+            trace: self.stream.alloc_zeros(m).map_err(alloc)?,
+            observed: self
+                .stream
+                .alloc_zeros(config.observe.len())
+                .map_err(alloc)?,
+            ticks: 0,
+            failed: false,
+        })
+    }
+}
+
+impl CudaActivityStream<'_> {
+    /// Number of successfully submitted physical steps since the last reset.
+    pub fn ticks(&self) -> u64 {
+        self.ticks
+    }
+
+    /// Array payload bytes on the device, including graph indices and
+    /// coefficients. Driver, compilation, allocation padding and host
+    /// memory are excluded.
+    pub fn device_bytes(&self) -> usize {
+        let g = &self.graph;
+        4 * (g.dims.len()
+            + g.params.len()
+            + g.sources.len()
+            + g.targets.len()
+            + g.amplitudes.len()
+            + g.signs.len()
+            + g.incoming.offsets.len()
+            + g.incoming.edges.len()
+            + g.ports.len()
+            + self.previous.len()
+            + self.current.len()
+            + self.peak.len()
+            + self.armed.len()
+            + self.held.len()
+            + self.released.len()
+            + self.trace.len()
+            + self.observed.len())
+    }
+
+    /// Read the configured cells without a tick or a change to any detector.
+    pub fn observe(&self) -> Result<Vec<f32>, ComputeError> {
+        if self.failed {
+            return Err(invalid("reset the failed activity stream"));
+        }
+        let download = |e| failure("activity stream observation", e);
+        let y = self
+            .backend
+            .stream
+            .clone_dtoh(&self.observed)
+            .map_err(download)?;
+        self.backend.stream.synchronize().map_err(download)?;
+        if y.iter().any(|v| !v.is_finite()) {
+            return Err(invalid("non-finite CUDA stream observation"));
+        }
+        Ok(y)
+    }
+
+    /// Start a new sequence while keeping the same device graph.
+    pub fn reset(&mut self) -> Result<(), ComputeError> {
+        self.failed = true;
+        let stream = &self.backend.stream;
+        let clear = |e| failure("activity stream reset", e);
+        for slot in [
+            &mut self.previous,
+            &mut self.current,
+            &mut self.peak,
+            &mut self.held,
+            &mut self.released,
+            &mut self.trace,
+            &mut self.observed,
+        ] {
+            stream.memset_zeros(slot).map_err(clear)?;
+        }
+        stream.memset_zeros(&mut self.armed).map_err(clear)?;
+        stream.synchronize().map_err(clear)?;
+        self.ticks = 0;
+        self.failed = false;
+        Ok(())
+    }
+
+    /// Submit one step with an optional external stimulus. Kernels and
+    /// observations are ordered on the backend's stream. An unknown ID is
+    /// rejected before either kernel can run.
+    pub fn tick(&mut self, stimulus: Option<NeuronId>) -> Result<(), ComputeError> {
+        if self.failed {
+            return Err(invalid("reset the failed activity stream"));
+        }
+        let tick = self
+            .ticks
+            .checked_add(1)
+            .ok_or_else(|| invalid("activity stream time overflow"))?;
+        let input = match stimulus {
+            None => u32::MAX,
+            Some(id) => self
+                .lane
+                .edges()
+                .row_of(id)
+                .ok_or_else(|| invalid("unknown activity port"))? as u32,
+        };
+        let g = &self.graph;
+        let stream = &self.backend.stream;
+        self.failed = true;
+        let mut cell = stream.launch_builder(&self.backend.activity.stream_cells);
+        cell.arg(&g.dims)
+            .arg(&g.params)
+            .arg(&g.incoming.offsets)
+            .arg(&g.incoming.edges)
+            .arg(&g.sources)
+            .arg(&g.amplitudes)
+            .arg(&g.ports)
+            .arg(&self.trace)
+            .arg(&self.current)
+            .arg(&mut self.previous)
+            .arg(&mut self.held)
+            .arg(&mut self.released)
+            .arg(&mut self.peak)
+            .arg(&mut self.armed)
+            .arg(&mut self.observed)
+            .arg(&input);
+        // SAFETY: Each row reads a disjoint previous state and writes only
+        // its own output, detector and optional unique observation port.
+        unsafe { cell.launch(LaunchConfig::for_num_elems(self.current.len() as u32)) }
+            .map_err(|e| failure("activity stream cells", e))?;
+        let edges = self.trace.len() as u32;
+        let mut write = stream.launch_builder(&self.backend.activity.stream_writes);
+        write
+            .arg(&g.dims)
+            .arg(&g.params)
+            .arg(&g.sources)
+            .arg(&g.targets)
+            .arg(&g.signs)
+            .arg(&self.previous)
+            .arg(&self.released)
+            .arg(&mut self.trace);
+        // SAFETY: All source and target indices come from the validated
+        // edge table. Each thread owns one trace and reads completed cells.
+        unsafe { write.launch(LaunchConfig::for_num_elems(edges)) }
+            .map_err(|e| failure("activity stream writes", e))?;
+        std::mem::swap(&mut self.previous, &mut self.current);
+        self.ticks = tick;
+        self.failed = false;
+        Ok(())
+    }
+}

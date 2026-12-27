@@ -64,3 +64,27 @@ Synapsenspuren 6 · 10⁻⁸. Die 15 Ableitungen pro Versuch weichen höchstens
 die das Freigabemuster ändern, werden verkleinert. Grenzfälle direkt
 an diskreten Entscheidungen bleiben ausgenommen. Aus diesem kleinen
 Test folgt keine Garantie für identische Verläufe in großen Graphen.
+
+## Fortlaufende Inferenz
+
+`CudaCompute::activity_stream` startet eine unabhängige Folge ab Ruhe.
+Jeder Aufruf von `tick` setzt Zellaktivitäten, Detektoren und Synapsen
+auf dem Gerät fort. `observe` liest die Ausgabeneuronen und bewegt die
+Zeit nicht. `reset` löscht nur den kurzfristigen Zustand. Die
+Trainingsaufzeichnung und der Live-Pfad verwenden dieselben Funktionen
+für Übertragung, Zellübergang, Freigabe und Spuränderung. Im Live-Pfad
+bleibt pro Quelle der Wert bei ihrer letzten Freigabe erhalten. Damit
+entfällt der Rückgriff auf frühere Zeilen der Trainingsaufzeichnung.
+
+Der [Stream](../../src/compute/cuda/activity/stream.rs) belegt für
+N Neuronen, E Kanten und V beobachtete Zellen dauerhaft
+4 · (10 N + 6 E + V + 17) Bytes in Gerätearrays. Darin enthalten sind
+auch die Graphindizes, Parameter und Arbeitsfelder. Treiberkontext,
+Programmcode, reservierte Allokatorblöcke und CPU-Speicher sind
+ausgenommen. Die Laufzeit behält keine Liste der Eingaben oder Ausgaben.
+
+Auf dem Testgraphen mit vier Ausgaben sind das 412 Bytes. Im
+4.096-Schritte-Vergleich stimmen die Aktivitätsvektoren der
+Trainingstrajektorie und des Live-Pfads auf derselben GPU exakt
+überein. Nach Neustart liefert ein Durchlauf ohne Zwischenablesungen
+denselben Endwert. Diese Gleichheit betrifft die geprüfte Eingabefolge.

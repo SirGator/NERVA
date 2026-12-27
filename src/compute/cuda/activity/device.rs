@@ -55,11 +55,11 @@ impl CudaActivityTape<'_> {
             .backend
             .stream
             .launch_builder(&self.backend.activity.writes);
-        call.arg(&self.dims)
-            .arg(&self.params)
-            .arg(&self.sources)
-            .arg(&self.targets)
-            .arg(&self.signs)
+        call.arg(&self.graph.dims)
+            .arg(&self.graph.params)
+            .arg(&self.graph.sources)
+            .arg(&self.graph.targets)
+            .arg(&self.graph.signs)
             .arg(&self.states)
             .arg(&self.origins)
             .arg(&mut self.traces)
@@ -84,14 +84,14 @@ impl CudaActivityTape<'_> {
         let mut armed = stream.alloc_zeros::<u32>(n).map_err(staging)?;
         for tick in 1..=s.tick {
             let mut call = stream.launch_builder(&self.backend.activity.cells);
-            call.arg(&self.dims)
-                .arg(&self.params)
-                .arg(&self.incoming.offsets)
-                .arg(&self.incoming.edges)
-                .arg(&self.sources)
-                .arg(&self.amplitudes)
+            call.arg(&self.graph.dims)
+                .arg(&self.graph.params)
+                .arg(&self.graph.incoming.offsets)
+                .arg(&self.graph.incoming.edges)
+                .arg(&self.graph.sources)
+                .arg(&self.graph.amplitudes)
                 .arg(&inputs)
-                .arg(&self.ports)
+                .arg(&self.graph.ports)
                 .arg(&self.traces)
                 .arg(&mut self.states)
                 .arg(&mut self.origins)
@@ -136,8 +136,8 @@ impl CudaActivityTape<'_> {
         let mut dm = stream.alloc_zeros::<f32>(s.batch * s.n).map_err(staging)?;
         let seed_input = stream.clone_htod(seeds).map_err(staging)?;
         let mut call = stream.launch_builder(&kernels.seeds);
-        call.arg(&self.dims)
-            .arg(&self.ports)
+        call.arg(&self.graph.dims)
+            .arg(&self.graph.ports)
             .arg(&seed_input)
             .arg(&mut adj);
         // SAFETY: The validated port mapping is injective within each
@@ -150,11 +150,11 @@ impl CudaActivityTape<'_> {
             }
             let mut write = stream.launch_builder(&kernels.reverse_write);
             write
-                .arg(&self.dims)
-                .arg(&self.params)
-                .arg(&self.sources)
-                .arg(&self.targets)
-                .arg(&self.signs)
+                .arg(&self.graph.dims)
+                .arg(&self.graph.params)
+                .arg(&self.graph.sources)
+                .arg(&self.graph.targets)
+                .arg(&self.graph.signs)
                 .arg(&self.states)
                 .arg(&self.origins)
                 .arg(&self.traces)
@@ -166,10 +166,10 @@ impl CudaActivityTape<'_> {
             unsafe { write.launch(edges) }.map_err(|e| failure("activity write gradient", e))?;
 
             let mut cell = stream.launch_builder(&kernels.reverse_cell);
-            cell.arg(&self.dims)
-                .arg(&self.incoming.offsets)
-                .arg(&self.incoming.edges)
-                .arg(&self.sources)
+            cell.arg(&self.graph.dims)
+                .arg(&self.graph.incoming.offsets)
+                .arg(&self.graph.incoming.edges)
+                .arg(&self.graph.sources)
                 .arg(&self.states)
                 .arg(&self.origins)
                 .arg(&pair)
@@ -183,13 +183,13 @@ impl CudaActivityTape<'_> {
 
             let mut source = stream.launch_builder(&kernels.reverse_source);
             source
-                .arg(&self.dims)
-                .arg(&self.params)
+                .arg(&self.graph.dims)
+                .arg(&self.graph.params)
                 .arg(&self.outgoing.offsets)
                 .arg(&self.outgoing.edges)
-                .arg(&self.targets)
-                .arg(&self.amplitudes)
-                .arg(&self.signs)
+                .arg(&self.graph.targets)
+                .arg(&self.graph.amplitudes)
+                .arg(&self.graph.signs)
                 .arg(&self.states)
                 .arg(&self.origins)
                 .arg(&self.traces)
