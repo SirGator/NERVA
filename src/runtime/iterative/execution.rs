@@ -1231,34 +1231,35 @@ impl IterativeExecution {
     /// New neurons join the reset snapshot with their current state; removed
     /// neurons leave it. The step counter restarts because row indices may have
     /// changed.
+    ///
+    /// Continuous cell and transmission state follow neuron IDs. Traces,
+    /// write depression and receptors survive only for the same synapse ID
+    /// and ordered endpoint IDs. New contacts start at zero. An unused trace
+    /// remains unallocated. To discard history explicitly, use
+    /// [`Self::clear_synaptic_trace`] and [`Self::set_transmission_dynamics`].
     pub fn refresh_edges(&mut self) -> Result<(), IterativeError> {
         let edges =
             EdgeTable::from_network(&self.network, self.config.decay_length, &self.channels)?;
         let outputs = if self.continuous.is_some() {
-            edges
-                .neuron_ids()
-                .iter()
-                .map(|id| {
-                    self.edges
-                        .row_of(*id)
-                        .map_or(0.0, |row| self.state.outputs()[row])
-                })
-                .collect()
+            edges.remap_rows(&self.edges, self.state.outputs())
         } else {
             read_outputs(&self.network, &edges, self.config.readout)
         };
         if self.continuous.is_some_and(|params| params.slow.is_some()) {
-            self.slow = edges
-                .neuron_ids()
-                .iter()
-                .map(|id| self.edges.row_of(*id).map_or(0.0, |row| self.slow[row]))
-                .collect();
+            self.slow = edges.remap_rows(&self.edges, &self.slow);
         }
-        self.clear_synaptic_trace();
+        if !edges.same_layout(&self.edges) {
+            if !self.synaptic_trace.is_empty() {
+                self.synaptic_trace = edges.remap_contacts(&self.edges, &self.synaptic_trace);
+            }
+            if let Some(state) = &mut self.depression {
+                state.values = edges.remap_contacts(&self.edges, &state.values);
+            }
+            if let Some(state) = &mut self.transmission {
+                state.remap(&self.edges, &edges);
+            }
+        }
         self.edges = Arc::new(edges);
-        if let Some(cfg) = self.transmission_dynamics() {
-            self.transmission = Some(TransmissionState::zero(cfg, &self.edges));
-        }
         if self.bias_offsets.keys().any(|id| self.network.neuron(*id).is_none()) {
             Arc::make_mut(&mut self.bias_offsets).retain(|id, _| self.network.neuron(*id).is_some());
         }
@@ -1281,7 +1282,7 @@ impl IterativeExecution {
         Ok(())
     }
 
-    /// Replaces the graph and re-reads the edge table.
+    /// Replaces the graph, preserving contact state as in [`Self::refresh_edges`].
     ///
     /// Surviving neurons keep their dynamical state, new neurons join with
     /// their current state, and the step counter restarts because row indices

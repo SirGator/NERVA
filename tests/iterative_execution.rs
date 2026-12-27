@@ -260,10 +260,114 @@ fn depression_tracks_attempts_recovers_on_silence_and_replays() -> Result<(), It
     assert_eq!(lane.synaptic_trace(), fork.synaptic_trace());
     assert_eq!(lane.write_depression(), fork.write_depression());
     lane.refresh_edges()?;
+    assert_eq!(lane.synaptic_trace(), fork.synaptic_trace());
+    assert_eq!(lane.write_depression(), fork.write_depression());
+    lane.clear_synaptic_trace();
     assert!(lane.write_depression().is_empty());
     assert!(lane.synaptic_trace().is_empty());
     assert!(!fork.write_depression().is_empty());
     assert!(template.spawn(0)?.write_depression().is_empty());
+    Ok(())
+}
+
+#[test]
+fn structural_edits_keep_live_contacts_and_do_not_disturb_unrelated_dynamics()
+-> Result<(), Box<dyn std::error::Error>> {
+    use nerva::{core::continuous::SlowState, runtime::iterative::StructuralPlan};
+
+    let params = ContinuousParams {
+        slow: Some(SlowState {
+            retention: 0.9,
+            input_gain: 0.1,
+            coupling: 0.3,
+        }),
+        ..Default::default()
+    };
+    let mut lane = IterativeExecution::new_continuous(cyclic_network(), config(2), params)?;
+    lane.set_transmission_dynamics(Some(TransmissionDynamics::new([0.25, 1.0, 0.5, 0.0])?))?;
+    lane.set_synaptic_trace_read(true);
+    let gate = SynapticWriteGate::new([0.0; 4])?.with_damping(WriteDamping::Depression);
+    let input = [(NeuronId(1), 0.8), (NeuronId(2), 0.3)];
+    for _ in 0..3 {
+        lane.run_gated_trace(&input, 0.99, gate)?;
+    }
+    let point = lane.continuous_replay_point()?;
+    let mut control = lane.continuous_template()?.spawn_from_replay(&point)?;
+    assert!(control.write_depression().iter().all(|&d| d > 0.0));
+    assert_ne!(control.synaptic_trace()[0], control.synaptic_trace()[1]);
+
+    // Both the original edge indices and the original neuron rows shift.
+    let add = StructuralPlan {
+        neurons: vec![
+            neuron(0, Polarity::Excitatory),
+            neuron(3, Polarity::Excitatory),
+        ],
+        synapses: vec![synapse(0, 0, 3)],
+        ..Default::default()
+    };
+    add.apply(&mut lane)?;
+    assert!(lane.restore_continuous_replay_point(&point).is_err());
+    assert!(add.apply(&mut lane).is_err());
+    assert_eq!(lane.state().time(), control.state().time());
+    assert_eq!(lane.state().step(), 0);
+    assert_eq!(&lane.outputs()[1..3], control.outputs());
+    assert_eq!(&lane.slow_states()[1..3], control.slow_states());
+    assert_eq!(&lane.synaptic_trace()[1..], control.synaptic_trace());
+    assert_eq!(&lane.write_depression()[1..], control.write_depression());
+    assert_eq!(lane.synaptic_trace()[0], 0.0);
+    assert_eq!(lane.write_depression()[0], 0.0);
+
+    // Receptor and modulation history affect this first transition.
+    lane.run_gated_trace(&input, 0.99, gate)?;
+    control.run_gated_trace(&input, 0.99, gate)?;
+    assert_eq!(&lane.outputs()[1..3], control.outputs());
+    assert_eq!(&lane.synaptic_trace()[1..], control.synaptic_trace());
+    assert_eq!(&lane.write_depression()[1..], control.write_depression());
+    StructuralPlan {
+        removed_synapses: vec![SynapseId(0), SynapseId(1)],
+        removed_neurons: vec![NeuronId(0), NeuronId(3)],
+        ..Default::default()
+    }
+    .apply(&mut lane)?;
+    assert_eq!(lane.outputs(), control.outputs());
+    assert_eq!(lane.synaptic_trace(), &control.synaptic_trace()[1..]);
+    assert_eq!(lane.write_depression(), &control.write_depression()[1..]);
+    Ok(())
+}
+
+#[test]
+fn reused_ids_and_recreated_pairs_do_not_inherit_removed_contact_history()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut network = cyclic_network();
+    network.add_neuron(neuron(3, Polarity::Excitatory))?;
+    network.add_synapse(synapse(3, 3, 2))?;
+    let mut lane = IterativeExecution::new_continuous(network, config(1), linear_params())?;
+    lane.set_transmission_dynamics(Some(TransmissionDynamics::new([0.0, 1.0, 0.0, 0.0])?))?;
+    let gate = SynapticWriteGate::new([0.0; 4])?.with_damping(WriteDamping::Depression);
+    let input = [(NeuronId(1), 0.6), (NeuronId(2), 0.4), (NeuronId(3), 0.2)];
+    lane.tick_inference(&input)?;
+    lane.run_gated_trace(&input, 1.0, gate)?;
+    assert!(lane.synaptic_trace().iter().all(|&s| s > 0.0));
+    assert!(lane.write_depression().iter().all(|&d| d > 0.0));
+
+    // ID 1 changes target, ID 2 changes source, ID 3 is retired.
+    let mut replacement = lane.network().clone();
+    for id in 1..=3 {
+        replacement.remove_synapse(SynapseId(id))?;
+    }
+    replacement.add_synapse(synapse(1, 1, 3))?;
+    replacement.add_synapse(synapse(2, 3, 1))?;
+    replacement.add_synapse(synapse(4, 3, 2))?;
+    lane.replace_network(replacement)?;
+    assert_eq!(lane.synaptic_trace(), [0.0; 3]);
+    assert_eq!(lane.write_depression(), [0.0; 3]);
+    // Receptor 2 starts with zero history, so only this tick contributes.
+    let pre = lane.outputs()[2];
+    let post = lane.outputs()[0];
+    let receptor = 0.25 * pre.abs().min(1.0) * (1.0 + post.abs().min(1.0));
+    assert_eq!(lane.step(&[])?.delivered[1], 0.5 * pre * (1.0 + receptor));
+    lane.run_gated_trace(&input, 1.0, gate)?;
+    assert!(lane.write_depression().iter().all(|&d| d > 0.0));
     Ok(())
 }
 
@@ -897,6 +1001,9 @@ fn receptors_accumulate_across_fixed_activity_only_in_history_mode() -> Result<(
         assert_eq!(lane.step(&[])?.delivered[0], first);
         lane.restore_continuous_replay_point(&point)?;
         lane.refresh_edges()?;
+        assert_eq!(lane.step(&[])?.delivered[0], second);
+        lane.reset()?;
+        lane.step(&[(NeuronId(1), 1.0)])?;
         assert_eq!(lane.step(&[])?.delivered[0], first);
     }
     Ok(())

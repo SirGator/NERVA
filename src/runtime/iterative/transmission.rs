@@ -50,6 +50,11 @@ pub(super) struct TransmissionState {
 }
 
 impl TransmissionState {
+    pub(super) fn remap(&mut self, old: &EdgeTable, new: &EdgeTable) {
+        self.rows = new.remap_rows(old, &self.rows);
+        self.receptors = new.remap_contacts(old, &self.receptors);
+    }
+
     pub(super) fn zero(config: TransmissionDynamics, edges: &EdgeTable) -> Box<Self> {
         Box::new(Self {
             config,

@@ -191,10 +191,7 @@ struct QuantizedAmplitudes {
 
 impl PartialEq for EdgeTable {
     fn eq(&self, other: &Self) -> bool {
-        self.neuron_ids == other.neuron_ids
-            && self.sources == other.sources
-            && self.targets == other.targets
-            && self.synapse_ids == other.synapse_ids
+        self.same_layout(other)
             && self.weight_sensitivities == other.weight_sensitivities
             && self.channels == other.channels
             && self.enabled == other.enabled
@@ -205,6 +202,49 @@ impl PartialEq for EdgeTable {
 }
 
 impl EdgeTable {
+    pub(super) fn same_layout(&self, other: &Self) -> bool {
+        self.neuron_ids == other.neuron_ids
+            && self.sources == other.sources
+            && self.targets == other.targets
+            && self.synapse_ids == other.synapse_ids
+    }
+
+    pub(super) fn remap_rows<T: Copy + Default>(&self, old: &Self, values: &[T]) -> Vec<T> {
+        debug_assert_eq!(values.len(), old.rows());
+        if self.neuron_ids == old.neuron_ids {
+            return values.to_vec();
+        }
+        self.neuron_ids
+            .iter()
+            .map(|&id| old.row_of(id).map_or_else(T::default, |row| values[row]))
+            .collect()
+    }
+
+    /// Merge the two sorted ID lists. A reused ID with different endpoints
+    /// denotes a different contact. Dense row indices may have moved too.
+    pub(super) fn remap_contacts(&self, old: &Self, values: &[f32]) -> Vec<f32> {
+        debug_assert_eq!(values.len(), old.len());
+        let endpoints = |table: &Self, edge: usize| {
+            (
+                table.neuron_ids[table.sources[edge] as usize],
+                table.neuron_ids[table.targets[edge] as usize],
+            )
+        };
+        let mut result = vec![0.0; self.len()];
+        let mut prior = 0;
+        for (edge, id) in self.synapse_ids.iter().enumerate() {
+            while prior < old.len() && old.synapse_ids[prior] < *id {
+                prior += 1;
+            }
+            if old.synapse_ids.get(prior) == Some(id)
+                && endpoints(self, edge) == endpoints(old, prior)
+            {
+                result[edge] = values[prior];
+            }
+        }
+        result
+    }
+
     /// Reads the current topology, amplitudes and channels of a graph.
     ///
     /// With `decay_length` the existing distance attenuation is applied;
