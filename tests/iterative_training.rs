@@ -770,6 +770,42 @@ fn budgeted_routing_switches_paths_on_the_same_cycle() {
 }
 
 #[test]
+fn recorded_growth_uses_the_same_birth_time_as_serial_transitions() {
+    use nerva::{core::continuous::ContinuousParams, training::GradientGrowth};
+    let mut lane = IterativeExecution::new_continuous(
+        cyclic_network(),
+        IterativeConfig {
+            step_us: 37,
+            start_time: SimTime::from_micros(81),
+            ..Default::default()
+        },
+        ContinuousParams::default(),
+    )
+    .unwrap();
+    let mut g = Gradients::zeros(2);
+    g.edge_weights_mut().copy_from_slice(&[-0.2, -0.5]);
+    let rule = GradientGrowth {
+        minimum_descent: 0.1,
+        max_neurons: 3,
+        initial_weight: Weight::new(0.05).unwrap(),
+    };
+    let plan = |ticks| rule.plan_after_recording(
+        &lane, &g, NeuronConfig::default(), NeuronId(10), SynapseId(30), ticks,
+    );
+    let device = plan(32).unwrap();
+    assert!(plan(u64::MAX).is_err());
+    assert!(plan(u64::MAX / 37).is_err());
+    assert_eq!(lane.state().time(), SimTime::from_micros(81));
+    for _ in 0..32 {
+        lane.tick_inference(&[]).unwrap();
+    }
+    let serial = rule
+        .plan_after(&lane, &g, NeuronConfig::default(), NeuronId(10), SynapseId(30))
+        .unwrap();
+    assert_eq!(device, serial);
+}
+
+#[test]
 fn negative_weight_gradient_births_a_relay_and_preserves_optimizer_history() {
     use nerva::{core::continuous::ContinuousParams, training::GradientGrowth};
 

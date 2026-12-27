@@ -75,6 +75,29 @@ impl GradientGrowth {
         last_neuron_id: NeuronId,
         last_synapse_id: SynapseId,
     ) -> Result<StructuralPlan, GrowthError> {
+        self.plan_after_recording(
+            execution,
+            gradients,
+            cell,
+            last_neuron_id,
+            last_synapse_id,
+            0,
+        )
+    }
+
+    /// Account for an external recording that did not advance the host lane.
+    /// The timestamp follows the same logical step order as sequential replay.
+    /// For independent examples count every recorded transition, excluding
+    /// resets and the initial state. The live execution remains untouched.
+    pub fn plan_after_recording(
+        self,
+        execution: &IterativeExecution,
+        gradients: &Gradients,
+        cell: NeuronConfig,
+        last_neuron_id: NeuronId,
+        last_synapse_id: SynapseId,
+        recorded_steps: u64,
+    ) -> Result<StructuralPlan, GrowthError> {
         if !self.minimum_descent.is_finite()
             || self.minimum_descent < 0.0
             || self.initial_weight.get() <= 0.0
@@ -136,13 +159,17 @@ impl GradientGrowth {
         let midpoint = |left, right| (f64::from(left) * 0.5 + f64::from(right) * 0.5) as f32;
         let a = from.position();
         let b = to.position();
+        let birth = recorded_steps
+            .checked_mul(execution.config().step_us)
+            .and_then(|elapsed| execution.state().time().checked_add_us(elapsed))
+            .ok_or(GrowthError::InvalidBirth)?;
         let relay = Neuron::new(
             relay_id,
             Position3D::new(midpoint(a.x, b.x), midpoint(a.y, b.y), midpoint(a.z, b.z)),
             Polarity::Excitatory,
             None,
             cell,
-            execution.state().time(),
+            birth,
         )
         .map_err(|_| GrowthError::InvalidBirth)?;
 
