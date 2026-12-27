@@ -584,26 +584,49 @@ impl ContinuousExecutionTemplate {
 impl IterativeExecution {
     /// Builds an execution from a graph and a validated configuration.
     pub fn new(network: Network, config: IterativeConfig) -> Result<Self, IterativeError> {
+        Self::build(network, config, None)
+    }
+
+    /// Builds a continuous execution over the same graph with zero initial activity.
+    pub fn new_continuous(
+        network: Network,
+        config: IterativeConfig,
+        params: ContinuousParams,
+    ) -> Result<Self, IterativeError> {
+        Self::build(network, config, Some(params))
+    }
+
+    fn build(
+        network: Network,
+        config: IterativeConfig,
+        continuous: Option<ContinuousParams>,
+    ) -> Result<Self, IterativeError> {
         config.validate()?;
         let channels = BTreeMap::new();
         let edges = EdgeTable::from_network(&network, config.decay_length, &channels)?;
         let controller = HaltingController::new(config.halting)?;
-        let snapshot = network
-            .neurons()
-            .map(|neuron| (neuron.id(), neuron.numerical_state()))
-            .collect();
-        let outputs = read_outputs(&network, &edges, config.readout);
+        // Continuous cells reset from their parameterization and never restore
+        // the spiking membrane snapshot. Keep only the relevant initial state.
+        let (snapshot, outputs, slow) = if let Some(params) = continuous {
+            Self::validate_continuous(params)?;
+            let slow = if params.slow.is_some() { vec![0.0; edges.rows()] } else { Vec::new() };
+            (BTreeMap::new(), vec![0.0; edges.rows()], slow)
+        } else {
+            let snapshot = network.neurons()
+                .map(|neuron| (neuron.id(), neuron.numerical_state()))
+                .collect();
+            (snapshot, read_outputs(&network, &edges, config.readout), Vec::new())
+        };
         let gates = edges.gates(&config.routing, &outputs);
-        let mut state = StepState::new(config.start_time, edges.rows(), edges.len());
-        state.reset(config.start_time, outputs, gates);
+        let state = StepState::at_run_start(config.start_time, outputs, gates);
 
         Ok(Self {
             network: Arc::new(network),
-            continuous: None,
+            continuous,
             bias_offsets: Arc::default(),
             memory_offsets: Arc::default(),
             slow_retention_offsets: Arc::default(),
-            slow: Vec::new(),
+            slow,
             synaptic_trace: Vec::new(),
             depression: None,
             trace_read: false,
@@ -619,19 +642,6 @@ impl IterativeExecution {
             snapshot,
             scorer: None,
         })
-    }
-
-    /// Builds a continuous execution over the same graph with zero initial activity.
-    pub fn new_continuous(
-        network: Network,
-        config: IterativeConfig,
-        params: ContinuousParams,
-    ) -> Result<Self, IterativeError> {
-        let mut execution = Self::new(network, config)?;
-        Self::validate_continuous(params)?;
-        execution.continuous = Some(params);
-        execution.reset()?;
-        Ok(execution)
     }
 
     /// Captures the current immutable graph for reuse by independent lanes.
@@ -1228,9 +1238,9 @@ impl IterativeExecution {
 
     /// Re-reads topology, amplitudes and observation after a graph change.
     ///
-    /// New neurons join the reset snapshot with their current state; removed
-    /// neurons leave it. The step counter restarts because row indices may have
-    /// changed.
+    /// In spiking mode new neurons join the reset snapshot with their current
+    /// state and removed neurons leave it. The step counter restarts because
+    /// row indices may have changed.
     ///
     /// Continuous cell and transmission state follow neuron IDs. Traces,
     /// write depression and receptors survive only for the same synapse ID
@@ -1269,13 +1279,15 @@ impl IterativeExecution {
         if self.slow_retention_offsets.keys().any(|id| self.network.neuron(*id).is_none()) {
             Arc::make_mut(&mut self.slow_retention_offsets).retain(|id, _| self.network.neuron(*id).is_some());
         }
-        self.snapshot
-            .retain(|id, _| self.network.neuron(*id).is_some());
-        for neuron in self.network.neurons() {
-            let id = neuron.id();
+        if self.continuous.is_none() {
             self.snapshot
-                .entry(id)
-                .or_insert_with(|| neuron.numerical_state());
+                .retain(|id, _| self.network.neuron(*id).is_some());
+            for neuron in self.network.neurons() {
+                let id = neuron.id();
+                self.snapshot
+                    .entry(id)
+                    .or_insert_with(|| neuron.numerical_state());
+            }
         }
         let gates = self.edges.gates(&self.config.routing, &outputs);
         self.state.reset(self.state.time(), outputs, gates);
