@@ -1,0 +1,105 @@
+# Gemeinsame Grundlage für NERVA Token und NERVA Sensory
+
+NERVA Framework stellt Graph, Zell- und Synapsendynamik, Anschlüsse,
+Lernregeln und Entwicklungsmechanismen bereit. Token und Sensory
+besitzen jeweils ihre eigenen Netzwerke, trainierten Parameter,
+Zeitachsen und Laufzeitzustände. Token verwendet die direkte
+autoregressive Ausgabe und das dreiphasige Training. Sensory verwendet
+die Kopplung an seine Umwelt und konfiguriert lokales Lernen auch im
+Betrieb. NERVA Math beschreibt gemeinsame Eigenschaften mit den
+jeweiligen mathematischen Voraussetzungen.
+
+Dieser Stand ergänzt den [Framework-Entwicklungsplan](../framework-roadmap.md)
+und das [Mechanismen-Inventar](../framework-2-inventory.md).
+Der [Evidenzindex H70–H102](token-evidence-transfer.md) verknüpft die
+Versuche und ihre Grenzen mit möglichen Übertragungen.
+
+## Bestand und Integrationsgrenzen
+
+| Bereich | Aktuelle Grundlage | Nächste Integrationsfrage |
+|---|---|---|
+| Graph und Laufzeit | Ein gemeinsamer `Network`-Typ. Sensory nutzt die ereignisbasierte `Simulation`, Token die kontinuierliche `IterativeExecution`. | Messgrößen für beide Zeitmodelle definieren und Graphänderungen jeweils am vorgesehenen Laufzeitrand anwenden. |
+| Ein- und Ausgabe | Sensory verwendet `roots`, `nerves::Mapping` und zeitgestempelte Geräteereignisse. Token bindet feste Ein- und Ausgabezellen. | Die gemeinsame direkte Neuronenzuordnung ist verfügbar. Eine Token-Schnittstelle für den normalen Sensory-Betrieb braucht ein Vokabular und eine sensorische Aufgabe. |
+| Neuronale und synaptische Zustände | Zellübergänge, kurzzeitige synaptische Prozesse und der lokale Auslöser aus H82 liegen im Framework. Sensory betreibt lokale Spike-Regeln. | Gemeinsame Schreibregeln anhand ihrer Eingangszustände, Zeitkonventionen und Ablationen vergleichen. |
+| Plastizität und Regulation | Sensory schaltet Lernen, Entwicklung und Homöostase konfigurierbar. Token verwendet `PhaseScheduler`, lokales Oja und BPTT. | Unabhängig steuerbare Kurzzeitspuren, Langzeitgewichte, Zellparameter, Struktur und regionale Entwicklung überprüfen. |
+| Regionen | `system::Region`, `NeuralSpace` und räumliche Felder besitzen überlappende Einflüsse und lokale Parameter. Sensory verwendet im Modell zusätzlich räumliche `AreaField`-Profile. Der direkte Token-Graph weist Ports und Innenzellen zu. | Vorhandene räumliche Mechanismen auf einen vergleichbaren Graphen anwenden und die Spezialisierung bei gleichen Budgets messen. |
+| Synaptogenese | `development::DevelopmentPlan` bildet in der Ereignislaufzeit tatsächlich fehlende Kanten. Sensory verwendet lokale Kandidaten dafür. Der direkte Tokenpfad verwendet Gradienten für Relais und Pruning. | Aktivitäts- und Korrelationsbelege in Fast definieren und prüfen, ob der bestehende Kandidatenmechanismus daraus neue Kanten finden kann. |
+| Backend und Skalierung | Die Modelle teilen Rust-Bausteine. Continuous-CUDA unterstützt ausgewählte Fast-Pfade. Die Ereignisausführung und GPU-Vorhersage haben verschiedene Abdeckungen. | CPU/GPU-Parität für jeden übertragenen Mechanismus belegen. H101 liefert einen kurzen Lauf bei einer Million Zellen und 32.768 Tokens. Vollständiges Training und Sprachqualität bleiben offene Messungen. |
+
+Der tatsächliche Sensory-Modellcode liegt derzeit in
+[`NERVA_Modell/Modell`](https://github.com/SirGator/NERVA_Modell/tree/main/Modell).
+`Nerva-Token` enthält Tokenizer, Datensätze, Sprachverlust und
+Generierung. Die Arbeitskopien binden beide dasselbe Rust-Framework
+als Pfadabhängigkeit ein.
+
+## Erste gemeinsame Schnittstelle
+
+[`ports::validate_indexed_neuron_ports`](../../src/ports/indexed_neurons.rs)
+prüft, ob die beiden geordneten Listen auf lebende, paarweise
+verschiedene Neuronen zeigen. Eine Eingabe liefert genau eine
+`(NeuronId, Amplitude)`. Für kontinuierliche Beobachtungen
+löst die Ausführung diese Identitäten auf die aktuelle Zeilenlage
+auf. Die passive Ausgabe liest die so ausgewählten Aktivitäten.
+Bei Strukturänderungen kann sich die Zeilenlage ändern.
+Die Bindung über die stabile Neuron-ID bleibt gültig, solange
+die Portzelle im Graphen erhalten ist.
+
+[`ports::SparseNeuronPulse`](../../src/ports/sparse_pulse.rs) überlagert
+zeitlich begrenzte Reize in fester Reihenfolge und hat Speicherbedarf
+pro Kernellänge. Das Tokenmodell verwendet die gemeinsame Bindung,
+Beobachtung und Reizüberlagerung. Die Gewichte des neuronalen
+Graphen bestimmen die interne Verarbeitung. Temperatur,
+Tokenwahrscheinlichkeiten und die Auswahl der Ausgabe bleiben
+Teil des Sprachmodells. In Sensory können motorische Spikes
+weiterhin über die zeitgestempelten Wurzeln und Nervenfasern
+beobachtet werden.
+
+Der [H82-Auslöser](../../src/learning/activity_release.rs) erhält
+pro Quellzelle die Größe der Aktivitätsänderung. Nach einer
+qualifizierenden Änderung signalisiert er die Freigabe, sobald
+die Änderung einen relativen Schwellenwert unterschreitet. Die
+Laufzeit liefert die Abtastzeitpunkte und entscheidet, wie das
+Signal auf ihre Synapsenspuren wirkt. Token nutzt denselben
+Auslöser im Fast-Strom bei Inferenz und Training.
+
+## Gemeinsamer Prüfstand
+
+1. **Framework.** Ausbreitung, aktive Pfade und Erhalt der
+   Portidentitäten mit einem kleinen Graphen und kontrollierten
+   Änderungen prüfen. Für H104 fehlen zu Beginn die Kanten zwischen
+   dem getriebenen und dem auszulesenden Teil. Eine feste Topologie,
+   Relaiswachstum und echte Kantenbildung erhalten vergleichbare
+   Kantenbudgets. Messwerte sind neue erreichbare Paare und die
+   gemessene Wirkung auf die Ausgänge.
+2. **Token und Sensory.** Dieselben Voraussetzungen für den
+   Mechanismus getrennt in einem Sprachtest und einem sensorischen
+   Wahrnehmungs- oder Handlungstest herstellen. Das Verhalten
+   beim Erlernen neuer Zuordnungen und der Erhalt alter Zuordnungen
+   werden jeweils getrennt gemessen.
+3. **Skalierung.** Erst nach der funktionalen Kontrolle Graphgröße,
+   externe Ein-/Ausgangsbreite und Zeitbudget vergrößern. Laufzeit,
+   Spitzenbelegung und Qualitätsverlauf zusammen archivieren.
+
+H102 belegt, dass die aktuelle Relaisregel keine neue Erreichbarkeit
+zwischen alten Zellen schafft. Die gemeinsame Formalisierung liegt
+in `NERVA.Development.RelayPaths`. Die lineare Acht-Token-Referenz
+bleibt im Token-Teil der Lean-Bibliothek.
+[H102-Messungen](https://github.com/SirGator/Nerva-Token/blob/dfb344161bda1a0b05f3d39af8267eb8447d7a6c/docs/benchmarks/h102.md)
+
+## Offene Hypothesen der nächsten Phase
+
+| ID | Zu prüfende Frage |
+|---|---|
+| H103 | Fördern gemeinsame Regionenmechanismen funktionale Spezialisierung? |
+| H104 | Schafft lokale oder gradientengestützte Synaptogenese neue wirksame Pfade zwischen bestehenden Neuronen? |
+| H105 | Verbessert regionsübergreifende Plastizität die Informationsverteilung? |
+| H106 | Verbessert adaptive Verarbeitungstiefe die Signalnutzung bei gleichem Rechenbudget? |
+| H107 | Verbessern Hemmung und Homöostase die kontextabhängige Auswahl bei dominanten Ausgängen? |
+| H108 | Benötigt hochplastische Entwicklung weniger Daten als eine feste Topologie? |
+| H109 | Erhält Konsolidierung Fähigkeiten nach strukturellen Eingriffen? |
+| H110 | Tragen dieselben Plastizitätsmechanismen in beiden Modellen zum Aufgabenlernen bei? |
+| H111 | Kann Sensory Token mit sensorischen Erfahrungen verknüpfen? |
+| H112 | Verbessern multimodale Erfahrungen den Transfer auf neue abstrakte Begriffe? |
+| H113 | Bilden sich funktionale Spezialisierungen durch lokale Wechselwirkungen? |
+| H114 | Erhält die gemeinsame Architektur bei einer Million Zellen ihre gemessenen Eigenschaften? |
+| H115 | Ermöglichen unterschiedliche Plastizitätsprofile eine Spezialisierung auf derselben neuronalen Grundlage? |

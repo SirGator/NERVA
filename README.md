@@ -10,6 +10,8 @@ simulation tick, backpropagation, global loss, or reward signal.
 
 [Framework-Entwicklungsplan für NERVA Sensory und NERVA Token](docs/framework-roadmap.md)
 
+[Gemeinsame Mechanismen, Port-Schnittstelle und Forschungsstand](docs/research/shared-foundation.md)
+
 [Intrinsic Motivation](docs/intrinsic-motivation.md) tracks experiments on novelty,
 habituation and the choice of what to explore.
 

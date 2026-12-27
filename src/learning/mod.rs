@@ -4,6 +4,8 @@
 //! event timestamps. It has no dependency on environments, roots, metrics, or
 //! a global objective.
 
+/// Activity-dependent local release timing without a particular backend.
+pub mod activity_release;
 /// Shared coincidence gates for neighboring activity.
 pub mod adjacent;
 /// Optional local confirmation of delayed afferent arrivals.
@@ -39,6 +41,7 @@ pub mod utility;
 /// Opt-in compensated publication of synaptic learning mass.
 pub mod weight_update;
 
+pub use activity_release::{ActivityReleaseConfig, ActivityReleaseDetector, ActivityReleaseSample};
 pub use adjacent::AdjacentContacts;
 pub use arrival_confirmation::{ArrivalConfirmationConfig, ArrivalConfirmationSite};
 pub use bounds::{WeightBounds, WeightBoundsError};

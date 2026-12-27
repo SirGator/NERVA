@@ -73,6 +73,8 @@ pub mod math;
 pub mod nerves;
 /// Local chemical volume transmission and heterogeneous receptor responses.
 pub mod neuromodulation;
+/// Fixed neuron bindings, sparse input pulses and passive graph observations.
+pub mod ports;
 /// Policy-free identities, values, geometry, and exact simulation time.
 pub mod primitives;
 mod rng;
