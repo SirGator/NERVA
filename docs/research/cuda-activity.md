@@ -116,3 +116,22 @@ Die drei Varianten enthalten alle plastischen Kanten oder jeweils
 eine eingefrorene erregende bzw. hemmende Kante. Die resultierenden
 FP32-Gewichte stimmen exakt überein. Mit und ohne lokale Summen liefert
 der GPU-Rückwärtslauf identische Gradienten für alle drei Parametergruppen.
+
+## Eingriff zwischen zwei Reizen
+
+Für kontrollierte Experimente im selben laufenden Graphen stehen
+zwei getrennte Eingriffe zur Verfügung. Beide lassen die physische
+Schrittzahl, die Zellparameter und die Grundgewichte unverändert.
+
+* `clear_synaptic_trace` löscht nur die kurzfristigen Kantenzustände.
+  Zellen und lokale Detektoren behalten ihre Vorgeschichte. Die letzte
+  Beobachtung bleibt unverändert. Spätere Schritte dürfen erneut schreiben.
+* `reset_activity_keep_trace` löscht die Zellaktivitäten, die
+  Beobachtung und die lokalen Zustände der Freigabedetektoren.
+  Die synaptische Spur bleibt erhalten.
+
+Beide Eingriffe zusammen liefern in der Testfolge nach 256 Schritten
+und 16 weiteren Reizen die gleichen beobachteten Werte wie ein
+unabhängiger Start mit diesen 16 Reizen. Jeder einzelne Eingriff ist
+von der gemeinsamen Löschung unterscheidbar. Bei einem fehlgeschlagenen
+Stream ist weiterhin ein vollständiges `reset` erforderlich.

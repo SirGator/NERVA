@@ -336,6 +336,33 @@ fn cuda_activity_stream_matches_full_recording_after_silence_reobservation_and_r
         }
         live.reset()?;
     }
+    // Intervene on the two state families independently between pulses.
+    let mut replies = Vec::new();
+    for (cells, traces) in [(false, false), (true, false), (false, true), (true, true)] {
+        live.reset()?;
+        for &id in &sequence[..256] {
+            live.tick(id)?;
+        }
+        let current = live.observe()?;
+        if traces {
+            live.clear_synaptic_trace()?;
+            assert_eq!(live.observe()?, current);
+        }
+        if cells {
+            live.reset_activity_keep_trace()?;
+            assert_eq!(live.observe()?, vec![0.; 4]);
+        }
+        assert_eq!(live.ticks(), 256);
+        assert_eq!(live.device_bytes(), payload);
+        for &id in &sequence[..16] {
+            live.tick(id)?;
+        }
+        replies.push(live.observe()?);
+    }
+    assert_eq!(replies[3], expected.observations()[60..64]);
+    assert_ne!(replies[1], replies[3]);
+    assert_ne!(replies[0], replies[2]);
+    assert_ne!(replies[2], replies[3]);
     assert_eq!(lane.outputs(), &[0.; 4]);
     assert!(lane.synaptic_trace().is_empty());
     println!(

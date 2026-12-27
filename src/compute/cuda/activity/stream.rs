@@ -117,23 +117,47 @@ impl CudaActivityStream<'_> {
 
     /// Start a new sequence while keeping the same device graph.
     pub fn reset(&mut self) -> Result<(), ComputeError> {
+        self.clear_state(true, true)?;
+        self.ticks = 0;
+        Ok(())
+    }
+
+    /// Diagnostic intervention at the current clock. Clear cellular
+    /// activity and release detectors, retaining the synaptic traces.
+    pub fn reset_activity_keep_trace(&mut self) -> Result<(), ComputeError> {
+        self.clear_state(true, false)
+    }
+
+    /// Clear only the synaptic traces. The latest observations and release
+    /// detector histories remain available and no physical tick is taken.
+    pub fn clear_synaptic_trace(&mut self) -> Result<(), ComputeError> {
+        self.clear_state(false, true)
+    }
+
+    fn clear_state(&mut self, cells: bool, traces: bool) -> Result<(), ComputeError> {
+        if self.failed && !(cells && traces) {
+            return Err(invalid("reset the failed activity stream"));
+        }
         self.failed = true;
         let stream = &self.backend.stream;
         let clear = |e| failure("activity stream reset", e);
-        for slot in [
-            &mut self.previous,
-            &mut self.current,
-            &mut self.peak,
-            &mut self.held,
-            &mut self.released,
-            &mut self.trace,
-            &mut self.observed,
-        ] {
-            stream.memset_zeros(slot).map_err(clear)?;
+        if cells {
+            for slot in [
+                &mut self.previous,
+                &mut self.current,
+                &mut self.peak,
+                &mut self.held,
+                &mut self.released,
+                &mut self.observed,
+            ] {
+                stream.memset_zeros(slot).map_err(clear)?;
+            }
+            stream.memset_zeros(&mut self.armed).map_err(clear)?;
         }
-        stream.memset_zeros(&mut self.armed).map_err(clear)?;
+        if traces {
+            stream.memset_zeros(&mut self.trace).map_err(clear)?;
+        }
         stream.synchronize().map_err(clear)?;
-        self.ticks = 0;
         self.failed = false;
         Ok(())
     }
