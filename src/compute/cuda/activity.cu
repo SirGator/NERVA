@@ -98,6 +98,30 @@ extern "C" __global__ void nerva_activity_writes(
     }
 }
 
+// A single owner visits all transitions of each edge in sample order.
+// The activity recorder accepts only signed, unattenuated FP32 amplitudes.
+// Use the fixed magnitude and soft source gate, without the temporary trace.
+extern "C" __global__ void nerva_activity_oja(
+    const unsigned *dims, const unsigned *src, const unsigned *dst,
+    const float *amp, const float *sign, const float *h, double *sums
+) {
+    using namespace nv_activity;
+    const Shape d(dims);
+    const unsigned k = blockIdx.x * blockDim.x + threadIdx.x;
+    if (k >= d.m) return;
+    const double weight = fabsf(amp[k]), sensitivity = sign[k];
+    double total = 0.0;
+    for (unsigned b=0; b<d.batch; ++b) {
+        const unsigned i = b*d.n + src[k], j = b*d.n + dst[k];
+        for (unsigned t=0; t<d.events*d.period; ++t) {
+            const float x = h[d.row(t,i)];
+            const double gate = logistic(0.5f*x), y = h[d.row(t+1,j)];
+            total += gate*y*(sensitivity*x - weight*y);
+        }
+    }
+    sums[k] = total;
+}
+
 // Seeds start in an otherwise empty adjoint tape. A release can point
 // to a much earlier port observation, whose seed must already be present.
 extern "C" __global__ void nerva_activity_seeds(

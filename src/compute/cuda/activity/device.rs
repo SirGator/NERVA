@@ -114,6 +114,27 @@ impl CudaActivityTape<'_> {
         Ok(())
     }
 
+    pub(super) fn oja_sums(&self) -> Result<Vec<f64>, ComputeError> {
+        let stream = &self.backend.stream;
+        let staging = |e| failure("activity Oja buffers", e);
+        let mut sums = stream.alloc_zeros::<f64>(self.shape.m).map_err(staging)?;
+        let mut call = stream.launch_builder(&self.backend.activity.oja);
+        call.arg(&self.graph.dims)
+            .arg(&self.graph.sources)
+            .arg(&self.graph.targets)
+            .arg(&self.graph.amplitudes)
+            .arg(&self.graph.signs)
+            .arg(&self.states)
+            .arg(&mut sums);
+        // SAFETY: Each edge owns one f64 and reads only completed rows within
+        // the validated sample and tick dimensions. The tape stays immutable.
+        unsafe { call.launch(LaunchConfig::for_num_elems(self.shape.m as u32)) }
+            .map_err(|e| failure("activity Oja sums", e))?;
+        let result = stream.clone_dtoh(&sums).map_err(staging)?;
+        stream.synchronize().map_err(staging)?;
+        Ok(result)
+    }
+
     /// Reverse through the recurrent trajectory and trace reads and writes.
     /// The discrete release pattern is fixed. The seed shape and order are
     /// those of [Self::observations]. This consumes the replay scratch.

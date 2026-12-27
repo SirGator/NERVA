@@ -20,6 +20,7 @@ pub(super) struct Kernels {
     stream_writes: CudaFunction,
     cells: CudaFunction,
     writes: CudaFunction,
+    oja: CudaFunction,
     seeds: CudaFunction,
     reverse_write: CudaFunction,
     reverse_cell: CudaFunction,
@@ -38,6 +39,7 @@ impl Kernels {
             stream_writes: kernel("nerva_activity_stream_writes")?,
             cells: kernel("nerva_activity_cells")?,
             writes: kernel("nerva_activity_writes")?,
+            oja: kernel("nerva_activity_oja")?,
             seeds: kernel("nerva_activity_seeds")?,
             reverse_write: kernel("nerva_activity_reverse_write")?,
             reverse_cell: kernel("nerva_activity_reverse_cell")?,
@@ -252,6 +254,26 @@ impl CudaCompute {
         };
         tape.record(&drives)?;
         Ok(tape)
+    }
+
+    /// Compute the same gate-aware local Oja sums as the CPU training tape.
+    /// Each recording starts at rest. Only the edge sums return to the host.
+    /// The caller can still backpropagate through the original recording.
+    pub fn record_activity_with_oja(
+        &self,
+        lane: &IterativeExecution,
+        spec: CudaActivityInput<'_>,
+        rule: crate::training::LocalOja,
+    ) -> Result<(CudaActivityTape<'_>, crate::training::LocalUpdates), ComputeError> {
+        let local = crate::training::LocalUpdates::new(rule, lane)
+            .map_err(|_| invalid("invalid local learning rate or edge layout"))?;
+        let tape = self.record_activity(lane, spec)?;
+        let sums = tape.oja_sums()?;
+        let steps = tape.shape.tick as usize * tape.shape.batch;
+        let local = local
+            .with_recorded_sums(sums, steps)
+            .map_err(|_| invalid("invalid CUDA activity learning signals"))?;
+        Ok((tape, local))
     }
 
     fn activity_index(&self, n: usize, rows: &[u32]) -> Result<Index, ComputeError> {

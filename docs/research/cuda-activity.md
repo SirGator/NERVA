@@ -88,3 +88,31 @@ Auf dem Testgraphen mit vier Ausgaben sind das 412 Bytes. Im
 Trainingstrajektorie und des Live-Pfads auf derselben GPU exakt
 überein. Nach Neustart liefert ein Durchlauf ohne Zwischenablesungen
 denselben Endwert. Diese Gleichheit betrifft die geprüfte Eingabefolge.
+
+## Lokales Lernen aus derselben Trajektorie
+
+`CudaCompute::record_activity_with_oja` berechnet zusätzlich für jede Kante
+die Summe der lokalen Oja-Beiträge auf der GPU. Für die Aktivität x
+der Quelle vor dem Übergang, die Aktivität y des Ziels danach, die
+Polarität p und den anfänglichen Gewichtsbetrag w lautet der Beitrag
+
+```text
+sigmoid(0,5 x) · y · (p x − w y).
+```
+
+Der Kernel summiert in FP64 erst alle Schritte einer Folge und dann die
+nächste Folge. Für B Folgen, T Schritte und E Synapsen werden E Summen
+zurückübertragen. Der vorhandene CPU-Optimierer berücksichtigt die
+Plastizität der jeweiligen Verbindung und mittelt über B · T Übergänge.
+Die Gewichte bleiben während der Aufzeichnung konstant. Neue
+Verbindungen können anschließend über `ActivityFormation::observe_batch`
+aus den Aktivitäten in der Reihenfolge Zeit, Folge, Zelle entstehen.
+Dieser optionale Schritt benötigt eine Kopie der Zellaktivitäten auf
+dem Host. Jede Folge behält ihren eigenen Anfangszustand.
+
+Der obige GPU-Test vergleicht auf zwei Folgen zu je zwölf Schritten
+die lokale Änderung mit der CPU-Formel auf denselben Zellzuständen.
+Die drei Varianten enthalten alle plastischen Kanten oder jeweils
+eine eingefrorene erregende bzw. hemmende Kante. Die resultierenden
+FP32-Gewichte stimmen exakt überein. Mit und ohne lokale Summen liefert
+der GPU-Rückwärtslauf identische Gradienten für alle drei Parametergruppen.

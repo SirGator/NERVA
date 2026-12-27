@@ -69,6 +69,29 @@ impl LocalUpdates {
         })
     }
 
+    /// Initialize from one device reduction over the bound graph. Eligibility
+    /// stays a property of the original synapses, including frozen ones.
+    #[cfg(all(feature = "cuda", feature = "tensor"))]
+    pub(crate) fn with_recorded_sums(
+        mut self,
+        sums: Vec<f64>,
+        steps: usize,
+    ) -> Result<Self, LocalLearningError> {
+        if self.steps != 0 || steps == 0 || sums.len() != self.deltas.len() {
+            return Err(LocalLearningError::Layout);
+        }
+        for ((delta, weight), sum) in self.deltas.iter_mut().zip(&self.magnitudes).zip(sums) {
+            if !sum.is_finite() {
+                return Err(LocalLearningError::NonFinite);
+            }
+            if weight.is_some() {
+                *delta = sum;
+            }
+        }
+        self.steps = steps;
+        Ok(self)
+    }
+
     /// Observes a tape from the execution used to create the accumulator.
     /// Each active plastic edge uses its source signal and target activity.
     pub fn observe(&mut self, tape: &Tape) -> Result<(), LocalLearningError> {

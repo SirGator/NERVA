@@ -18,6 +18,10 @@ const IDS: [NeuronId; 4] = [NeuronId(7), NeuronId(11), NeuronId(31), NeuronId(50
 const EDGES: [(usize, usize); 7] = [(3, 0), (2, 0), (3, 2), (0, 1), (0, 3), (1, 3), (1, 2)];
 
 fn graph(parameters: &[f32; 15]) -> Result<IterativeExecution> {
+    with_frozen(parameters, None)
+}
+
+fn with_frozen(parameters: &[f32; 15], frozen: Option<usize>) -> Result<IterativeExecution> {
     let mut net = Network::new();
     for (i, id) in IDS.into_iter().enumerate() {
         let polarity = if i == 2 {
@@ -41,7 +45,7 @@ fn graph(parameters: &[f32; 15]) -> Result<IterativeExecution> {
             IDS[j],
             Weight::new(parameters[k])?,
             1,
-            true,
+            frozen != Some(k),
         )?)?;
     }
     let mut lane = IterativeExecution::new_continuous(
@@ -338,5 +342,94 @@ fn cuda_activity_stream_matches_full_recording_after_silence_reobservation_and_r
         "fixed stream payload {payload} bytes over {} ticks",
         sequence.len()
     );
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires NVIDIA driver and NVRTC"]
+fn cuda_activity_uses_one_trajectory_for_both_local_and_global_learning() -> Result<()> {
+    use nerva::runtime::iterative::logistic;
+    use nerva::training::{LocalOja, LocalUpdates, ParameterBuffers, Tape, UnrolledStep};
+
+    let device = CudaCompute::new(0)?;
+    let rule = LocalOja { learning_rate: 0.9 };
+    let stimuli = [
+        Some(IDS[0]),
+        None,
+        Some(IDS[2]),
+        Some(IDS[3]),
+        Some(IDS[0]),
+        None,
+    ];
+    let spec = CudaActivityInput {
+        periods: 3,
+        ticks_per_period: 4,
+        drives: &stimuli,
+        amplitude: 0.9,
+        observe: &[IDS[2], IDS[1]],
+        release: ActivityReleaseConfig::new(0.5, 1e-5, 0.5, false)?,
+        gate: SynapticWriteGate::new([-0.5, 12., 9., 8.])?,
+        write_scale: 0.65,
+    };
+    let mut largest = 0f32;
+    for frozen in [None, Some(0), Some(1)] {
+        let lane = with_frozen(&VALUES, frozen)?;
+        assert!(
+            device
+                .record_activity_with_oja(&lane, spec, LocalOja { learning_rate: -1. })
+                .is_err()
+        );
+        let (recording, gpu) = device.record_activity_with_oja(&lane, spec, rule)?;
+        let states = recording.states()?;
+        let n = lane.edges().rows();
+        let mut cpu = LocalUpdates::new(rule, &lane)?;
+        let ticks = spec.periods * spec.ticks_per_period;
+        for b in 0..2 {
+            let at = |t| (2 * t + b) * n;
+            let mut tape = Tape::new();
+            for t in 0..ticks {
+                let x = &states[at(t)..at(t) + n];
+                tape.push(UnrolledStep {
+                    step: (t + 1) as u32,
+                    time: SimTime::ZERO,
+                    outputs_before: x.to_vec(),
+                    outputs_after: states[at(t + 1)..at(t + 1) + n].to_vec(),
+                    gates: lane
+                        .edges()
+                        .sources()
+                        .iter()
+                        .map(|&i| logistic(0.5 * x[i as usize]))
+                        .collect(),
+                    delivered: vec![],
+                });
+            }
+            cpu.observe(&tape)?;
+        }
+        let mut a =
+            ParameterBuffers::from_execution(lane.network(), lane.edges(), &lane.config().routing)?;
+        a.weights_mut().fill(0.45);
+        let mut b = a.clone();
+        cpu.apply(&mut a)?;
+        gpu.apply(&mut b)?;
+        let gap = error(a.weights(), b.weights());
+        largest = largest.max(gap);
+        assert!(gap < 2e-7);
+        for k in [0, 1] {
+            if Some(k) == frozen {
+                assert_eq!(b.weights()[k], 0.45);
+            } else {
+                assert!((b.weights()[k] - 0.45).abs() > 0.0001);
+            }
+        }
+        let ordinary = device.record_activity(&lane, spec)?;
+        assert_eq!(ordinary.observations(), recording.observations());
+        let seeds = vec![0.2; ordinary.observations().len()];
+        let u = ordinary.backward(&seeds)?;
+        let v = recording.backward(&seeds)?;
+        assert_eq!(u.weights, v.weights);
+        assert_eq!(u.memories, v.memories);
+        assert_eq!(u.biases, v.biases);
+    }
+    println!("Maximum CPU/device Oja weight difference {largest:.9}");
     Ok(())
 }
