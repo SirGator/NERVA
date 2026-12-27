@@ -165,7 +165,8 @@ impl CudaActivityTape<'_> {
             .arg(&mut adj);
         // SAFETY: The validated port mapping is injective within each
         // sample. Only observation ticks are initialized in the zero tape.
-        unsafe { call.launch(cells) }.map_err(|e| failure("activity adjoint seeds", e))?;
+        let seed_grid = LaunchConfig::for_num_elems((s.batch * s.n) as u32);
+        unsafe { call.launch(seed_grid) }.map_err(|e| failure("activity adjoint seeds", e))?;
 
         for tick in (1..=s.tick).rev() {
             if tick < s.tick && s.stride > 1 && tick.is_multiple_of(s.stride) {

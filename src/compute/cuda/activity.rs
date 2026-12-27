@@ -17,6 +17,7 @@ pub use stream::{CudaActivityStream, CudaActivityStreamConfig};
 #[derive(Clone)]
 pub(super) struct Kernels {
     row_threads: Option<u32>,
+    row_lanes: u32,
     stream_cells: CudaFunction,
     stream_writes: CudaFunction,
     cells: CudaFunction,
@@ -41,16 +42,30 @@ impl CudaCompute {
         self.activity.row_threads = Some(threads);
         Ok(self)
     }
+
+    /// Parallelize incident-edge products within a CUDA warp. The group
+    /// accumulates them in original CSR order, even for incomplete groups.
+    /// Use one lane to compute all products on the owning thread.
+    pub fn with_activity_row_lanes(mut self, lanes: u32) -> Result<Self, ComputeError> {
+        if lanes > 32 || !lanes.is_power_of_two() {
+            return Err(invalid(
+                "expected a power of two from 1 to 32 CUDA lanes per row",
+            ));
+        }
+        self.activity.row_lanes = lanes;
+        Ok(self)
+    }
 }
 
 impl Kernels {
     fn rows(&self, count: u32) -> LaunchConfig {
-        let Some(threads) = self.row_threads else {
-            return LaunchConfig::for_num_elems(count);
-        };
+        // Each group lies within a warp. A whole group can exit on a
+        // padded row without removing any lanes from a neighboring gather.
+        let lanes = self.row_lanes;
+        let rows = self.row_threads.unwrap_or(1024) / lanes;
         LaunchConfig {
-            block_dim: (threads, 1, 1),
-            grid_dim: (count.div_ceil(threads), 1, 1),
+            block_dim: (lanes, rows, 1),
+            grid_dim: (count.div_ceil(rows), 1, 1),
             shared_mem_bytes: 0,
         }
     }
@@ -63,6 +78,7 @@ impl Kernels {
         };
         Ok(Self {
             row_threads: None,
+            row_lanes: 1,
             stream_cells: kernel("nerva_activity_stream_cells")?,
             stream_writes: kernel("nerva_activity_stream_writes")?,
             cells: kernel("nerva_activity_cells")?,

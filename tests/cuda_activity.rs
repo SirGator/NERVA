@@ -469,9 +469,56 @@ fn cuda_activity_block_override_is_local_and_preserves_partial_rows() -> Result<
     for invalid in [0, 1, 16, 33, 96, 1025, u32::MAX] {
         assert!(device.clone().with_activity_block_threads(invalid).is_err());
     }
-    let lane = graph(&VALUES)?;
-    // Multiple blocks, a partial final warp and many completely idle lanes.
-    let drives: Vec<_> = (0..83 * 7)
+    // Include empty rows, many distinct CSR lengths, and multiple full
+    // chunks followed by a partial chunk even in the 32-lane case.
+    let mut net = Network::new();
+    let ids: Vec<_> = IDS
+        .into_iter()
+        .chain((0..63).map(|k| NeuronId(101 + 3 * k)))
+        .collect();
+    for (i, &id) in ids.iter().enumerate() {
+        let polarity = if i % 4 == 2 {
+            Polarity::Inhibitory
+        } else {
+            Polarity::Excitatory
+        };
+        net.add_neuron(Neuron::new(
+            id,
+            Position3D::new(i as f32, 0., 0.),
+            polarity,
+            None,
+            NeuronConfig::default(),
+            SimTime::ZERO,
+        )?)?;
+    }
+    for (i, &source) in ids.iter().enumerate() {
+        for (j, &target) in ids.iter().enumerate() {
+            if i == j || i + j >= ids.len() - 1 {
+                continue;
+            }
+            net.add_synapse(Synapse::new(
+                SynapseId((i * ids.len() + j) as u64),
+                source,
+                target,
+                Weight::new(0.002 + 0.001 * ((19 * i + 7 * j) % 31) as f32)?,
+                1,
+                true,
+            )?)?;
+        }
+    }
+    let lane = IterativeExecution::new_continuous(
+        net,
+        IterativeConfig {
+            routing: RoutingConfig::soft(0.0, 0.5),
+            persistent_state: true,
+            ..Default::default()
+        },
+        ContinuousParams {
+            memory: 0.3,
+            ..Default::default()
+        },
+    )?;
+    let drives: Vec<_> = (0..5 * 7)
         .map(|i| (i % 5 != 3).then_some(IDS[i % 4]))
         .collect();
     let spec = CudaActivityInput {
@@ -489,7 +536,9 @@ fn cuda_activity_block_override_is_local_and_preserves_partial_rows() -> Result<
         let mut result = tape.release_origins()?;
         let bits = |v: Vec<f32>| v.into_iter().map(f32::to_bits);
         result.extend(bits(tape.states()?));
-        result.extend(bits(tape.terminal_traces()?));
+        let terminal = tape.terminal_traces()?;
+        assert!(terminal.iter().any(|&v| v != 0.));
+        result.extend(bits(terminal));
         result.extend(bits(tape.observations().to_vec()));
         let seeds: Vec<_> = (0..tape.observations().len())
             .map(|i| (i % 7) as f32 * 0.13 - 0.27)
@@ -514,10 +563,24 @@ fn cuda_activity_block_override_is_local_and_preserves_partial_rows() -> Result<
         }
         Ok(result)
     };
-    let expected = run(&device.clone().with_activity_block_threads(1024)?)?;
-    for threads in [32, 64, 128, 256, 512] {
-        let actual = run(&device.clone().with_activity_block_threads(threads)?)?;
-        assert!(actual == expected, "mismatched block size {threads}");
+    for invalid in [0, 3, 17, 33, 64, u32::MAX] {
+        assert!(device.clone().with_activity_row_lanes(invalid).is_err());
+    }
+    let expected = run(&device
+        .clone()
+        .with_activity_block_threads(1024)?
+        .with_activity_row_lanes(1)?)?;
+    for threads in [32, 64, 128, 256, 512, 1024] {
+        for lanes in [1, 2, 4, 8, 16, 32] {
+            let actual = run(&device
+                .clone()
+                .with_activity_block_threads(threads)?
+                .with_activity_row_lanes(lanes)?)?;
+            assert!(
+                actual == expected,
+                "mismatched block size {threads} with {lanes} lanes"
+            );
+        }
     }
     assert!(run(&device)? == expected);
     Ok(())

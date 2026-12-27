@@ -1,7 +1,7 @@
 // Continuous tanh dynamics with source-triggered gated trace updates.
 // Dimensions and layouts are validated in activity.rs. B is a set of
-// independent recordings, each starting from rest. One thread owns one
-// row or one edge. Gather reductions always visit stable edge order.
+// independent recordings, each starting from rest. A group owns a row,
+// a single lane owns an edge. Only the leading lane writes row state.
 namespace nv_activity {
 using Index = unsigned long long;
 constexpr unsigned none = ~0u;
@@ -23,17 +23,50 @@ __device__ float gain(const float *p, float e, float z) {
     return logistic(p[5] + p[6]*fabsf(e) + p[7]*fabsf(z) + p[8]*e*z);
 }
 __device__ float slope_abs(float v) { return v == 0.f ? 0.f : copysignf(1.f, v); }
-__device__ float transition(
+// blockDim.x is a power of two from 1 to 32. Adjacent groups may have
+// different row lengths and diverge, so never use a full-warp mask here.
+// In particular, a partial last chunk must still enter the shuffles with
+// every lane. The original, left-to-right FP32 addition order matters for
+// release detection and for subsequent learning.
+__device__ unsigned row_id() { return blockIdx.x * blockDim.y + threadIdx.y; }
+// Specialize the serial reference and common group sizes at the kernel
+// boundary, so short serial rows do not pay for a branch at every edge.
+template <unsigned N> struct Group {
+    const unsigned width = N ? N : blockDim.x;
+    const unsigned lane = N == 1 ? 0u : threadIdx.x;
+    __device__ float gather(float acc, float term, unsigned remaining) const {
+        if (N == 1) return acc + term;
+        const unsigned mask = (0xffffffffu >> (32 - width)) << ((threadIdx.y * width) & 31);
+        for (unsigned l=0; l<width; ++l) {
+            if (l < remaining) acc += __shfl_sync(mask, term, l, width);
+        }
+        return acc;
+    }
+};
+template <class F> __device__ void by_width(F operation) {
+    switch (blockDim.x) {
+        case 1: operation(Group<1>{}); break;
+        case 8: operation(Group<8>{}); break;
+        case 16: operation(Group<16>{}); break;
+        default: operation(Group<0>{}); break;
+    }
+}
+template <unsigned N> __device__ float transition(Group<N> g,
     Shape d, const float *p, const unsigned *offset, const unsigned *incoming,
     const unsigned *src, const float *amp, const float *prev, const float *trace,
     unsigned j, unsigned input
 ) {
     float sum = -0.f;
-    for (unsigned q=offset[j]; q<offset[j+1]; ++q) {
-        const unsigned k = incoming[q];
-        const float x = prev[src[k]];
-        const float w = logistic(0.5f * x) * amp[k];
-        sum += w * (1.f + trace[k]) * x;
+    const unsigned end = offset[j+1];
+    for (unsigned q=offset[j]; q<end; q+=g.width) {
+        float term = 0.f;
+        if (q+g.lane < end) {
+            const unsigned k = incoming[q+g.lane];
+            const float x = prev[src[k]];
+            const float w = logistic(0.5f * x) * amp[k];
+            term = w * (1.f + trace[k]) * x;
+        }
+        sum = g.gather(sum, term, end-q);
     }
     if (input == j) sum += p[0];
     return tanhf(p[9+d.n+j] * prev[j] + sum + p[9+j]);
@@ -60,19 +93,22 @@ extern "C" __global__ void nerva_activity_cells(
 ) {
     using namespace nv_activity;
     const Shape d(dims);
-    const unsigned r = blockIdx.x * blockDim.x + threadIdx.x;
+    const unsigned r = row_id();
     if (r >= d.n * d.batch) return;
-    const unsigned j = r % d.n, b = r / d.n;
-    const unsigned event = b * d.events + (t - 1) / d.period;
-    const float old = h[d.row(t-1, r)];
-    const float y = transition(d, p, offset, incoming, src, amp, h+d.row(t-1, b*d.n),
-        trace+d.edge(t-1, b*d.m), j, input[event]);
-    h[d.row(t,r)] = y;
-    const bool release = detect(p, peak[r], armed[r], fabsf(y - old));
-    origin[d.row(t,r)] = release ? last[r] : none;
-    if (release) last[r] = t;
-    if (!(t % d.period) && port[j] != none)
-        readout[Index(event)*d.width + port[j]] = y;
+    by_width([&](auto g) {
+        const unsigned j = r % d.n, b = r / d.n;
+        const unsigned event = b * d.events + (t - 1) / d.period;
+        const float old = h[d.row(t-1, r)];
+        const float y = transition(g, d, p, offset, incoming, src, amp, h+d.row(t-1, b*d.n),
+            trace+d.edge(t-1, b*d.m), j, input[event]);
+        if (g.lane) return;
+        h[d.row(t,r)] = y;
+        const bool release = detect(p, peak[r], armed[r], fabsf(y - old));
+        origin[d.row(t,r)] = release ? last[r] : none;
+        if (release) last[r] = t;
+        if (!(t % d.period) && port[j] != none)
+            readout[Index(event)*d.width + port[j]] = y;
+    });
 }
 
 // Exactly the same update is used when replaying the interior of a block.
@@ -169,22 +205,33 @@ extern "C" __global__ void nerva_activity_reverse_cell(
 ) {
     using namespace nv_activity;
     const Shape d(dims);
-    const unsigned r = blockIdx.x * blockDim.x + threadIdx.x;
+    const unsigned r = row_id();
     if (r >= d.n*d.batch) return;
-    const unsigned j = r % d.n, b = r / d.n;
-    float dy = adj[d.row(t,r)];
-    for (unsigned q=offset[j]; q<offset[j+1]; ++q) {
-        const unsigned k = incoming[q];
-        const float value = pair[b*d.m+k];
-        if (value == 0.f) continue;
-        const unsigned i = b*d.n+src[k], from = origin[d.row(t,i)];
-        dy += value * h[d.row(from,i)];
-    }
-    const float y = h[d.row(t,r)];
-    dy *= 1.f - y*y;
-    adj[d.row(t,r)] = dy;
-    db[r] += dy;
-    dm[r] += dy*h[d.row(t-1,r)];
+    by_width([&](auto g) {
+        const unsigned j = r % d.n, b = r / d.n;
+        float dy = g.lane ? 0.f : adj[d.row(t,r)];
+        const unsigned end = offset[j+1];
+        for (unsigned q=offset[j]; q<end; q+=g.width) {
+            // Adding negative zero preserves the sign of a zero accumulator.
+            // Inactive pairs have no valid origin, so skip the state read.
+            float term = -0.f;
+            if (q+g.lane < end) {
+                const unsigned k = incoming[q+g.lane];
+                const float value = pair[b*d.m+k];
+                if (value != 0.f) {
+                    const unsigned i = b*d.n+src[k], from = origin[d.row(t,i)];
+                    term = value * h[d.row(from,i)];
+                }
+            }
+            dy = g.gather(dy, term, end-q);
+        }
+        if (g.lane) return;
+        const float y = h[d.row(t,r)];
+        dy *= 1.f - y*y;
+        adj[d.row(t,r)] = dy;
+        db[r] += dy;
+        dm[r] += dy*h[d.row(t-1,r)];
+    });
 }
 
 extern "C" __global__ void nerva_activity_reverse_source(
@@ -195,28 +242,40 @@ extern "C" __global__ void nerva_activity_reverse_source(
 ) {
     using namespace nv_activity;
     const Shape d(dims);
-    const unsigned r = blockIdx.x * blockDim.x + threadIdx.x;
+    const unsigned r = row_id();
     if (r >= d.n*d.batch) return;
-    const unsigned i = r % d.n, b = r / d.n, from = origin[d.row(t,r)];
-    if (from != none) {
-        float prior = adj[d.row(from,r)];
-        for (unsigned q=offset[i]; q<offset[i+1]; ++q) {
-            const unsigned k = outgoing[q];
-            prior += pair[b*d.m+k]*h[d.row(t,b*d.n+dst[k])];
+    by_width([&](auto g) {
+        const unsigned i = r % d.n, b = r / d.n, from = origin[d.row(t,r)];
+        const unsigned end = offset[i+1];
+        if (from != none) {
+            float prior = g.lane ? 0.f : adj[d.row(from,r)];
+            for (unsigned q=offset[i]; q<end; q+=g.width) {
+                float term = 0.f;
+                if (q+g.lane < end) {
+                    const unsigned k = outgoing[q+g.lane];
+                    term = pair[b*d.m+k]*h[d.row(t,b*d.n+dst[k])];
+                }
+                prior = g.gather(prior, term, end-q);
+            }
+            if (!g.lane) adj[d.row(from,r)] = prior;
         }
-        adj[d.row(from,r)] = prior;
-    }
-    const float x = h[d.row(t-1,r)], gate = logistic(0.5f*x);
-    float dx = adj[d.row(t-1,r)] + p[9+d.n+i]*adj[d.row(t,r)];
-    for (unsigned q=offset[i]; q<offset[i+1]; ++q) {
-        const unsigned k = outgoing[q], e = b*d.m+k;
-        const float delta = adj[d.row(t,b*d.n+dst[k])] * gate;
-        const float z = 1.f + trace[d.edge(t-1,e)];
-        dw[e] += delta*sign[k]*z*x;
-        ds[e] += delta*amp[k]*x;
-        dx += delta*amp[k]*z*(1.f+0.5f*x*(1.f-gate));
-    }
-    adj[d.row(t-1,r)] = dx;
+        const float x = h[d.row(t-1,r)], gate = logistic(0.5f*x);
+        // The leader owns both reads and writes even when from equals t-1.
+        float dx = g.lane ? 0.f : adj[d.row(t-1,r)] + p[9+d.n+i]*adj[d.row(t,r)];
+        for (unsigned q=offset[i]; q<end; q+=g.width) {
+            float term = 0.f;
+            if (q+g.lane < end) {
+                const unsigned k = outgoing[q+g.lane], e = b*d.m+k;
+                const float delta = adj[d.row(t,b*d.n+dst[k])] * gate;
+                const float z = 1.f + trace[d.edge(t-1,e)];
+                dw[e] += delta*sign[k]*z*x;
+                ds[e] += delta*amp[k]*x;
+                term = delta*amp[k]*z*(1.f+0.5f*x*(1.f-gate));
+            }
+            dx = g.gather(dx, term, end-q);
+        }
+        if (!g.lane) adj[d.row(t-1,r)] = dx;
+    });
 }
 
 // A live stream reuses two state rows and one trace vector. Store the
@@ -229,14 +288,17 @@ extern "C" __global__ void nerva_activity_stream_cells(
 ) {
     using namespace nv_activity;
     const Shape d(dims);
-    const unsigned j = blockIdx.x * blockDim.x + threadIdx.x;
+    const unsigned j = row_id();
     if (j >= d.n) return;
-    const float y = transition(d, p, offset, incoming, src, amp, prev, trace, j, input);
-    next[j] = y;
-    const bool release = detect(p, peak[j], armed[j], fabsf(y - prev[j]));
-    released[j] = release ? held[j] : 0.f;
-    if (release) held[j] = y;
-    if (port[j] != none) readout[port[j]] = y;
+    by_width([&](auto g) {
+        const float y = transition(g, d, p, offset, incoming, src, amp, prev, trace, j, input);
+        if (g.lane) return;
+        next[j] = y;
+        const bool release = detect(p, peak[j], armed[j], fabsf(y - prev[j]));
+        released[j] = release ? held[j] : 0.f;
+        if (release) held[j] = y;
+        if (port[j] != none) readout[port[j]] = y;
+    });
 }
 
 extern "C" __global__ void nerva_activity_stream_writes(

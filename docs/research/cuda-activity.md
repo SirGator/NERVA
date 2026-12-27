@@ -22,8 +22,9 @@ Zustand bleibt die iterative Laufzeit zuständig.
 
 ## Ablauf
 
-Pro Zeitschritt sammelt ein Thread je Zelle die eingehenden Beiträge
-in stabiler Kantenreihenfolge und aktualisiert Zelle und Freigabe.
+Pro Zeitschritt sammelt eine Gruppe aus einem oder mehreren Threads je
+Zelle die eingehenden Beiträge in stabiler Kantenreihenfolge. Der erste
+Thread aktualisiert Zelle und Freigabe.
 Anschließend aktualisiert ein Thread je Synapse die Spur. Nur die
 ausgewählten Beobachtungen müssen für die Verlustberechnung vom Gerät
 gelesen werden. Die Methoden `states`, `release_origins` und
@@ -135,3 +136,32 @@ und 16 weiteren Reizen die gleichen beobachteten Werte wie ein
 unabhängiger Start mit diesen 16 Reizen. Jeder einzelne Eingriff ist
 von der gemeinsamen Löschung unterscheidbar. Bei einem fehlgeschlagenen
 Stream ist weiterhin ein vollständiges `reset` erforderlich.
+
+
+## Parallele Produkte mit fester Summenreihenfolge
+
+`with_activity_block_threads` wählt 32 bis 1.024 Threads pro Block.
+`with_activity_row_lanes` wählt 1 bis 32 Threads pro Zelle. Beide
+Einstellungen sind Zweierpotenzen und gelten nur für das jeweilige
+Backend. Sie lassen sich auf Klonen desselben CUDA-Kontexts vergleichen.
+
+Jede Gruppe liegt vollständig innerhalb eines Warps. In jedem Abschnitt
+berechnen ihre Threads die Kantenprodukte gleichzeitig. Ein Shuffle mit
+gruppenlokaler Maske liefert die Produkte in der Reihenfolge des
+Kantenindex zurück. Auch ein unvollständiger letzter Abschnitt nimmt
+mit allen Gruppenmitgliedern teil. Die Summe enthält nur die gültigen
+Produkte. Auf diese Weise bleiben Addition, Aktivitätsverlauf und die
+davon abhängigen Freigaben direkt mit einem einzelnen Thread vergleichbar.
+
+Der Rückwärtslauf nutzt dasselbe Verfahren für eingehende Beiträge und
+für die Ableitungen am Quellneuron. Pro Kante ist ein einzelner Thread
+für die Gewichts- und Spurenableitung zuständig. Nur der erste Thread
+der Gruppe liest und schreibt die früheren Ableitungen derselben Zelle.
+Das gilt auch, wenn der Ursprung der Freigabe genau einen Schritt
+zurückliegt. Die initialen Ausgangsgradienten werden weiterhin mit
+einem Thread je Zelle gesetzt.
+
+Der Test `cuda_activity_block_override_is_local_and_preserves_partial_rows`
+vergleicht alle 36 Kombinationen auf 67 Zellen mit leeren Zeilen und
+bis zu 65 Kanten pro Zeile. Er vergleicht bitgenau die Aufzeichnung,
+Freigaben, Endspuren, Gradienten und separat einen Inferenzstrom.
