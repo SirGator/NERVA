@@ -829,3 +829,66 @@ fn cuda_activity_exchange_preserves_time_and_transfers_only_the_edge_trace() -> 
     assert!(differs);
     Ok(())
 }
+
+#[test]
+#[ignore = "requires NVIDIA driver and NVRTC"]
+fn cuda_activity_omitting_writes_preserves_trace_and_advances_release_history() -> Result<()> {
+    use nerva::compute::cuda::CudaActivityStreamConfig;
+    let device = CudaCompute::new(0)?;
+    let lane = graph(&VALUES)?;
+    let config = CudaActivityStreamConfig {
+        amplitude: 0.9,
+        observe: &IDS,
+        release: ActivityReleaseConfig::new(0.65, 1e-5, 0.5, false)?,
+        gate: SynapticWriteGate::new([-0.5, 12., 9., 8.])?,
+        write_scale: 0.65,
+    };
+    let mut a = device.activity_stream(&lane, config)?;
+    let mut b = device.activity_stream(&lane, config)?;
+    let mut off = device.activity_stream(
+        &lane,
+        CudaActivityStreamConfig {
+            write_scale: 0.,
+            ..config
+        },
+    )?;
+    let size = a.device_bytes();
+    assert!(a.tick_without_trace_writes(Some(NeuronId(49))).is_err());
+    assert_eq!(a.ticks(), 0);
+    for i in 0..96 {
+        let x = (i % 7 == 0).then_some(IDS[0]);
+        a.tick_without_trace_writes(x)?;
+        off.tick(x)?;
+        b.tick(x)?;
+        assert_eq!(a.observe()?, off.observe()?);
+    }
+    assert_ne!(a.observe()?, b.observe()?);
+    // Learn the same trace in two streams. Only one sees an intervening
+    // series of drives with writing suspended. Removing other histories
+    // should then restore identical future responses.
+    a.reset()?;
+    for i in 0..96 {
+        a.tick((i % 7 == 0).then_some(IDS[0]))?;
+    }
+    assert_eq!(a.observe()?, b.observe()?);
+    for i in 0..50 {
+        a.tick_without_trace_writes(Some(IDS[i % 4]))?;
+    }
+    assert_ne!(a.observe()?, b.observe()?);
+    a.reset_activity_keep_trace()?;
+    b.reset_activity_keep_trace()?;
+    assert_eq!((a.ticks(), b.ticks()), (146, 96));
+    off.reset()?;
+    let mut reads = false;
+    for i in 0..20 {
+        let x = Some(IDS[i % 4]);
+        a.tick(x)?;
+        b.tick(x)?;
+        off.tick(x)?;
+        assert_eq!(a.observe()?, b.observe()?);
+        reads |= a.observe()? != off.observe()?;
+    }
+    assert!(reads);
+    assert_eq!(size, a.device_bytes());
+    Ok(())
+}

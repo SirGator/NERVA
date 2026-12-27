@@ -65,7 +65,7 @@ impl CudaCompute {
             .map_err(|e| failure("activity observation schedule", e))?;
         for event in 0..input.periods as u32 {
             for _ in 0..input.ticks_per_period {
-                state.advance(u32::MAX, Some((&schedule, event)))?;
+                state.advance(u32::MAX, Some((&schedule, event)), true)?;
             }
         }
         state.observe()
@@ -214,6 +214,20 @@ impl CudaActivityStream<'_> {
     /// observations are ordered on the backend's stream. An unknown ID is
     /// rejected before either kernel can run.
     pub fn tick(&mut self, stimulus: Option<NeuronId>) -> Result<(), ComputeError> {
+        self.submit(stimulus, true)
+    }
+
+    /// Diagnostic ablation for one physical tick. Keep every existing edge
+    /// trace, including its effect on transmission. The usual cell, detector,
+    /// release history and clock updates still run.
+    pub fn tick_without_trace_writes(
+        &mut self,
+        stimulus: Option<NeuronId>,
+    ) -> Result<(), ComputeError> {
+        self.submit(stimulus, false)
+    }
+
+    fn submit(&mut self, stimulus: Option<NeuronId>, write: bool) -> Result<(), ComputeError> {
         if self.failed {
             return Err(invalid("reset the failed activity stream"));
         }
@@ -225,13 +239,14 @@ impl CudaActivityStream<'_> {
                 .row_of(id)
                 .ok_or_else(|| invalid("unknown activity port"))? as u32,
         };
-        self.advance(input, None)
+        self.advance(input, None, write)
     }
 
     fn advance(
         &mut self,
         input: u32,
         schedule: Option<(&CudaSlice<u32>, u32)>,
+        write: bool,
     ) -> Result<(), ComputeError> {
         let tick = self
             .ticks
@@ -268,20 +283,22 @@ impl CudaActivityStream<'_> {
         let edges = self.trace.len() as u32;
         unsafe { cell.launch(self.backend.activity.rows(self.current.len() as u32, edges)) }
             .map_err(|e| failure("activity stream cells", e))?;
-        let mut write = stream.launch_builder(&self.backend.activity.stream_writes);
-        write
-            .arg(&g.dims)
-            .arg(&g.params)
-            .arg(&g.layout.sources)
-            .arg(&g.layout.targets)
-            .arg(&g.layout.signs)
-            .arg(&self.previous)
-            .arg(&self.released)
-            .arg(&mut self.trace);
-        // SAFETY: All source and target indices come from the validated
-        // edge table. Each thread owns one trace and reads completed cells.
-        unsafe { write.launch(LaunchConfig::for_num_elems(edges)) }
-            .map_err(|e| failure("activity stream writes", e))?;
+        if write {
+            let mut write = stream.launch_builder(&self.backend.activity.stream_writes);
+            write
+                .arg(&g.dims)
+                .arg(&g.params)
+                .arg(&g.layout.sources)
+                .arg(&g.layout.targets)
+                .arg(&g.layout.signs)
+                .arg(&self.previous)
+                .arg(&self.released)
+                .arg(&mut self.trace);
+            // SAFETY: All source and target indices come from the validated
+            // edge table. Each thread owns one trace and reads completed cells.
+            unsafe { write.launch(LaunchConfig::for_num_elems(edges)) }
+                .map_err(|e| failure("activity stream writes", e))?;
+        }
         std::mem::swap(&mut self.previous, &mut self.current);
         self.ticks = tick;
         self.failed = false;
