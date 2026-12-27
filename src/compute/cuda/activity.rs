@@ -248,6 +248,42 @@ fn ordered_indices(n: usize, rows: &[u32]) -> (Vec<u32>, Vec<u32>) {
     (offsets, edges)
 }
 
+impl<'a> CudaActivityInput<'a> {
+    fn prepare(self, lane: &IterativeExecution) -> Result<(Shape, Vec<u32>), ComputeError> {
+        let edges = lane.edges();
+        let shape = Shape::new(
+            edges.rows(),
+            edges.len(),
+            self.periods,
+            self.ticks_per_period,
+            self.drives.len(),
+            self.observe.len(),
+        )?;
+        let row = |id| {
+            edges
+                .row_of(id)
+                .map(|r| r as u32)
+                .ok_or_else(|| invalid("unknown activity port"))
+        };
+        let drives = self
+            .drives
+            .iter()
+            .map(|id| id.map_or(Ok(u32::MAX), row))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok((shape, drives))
+    }
+
+    fn config(self) -> CudaActivityStreamConfig<'a> {
+        CudaActivityStreamConfig {
+            amplitude: self.amplitude,
+            observe: self.observe,
+            release: self.release,
+            gate: self.gate,
+            write_scale: self.write_scale,
+        }
+    }
+}
+
 impl CudaCompute {
     /// Record a batch from rest for soft routing, tanh cells and local
     /// activity-triggered writes. No dense graph or learned projection.
@@ -256,42 +292,12 @@ impl CudaCompute {
         lane: &IterativeExecution,
         spec: CudaActivityInput<'_>,
     ) -> Result<CudaActivityTape<'_>, ComputeError> {
-        let edges = lane.edges();
-        let shape = Shape::new(
-            edges.rows(),
-            edges.len(),
-            spec.periods,
-            spec.ticks_per_period,
-            spec.drives.len(),
-            spec.observe.len(),
-        )?;
-        let row = |id| {
-            edges
-                .row_of(id)
-                .map(|r| r as u32)
-                .ok_or_else(|| invalid("unknown activity port"))
-        };
-        let drives = spec
-            .drives
-            .iter()
-            .map(|id| id.map_or(Ok(u32::MAX), row))
-            .collect::<Result<Vec<_>, _>>()?;
+        let (shape, drives) = spec.prepare(lane)?;
         let upload = |e| failure("activity tape allocation", e);
         let mut tape = CudaActivityTape {
             backend: self,
             shape,
-            graph: self.activity_graph(
-                lane,
-                shape,
-                CudaActivityStreamConfig {
-                    amplitude: spec.amplitude,
-                    observe: spec.observe,
-                    release: spec.release,
-                    gate: spec.gate,
-                    write_scale: spec.write_scale,
-                },
-                true,
-            )?,
+            graph: self.activity_graph(lane, shape, spec.config(), true)?,
             states: self.stream.alloc_zeros(shape.samples).map_err(upload)?,
             origins: self.stream.alloc_zeros(shape.samples).map_err(upload)?,
             traces: self.stream.alloc_zeros(shape.traces).map_err(upload)?,

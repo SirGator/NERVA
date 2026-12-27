@@ -284,20 +284,25 @@ extern "C" __global__ void nerva_activity_stream_cells(
     const unsigned *dims, const float *p, const unsigned *offset, const unsigned *incoming,
     const unsigned *src, const float *amp, const unsigned *port,
     const float *trace, const float *prev, float *next, float *held, float *released,
-    float *peak, unsigned *armed, float *readout, unsigned input
+    float *peak, unsigned *armed, float *readout, unsigned input,
+    const unsigned *drives, unsigned event
 ) {
     using namespace nv_activity;
     const Shape d(dims);
-    const unsigned j = row_id();
-    if (j >= d.n) return;
+    const unsigned r = row_id();
+    if (r >= d.n*d.batch) return;
+    const unsigned b = d.batch == 1 ? 0u : r/d.n, j = r - b*d.n;
+    const unsigned at = event == none ? 0u : b*d.events + event;
+    if (event != none) input = drives[at];
     by_width([&](auto g) {
-        const float y = transition(g, d, p, offset, incoming, src, amp, prev, trace, j, input);
+        const float y = transition(g, d, p, offset, incoming, src, amp,
+                                   prev+b*d.n, trace+b*d.m, j, input);
         if (g.lane) return;
-        next[j] = y;
-        const bool release = detect(p, peak[j], armed[j], fabsf(y - prev[j]));
-        released[j] = release ? held[j] : 0.f;
-        if (release) held[j] = y;
-        if (port[j] != none) readout[port[j]] = y;
+        next[r] = y;
+        const bool release = detect(p, peak[r], armed[r], fabsf(y - prev[r]));
+        released[r] = release ? held[r] : 0.f;
+        if (release) held[r] = y;
+        if (port[j] != none) readout[Index(at)*d.width + port[j]] = y;
     });
 }
 
@@ -305,9 +310,10 @@ extern "C" __global__ void nerva_activity_stream_writes(
     const unsigned *dims, const float *p, const unsigned *src, const unsigned *dst,
     const float *sign, const float *next, const float *released, float *trace
 ) {
-    const unsigned k = blockIdx.x * blockDim.x + threadIdx.x;
-    if (k >= dims[1]) return;
-    const float a = released[src[k]];
+    const unsigned e = blockIdx.x * blockDim.x + threadIdx.x;
+    if (e >= dims[1]*dims[2]) return;
+    const unsigned b = dims[2] == 1 ? 0u : e/dims[1], k = e-b*dims[1], base = b*dims[0];
+    const float a = released[base+src[k]];
     if (a != 0.f)
-        trace[k] = nv_activity::update(p, trace[k], sign[k], a, next[dst[k]]);
+        trace[e] = nv_activity::update(p, trace[e], sign[k], a, next[base+dst[k]]);
 }

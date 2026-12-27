@@ -1,6 +1,6 @@
 use super::{
-    ActivityReleaseConfig, ComputeError, CudaCompute, CudaSlice, DeviceGraph, IterativeExecution,
-    NeuronId, Shape, SynapticWriteGate, failure, invalid,
+    ActivityReleaseConfig, ComputeError, CudaActivityInput, CudaCompute, CudaSlice, DeviceGraph,
+    IterativeExecution, NeuronId, Shape, SynapticWriteGate, failure, invalid,
 };
 use cudarc::driver::{LaunchConfig, PushKernelArg};
 
@@ -45,6 +45,40 @@ impl CudaCompute {
         let n = lane.edges().rows();
         let m = lane.edges().len();
         let shape = Shape::new(n, m, 1, 1, 1, config.observe.len())?;
+        self.activity_stream_for_shape(lane, config, shape)
+    }
+
+    /// Score independent, equal-length inputs from rest. Uses the same
+    /// ongoing dynamics as the streaming API with one recurrent state per
+    /// sample. Only the input schedule and requested output table grow with
+    /// the number of periods. Results use the order of tape observations.
+    pub fn observe_activity(
+        &self,
+        lane: &IterativeExecution,
+        input: CudaActivityInput<'_>,
+    ) -> Result<Vec<f32>, ComputeError> {
+        let (shape, drives) = input.prepare(lane)?;
+        let mut state = self.activity_stream_for_shape(lane, input.config(), shape)?;
+        let schedule = self
+            .stream
+            .clone_htod(&drives)
+            .map_err(|e| failure("activity observation schedule", e))?;
+        for event in 0..input.periods as u32 {
+            for _ in 0..input.ticks_per_period {
+                state.advance(u32::MAX, Some((&schedule, event)))?;
+            }
+        }
+        state.observe()
+    }
+
+    fn activity_stream_for_shape<'a>(
+        &'a self,
+        lane: &'a IterativeExecution,
+        config: CudaActivityStreamConfig<'_>,
+        shape: Shape,
+    ) -> Result<CudaActivityStream<'a>, ComputeError> {
+        let n = shape.batch * shape.n;
+        let m = shape.batch * shape.m;
         let alloc = |e| failure("activity stream allocation", e);
         Ok(CudaActivityStream {
             backend: self,
@@ -57,10 +91,7 @@ impl CudaCompute {
             held: self.stream.alloc_zeros(n).map_err(alloc)?,
             released: self.stream.alloc_zeros(n).map_err(alloc)?,
             trace: self.stream.alloc_zeros(m).map_err(alloc)?,
-            observed: self
-                .stream
-                .alloc_zeros(config.observe.len())
-                .map_err(alloc)?,
+            observed: self.stream.alloc_zeros(shape.signals).map_err(alloc)?,
             ticks: 0,
             failed: false,
         })
@@ -165,10 +196,6 @@ impl CudaActivityStream<'_> {
         if self.failed {
             return Err(invalid("reset the failed activity stream"));
         }
-        let tick = self
-            .ticks
-            .checked_add(1)
-            .ok_or_else(|| invalid("activity stream time overflow"))?;
         let input = match stimulus {
             None => u32::MAX,
             Some(id) => self
@@ -177,8 +204,22 @@ impl CudaActivityStream<'_> {
                 .row_of(id)
                 .ok_or_else(|| invalid("unknown activity port"))? as u32,
         };
+        self.advance(input, None)
+    }
+
+    fn advance(
+        &mut self,
+        input: u32,
+        schedule: Option<(&CudaSlice<u32>, u32)>,
+    ) -> Result<(), ComputeError> {
+        let tick = self
+            .ticks
+            .checked_add(1)
+            .ok_or_else(|| invalid("activity stream time overflow"))?;
         let g = &self.graph;
         let stream = &self.backend.stream;
+        // The scalar path ignores the schedule pointer when event == MAX.
+        let (drives, event) = schedule.unwrap_or((&g.dims, u32::MAX));
         self.failed = true;
         let mut cell = stream.launch_builder(&self.backend.activity.stream_cells);
         cell.arg(&g.dims)
@@ -196,9 +237,13 @@ impl CudaActivityStream<'_> {
             .arg(&mut self.peak)
             .arg(&mut self.armed)
             .arg(&mut self.observed)
-            .arg(&input);
-        // SAFETY: Each row reads a disjoint previous state and writes only
-        // its own output, detector and optional unique observation port.
+            .arg(&input)
+            .arg(drives)
+            .arg(&event);
+        // SAFETY: Each row reads only its sample and writes its own output,
+        // detector and unique port. The scalar path has one sample and one
+        // observation. The batch path validates all drives and offsets via
+        // Shape and uploads the complete schedule before the first tick.
         unsafe { cell.launch(self.backend.activity.rows(self.current.len() as u32)) }
             .map_err(|e| failure("activity stream cells", e))?;
         let edges = self.trace.len() as u32;

@@ -122,6 +122,7 @@ fn cuda_activity_uses_sparse_ids_and_checks_shapes() -> Result<()> {
         },
     ] {
         assert!(device.record_activity(&lane, bad).is_err());
+        assert!(device.observe_activity(&lane, bad).is_err());
     }
     let tape = device.record_activity(&lane, spec)?;
     assert_eq!(tape.observations().len(), 4);
@@ -541,6 +542,13 @@ fn cuda_activity_block_override_is_local_and_preserves_partial_rows() -> Result<
     };
     let run = |gpu: &CudaCompute| -> Result<Vec<u32>> {
         let tape = gpu.record_activity(&lane, spec)?;
+        let observed = gpu.observe_activity(&lane, spec)?;
+        assert!(
+            observed
+                .iter()
+                .map(|x| x.to_bits())
+                .eq(tape.observations().iter().map(|x| x.to_bits()))
+        );
         let mut result = tape.release_origins()?;
         let bits = |v: Vec<f32>| v.into_iter().map(f32::to_bits);
         result.extend(bits(tape.states()?));
@@ -705,5 +713,66 @@ fn cuda_activity_only_reuses_immutable_indices_across_updates() -> Result<()> {
     );
     let _ = gpu.record_activity(&current, spec)?;
     assert_eq!((stats()?.uploads, stats()?.reuses), (4, 1));
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires NVIDIA driver and NVRTC"]
+fn cuda_activity_batch_observation_keeps_independent_streams_in_sample_order() -> Result<()> {
+    let gpu = CudaCompute::new(0)?
+        .with_activity_index_reuse()
+        .with_activity_row_lanes(8)?;
+    let lane = graph(&VALUES)?;
+    let periods = 19;
+    let drives: Vec<_> = (0..periods * 17)
+        .map(|i| {
+            let b = i / periods;
+            if b == 2 || (i + b) % 7 == 0 {
+                None
+            } else {
+                Some(IDS[(i ^ b) % 4])
+            }
+        })
+        .collect();
+    let spec = CudaActivityInput {
+        periods,
+        ticks_per_period: 5,
+        drives: &drives,
+        amplitude: 0.9,
+        observe: &[IDS[3], IDS[0], IDS[2]],
+        release: ActivityReleaseConfig::new(0.5, 1e-5, 0.5, false)?,
+        gate: SynapticWriteGate::new([-0.5, 12., 9., 8.])?,
+        write_scale: 0.65,
+    };
+    let full = gpu.observe_activity(&lane, spec)?;
+    assert_eq!(gpu.activity_index_stats()?.unwrap().uploads, 0);
+    assert_eq!(full.len(), drives.len() * 3);
+    for input in [
+        spec,
+        CudaActivityInput {
+            write_scale: 0.,
+            ..spec
+        },
+    ] {
+        let batched = gpu.observe_activity(&lane, input)?;
+        let recorded = gpu.record_activity(&lane, input)?;
+        assert_eq!(batched, recorded.observations());
+        for (one, expected) in drives
+            .chunks_exact(periods)
+            .zip(batched.chunks_exact(periods * 3))
+        {
+            let single = gpu.observe_activity(
+                &lane,
+                CudaActivityInput {
+                    drives: one,
+                    ..input
+                },
+            )?;
+            assert_eq!(single, expected);
+        }
+        if input.write_scale == 0. {
+            assert_ne!(batched, full);
+        }
+    }
     Ok(())
 }

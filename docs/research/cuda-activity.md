@@ -193,3 +193,28 @@ zum Ende ihres Rückwärtslaufs. Inferenzströme arbeiten separat und
 benötigen nur den eingehenden Index. Der GPU-Test
 `cuda_activity_only_reuses_immutable_indices_across_updates` vergleicht
 diese Fälle bitgenau mit getrennten vollständigen Übertragungen.
+
+## Viele unabhängige Folgen ohne Rückwärtslauf
+
+`CudaCompute::observe_activity` liefert die Beobachtungen in derselben
+Reihenfolge wie `record_activity(...).observations()`. Der Aufrufer
+übergibt eine Liste von Reizen je Folge und die gemeinsamen Ausgabeports.
+Die Auswertung verwendet denselben Zell- und Spurenübergang wie der
+fortlaufende CUDA-Strom. Sie startet alle Folgen einmal aus Ruhe und
+überträgt nach der letzten Periode die ausgewählten Aktivitäten gemeinsam.
+
+Für B Folgen mit T Perioden, N Zellen, E Kanten und V festen Ausgängen
+umfasst der dynamische Zustand `4 · B · (6N + E)` Bytes. Dazu kommen
+der gemeinsame Graph, die Reizliste und die Ergebnistabelle. Die beiden
+letzten benötigen zusammen `4 · B · T · (1 + V)` Bytes. Es gibt keine
+Kopie der gesamten internen Trajektorie für die Differentiation.
+Bei freier Generierung bleibt `activity_stream` die Schnittstelle für
+einzelne Eingaben und eine sofortige Antwort, einschließlich der
+Rückführung eines neu gewählten Tokens.
+
+Der CUDA-Test prüft 17 Folgen mit unterschiedlichen Eingaben und einer
+vollständig stillen Folge, vertauschten Ausgängen und fünf Schritten pro
+Periode. Sowohl mit als auch ohne Schreibvorgänge entsprechen die
+Ergebnisse der vollständigen Aufzeichnung und den einzeln ausgewerteten
+Folgen. Die 36 Kombinationen der Block- und Gruppengrößen durchlaufen
+zusätzlich diesen Auswertungspfad.
