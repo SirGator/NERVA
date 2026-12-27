@@ -117,6 +117,36 @@ fn lagged_activity_selects_correlated_source_over_a_tonic_decoy()
     assert!(plan.neurons.is_empty());
     assert_eq!(execution.network().synapse_count(), 1);
 
+    // A lower id changes the row numbers of all surviving candidates.
+    let mut before_insertion = recorded.clone();
+    let mut shifted = IterativeExecution::new_continuous(
+        execution.network().clone(),
+        IterativeConfig::default(),
+        ContinuousParams::default(),
+    )?;
+    let mut edit = nerva::runtime::iterative::StructuralPlan::default();
+    edit.neurons.push(Neuron::new(
+        NeuronId(0),
+        Position3D::ORIGIN,
+        Polarity::Excitatory,
+        None,
+        NeuronConfig::default(),
+        SimTime::ZERO,
+    )?);
+    edit.removed_neurons.push(tonic);
+    edit.apply(&mut shifted)?;
+    assert!(matches!(
+        before_insertion.plan(&shifted, id_floor, 4),
+        Err(ActivityFormationError::LayoutChanged(_))
+    ));
+    before_insertion.rebind_survivors(&shifted);
+    assert_eq!(before_insertion.samples(), 12);
+    assert_eq!(before_insertion.plan(&shifted, id_floor, 4)?, plan);
+    let mut delete_source = nerva::runtime::iterative::StructuralPlan::default();
+    delete_source.removed_neurons.push(a);
+    delete_source.apply(&mut shifted)?;
+    before_insertion.rebind_survivors(&shifted);
+    assert!(before_insertion.plan(&shifted, id_floor, 4)?.is_empty());
     plan.apply(&mut execution)?;
     assert!(formation.plan(&execution, id_floor, 4)?.is_empty());
     formation.clear_window();

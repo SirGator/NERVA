@@ -309,6 +309,29 @@ impl ActivityFormation {
         Ok(())
     }
 
+    /// After an edit on the same graph, preserve evidence between surviving
+    /// stable identities and resolve their new row indices. Removed sources
+    /// and receivers drop out. New candidates require a fresh window.
+    /// Call only after structural changes that do not reuse cell IDs.
+    pub fn rebind_survivors(&mut self, execution: &IterativeExecution) {
+        let resolve = |cell: &mut Cell| {
+            if let Some(row) = execution.edges().row_of(cell.id) {
+                cell.row = row;
+                true
+            } else {
+                false
+            }
+        };
+        self.sites.retain_mut(|site| {
+            if !resolve(&mut site.target) {
+                return false;
+            }
+            site.sources.retain_mut(|source| resolve(&mut source.cell));
+            true
+        });
+        self.last_time = execution.state().time();
+    }
+
     /// Number of observed transitions since binding or the last clear.
     pub fn samples(&self) -> usize {
         self.samples
