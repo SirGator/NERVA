@@ -202,6 +202,21 @@ impl PartialEq for EdgeTable {
 }
 
 impl EdgeTable {
+    pub(super) fn has_quantized_amplitudes(&self) -> bool {
+        self.quantized_amplitudes.is_some()
+    }
+
+    /// The sensitivity already carries source polarity and distance decay.
+    pub(super) fn replace_magnitudes(&mut self, weights: &[crate::primitives::Weight]) {
+        debug_assert_eq!(weights.len(), self.len());
+        debug_assert!(!self.has_quantized_amplitudes());
+        for ((amplitude, &sensitivity), weight) in self.amplitudes.iter_mut()
+            .zip(&self.weight_sensitivities).zip(weights)
+        {
+            *amplitude = sensitivity * weight.get();
+        }
+    }
+
     pub(super) fn same_layout(&self, other: &Self) -> bool {
         self.neuron_ids == other.neuron_ids
             && self.sources == other.sources

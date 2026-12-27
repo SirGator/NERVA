@@ -10,6 +10,8 @@
 //! Both modes share the graph, the neuron records and the numerical backend;
 //! they differ only in how time and signals are organised.
 
+mod fixed;
+
 use std::{collections::BTreeMap, error::Error, fmt, num::NonZeroUsize, sync::Arc};
 
 use crate::{
@@ -419,6 +421,7 @@ mod intrinsic_trace_tests {
 /// Second execution mode over one authoritative graph.
 pub struct IterativeExecution {
     network: Arc<Network>,
+    network_edited: bool,
     continuous: Option<ContinuousParams>,
     bias_offsets: Arc<BTreeMap<NeuronId, f32>>,
     memory_offsets: Arc<BTreeMap<NeuronId, f32>>,
@@ -494,6 +497,7 @@ impl ContinuousReplayPoint {
 /// Shared continuous topology and configuration for independent zero-state lanes.
 pub struct ContinuousExecutionTemplate {
     network: Arc<Network>,
+    network_edited: bool,
     edges: Arc<EdgeTable>,
     config: IterativeConfig,
     params: ContinuousParams,
@@ -558,6 +562,7 @@ impl ContinuousExecutionTemplate {
         let controller = HaltingController::new(config.halting)?;
         Ok(IterativeExecution {
             network: Arc::clone(&self.network),
+            network_edited: self.network_edited,
             continuous: Some(self.params),
             bias_offsets: self.bias_offsets.clone(),
             memory_offsets: self.memory_offsets.clone(),
@@ -622,6 +627,7 @@ impl IterativeExecution {
 
         Ok(Self {
             network: Arc::new(network),
+            network_edited: false,
             continuous,
             bias_offsets: Arc::default(),
             memory_offsets: Arc::default(),
@@ -654,6 +660,7 @@ impl IterativeExecution {
         let initial_gates = self.edges.gates(&self.config.routing, &vec![0.0; self.edges.rows()]);
         Ok(ContinuousExecutionTemplate {
             network: Arc::clone(&self.network),
+            network_edited: self.network_edited,
             edges: Arc::clone(&self.edges),
             config: self.config.clone(),
             params,
@@ -1270,6 +1277,7 @@ impl IterativeExecution {
             }
         }
         self.edges = Arc::new(edges);
+        self.network_edited = false;
         if self.bias_offsets.keys().any(|id| self.network.neuron(*id).is_none()) {
             Arc::make_mut(&mut self.bias_offsets).retain(|id, _| self.network.neuron(*id).is_some());
         }
@@ -1911,6 +1919,7 @@ impl IterativeExecution {
 
     /// The authoritative graph; call [`Self::refresh_edges`] after topology changes.
     pub fn network_mut(&mut self) -> &mut Network {
+        self.network_edited = true;
         Arc::make_mut(&mut self.network)
     }
 

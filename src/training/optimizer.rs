@@ -33,13 +33,15 @@ impl ParameterBuffers {
         routing: &RoutingConfig,
     ) -> Result<Self, OptimizerError> {
         let mut values = Vec::with_capacity(edges.len() + 3);
-        let mut synapse_ids = Vec::with_capacity(edges.len());
-        for id in edges.synapse_ids() {
-            let synapse = network
-                .synapse(*id)
-                .ok_or(OptimizerError::UnknownSynapse(*id))?;
+        let synapse_ids = edges.synapse_ids().to_vec();
+        // Both views normally have the same stable-ID order. Keep the
+        // indexed lookup for callers supplying a subset or a stale view.
+        let mut ordered = network.synapses();
+        for &id in &synapse_ids {
+            let synapse = ordered.next().filter(|s| s.id() == id)
+                .or_else(|| network.synapse(id))
+                .ok_or(OptimizerError::UnknownSynapse(id))?;
             values.push(synapse.weight().get());
-            synapse_ids.push(*id);
         }
         values.extend_from_slice(&[routing.gate_bias, routing.gate_gain, routing.adaptive_gain]);
         Ok(Self {

@@ -1990,3 +1990,97 @@ fn changing_incoming_budget_recomputes_gates_without_changing_activity() {
     runtime.set_incoming_budget(None);
     assert_eq!(runtime.gates(), full_gates);
 }
+
+#[test]
+fn continuous_batch_matches_rebuild_and_preserves_captured_graph()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut network = cyclic_network();
+    network.add_neuron(neuron(9, Polarity::Inhibitory))?;
+    network.add_synapse(synapse(7, 9, 2))?;
+    let mut config = config(4);
+    config.decay_length = Some(3.);
+    let mut live = IterativeExecution::new_continuous(
+        network.clone(),
+        config.clone(),
+        ContinuousParams::default(),
+    )?;
+    let previous = live.continuous_template()?;
+    live.tick_inference(&[(NeuronId(1), 0.6)])?;
+    live.set_synaptic_trace(vec![0.4; 3])?;
+    live.set_synaptic_trace_read(true);
+    let params = ContinuousParams {
+        memory: 0.8,
+        ..Default::default()
+    };
+    let bias = BTreeMap::from([(NeuronId(1), 0.2)]);
+    let memory = BTreeMap::from([(NeuronId(9), -0.5)]);
+    let ids = live.edges().synapse_ids().to_vec();
+    let weights = [0.1, 0.2, 0.9].map(|w| Weight::new(w).unwrap());
+    live.commit_continuous_batch(&ids, &weights, params, bias.clone(), memory.clone())?;
+    let old = previous.spawn(0)?;
+    assert_eq!(old.network(), &network);
+    assert_ne!(old.edges(), live.edges());
+    for (syn, weight) in network.synapses_mut().zip(weights) {
+        syn.set_weight(weight)?;
+    }
+    let mut rebuilt = IterativeExecution::new_continuous(network, config, params)?;
+    rebuilt.set_continuous_bias_offsets(bias)?;
+    rebuilt.set_continuous_memory_offsets(memory)?;
+    assert_eq!(rebuilt.edges(), live.edges());
+    assert_eq!(rebuilt.network(), live.network());
+    assert!(live.synaptic_trace().is_empty());
+    assert!(!live.synaptic_trace_read());
+    assert_eq!(live.state(), rebuilt.state());
+    let cells = [NeuronId(9), NeuronId(1), NeuronId(2)];
+    for n in 0..27 {
+        let input = [(cells[n % 3], 0.5)];
+        live.tick_inference(&input)?;
+        rebuilt.tick_inference(&input)?;
+        assert_eq!(live.state(), rebuilt.state());
+    }
+    Ok(())
+}
+
+#[test]
+fn rejected_continuous_batch_keeps_weights_and_live_history()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut network = cyclic_network();
+    network
+        .synapse_mut(SynapseId(2))
+        .unwrap()
+        .set_plastic(false);
+    let params = ContinuousParams::default();
+    let mut live = IterativeExecution::new_continuous(network.clone(), config(4), params)?;
+    live.tick_inference(&[(NeuronId(1), 0.6)])?;
+    live.set_synaptic_trace(vec![0.4; 2])?;
+    let state = live.state().clone();
+    let ids = [SynapseId(1), SynapseId(2)];
+    let weights = [Weight::new(0.9)?, Weight::new(0.5)?];
+    let wrong = [Weight::new(0.9)?; 2];
+    let unknown = BTreeMap::from([(NeuronId(3), 0.2)]);
+    let invalid = BTreeMap::from([(NeuronId(2), f32::NAN)]);
+    for (ids, values, bias) in [
+        (ids, wrong, BTreeMap::new()),
+        ([ids[1], ids[0]], weights, BTreeMap::new()),
+        (ids, weights, unknown),
+        (ids, weights, invalid),
+    ] {
+        assert!(
+            live.commit_continuous_batch(&ids, &values, params, bias, BTreeMap::new())
+                .is_err()
+        );
+        assert_eq!(live.state(), &state);
+        assert_eq!(live.synaptic_trace(), [0.4; 2]);
+        assert_eq!(live.network(), &network);
+    }
+    let _ = live.network_mut();
+    let commit = |e: &mut IterativeExecution| {
+        e.commit_continuous_batch(&ids, &weights, params, BTreeMap::new(), BTreeMap::new())
+    };
+    assert!(commit(&mut live).is_err());
+    assert!(commit(&mut live.continuous_template()?.spawn(0)?).is_err());
+    live.refresh_edges()?;
+    commit(&mut live)?;
+    assert_eq!(live.edges().amplitudes(), &[0.9, 0.5]);
+    Ok(())
+}
