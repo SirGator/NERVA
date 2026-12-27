@@ -129,6 +129,23 @@ vorherigen absoluten Quellaktivität und der aktuellen absoluten
 Zielaktivität. Ein dauerhaft aktiver Nachbar erhält aus seiner
 konstanten Aktivität allein keinen positiven Wert.
 
+Mit `ActivityFormation::from_candidates` können beide Modelle den
+Suchraum auf eine dünn besetzte Liste zulässiger Quell- und Ziel-IDs
+einschränken, etwa mit `framework::contacts::sample_contacts` zwischen
+Regionen. Entfernung, vorhandene Kontakte und Evidenzgrenzen gelten
+weiter. Die Liste enthält lediglich Kandidaten. Der Beobachter legt
+daraus keine Kante ohne lokale Aktivitätsevidenz an.
+
+`observe_recording` verarbeitet dieselben Zustandsübergänge auch aus
+einem bereits aufgezeichneten Vorwärtslauf. Eine Folge von n+1
+Zuständen liefert genau n Beobachtungen. Zwischen zwei unabhängigen
+Aufzeichnungen entsteht kein weiterer Übergang. Der Aufrufer wählt
+aus, wie oft eine Aufzeichnung zählt. Die Zeitprüfung für Live-Daten
+bleibt davon unabhängig. Die [Tests](../../tests/continuous_formation.rs)
+vergleichen Live- und aufgezeichnete Daten und zeigen an einem
+Gegenbeispiel, wie bloßes Verketten zweier Folgen fälschlich
+eine neue Verbindung auslösen würde.
+
 Die Regel schlägt pro Fenster höchstens eine Kante je Ziel und eine
 konfigurierbare Gesamtzahl vor. Token setzt den Vorschlag explizit
 zwischen Entwicklungssitzungen auf dem CPU-Backend um. In der

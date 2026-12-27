@@ -56,6 +56,22 @@ fn lagged_activity_selects_correlated_source_over_a_tonic_decoy()
         delay_us: 1,
     };
     let mut formation = ActivityFormation::new(&execution, &[b], config)?;
+    let mut recorded = ActivityFormation::from_candidates(
+        &execution,
+        [(tonic, b), (a, b), (driver, b), (b, b), (a, b)],
+        config,
+    )?;
+    let mut restricted =
+        ActivityFormation::from_candidates(&execution, [(tonic, b), (driver, b), (b, b)], config)?;
+    assert!(matches!(
+        ActivityFormation::from_candidates(&execution, [(NeuronId(5), b)], config),
+        Err(ActivityFormationError::UnknownCell(NeuronId(5)))
+    ));
+    assert!(matches!(
+        ActivityFormation::from_candidates(&execution, [(a, NeuronId(5))], config),
+        Err(ActivityFormationError::UnknownCell(NeuronId(5)))
+    ));
+    let mut history = vec![execution.outputs().to_vec()];
     let mut nearest = ActivityFormation::new(
         &execution,
         &[b],
@@ -68,6 +84,7 @@ fn lagged_activity_selects_correlated_source_over_a_tonic_decoy()
     let baseline = [(tonic, 0.9)];
     for sample in 0..12 {
         execution.tick_inference(if sample % 2 == 0 { &paired } else { &baseline })?;
+        history.push(execution.outputs().to_vec());
         formation.observe(&execution)?;
         nearest.observe(&execution)?;
     }
@@ -76,8 +93,23 @@ fn lagged_activity_selects_correlated_source_over_a_tonic_decoy()
         Err(ActivityFormationError::RepeatedOrEarlierTime),
     ));
     let id_floor = SynapseId(20);
+    recorded.observe_recording(&execution, &history)?;
+    restricted.observe_recording(&execution, &history)?;
+    assert_eq!(recorded.samples(), formation.samples());
+    assert_eq!(recorded.samples(), 12);
+    assert!(restricted.plan(&execution, id_floor, 4)?.is_empty());
+    let mut damaged = history.clone();
+    damaged[9][execution.edges().row_of(b).unwrap()] = f32::NAN;
+    for invalid in [&damaged[..], &history[..1], &[vec![0.], vec![0.]][..]] {
+        assert!(matches!(
+            recorded.observe_recording(&execution, invalid),
+            Err(ActivityFormationError::InvalidActivity)
+        ));
+        assert_eq!(recorded.samples(), 12);
+    }
     assert!(formation.plan(&execution, id_floor, 0)?.is_empty());
     let plan = formation.plan(&execution, id_floor, 4)?;
+    assert_eq!(plan, recorded.plan(&execution, id_floor, 4)?);
     assert_eq!(plan, nearest.plan(&execution, id_floor, 4)?);
     assert_eq!(plan.synapses.len(), 1);
     let edge = &plan.synapses[0];
@@ -89,5 +121,64 @@ fn lagged_activity_selects_correlated_source_over_a_tonic_decoy()
     assert!(formation.plan(&execution, id_floor, 4)?.is_empty());
     formation.clear_window();
     assert!(formation.plan(&execution, id_floor, 4)?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn independent_recordings_never_link_the_end_to_the_next_start()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (a, b) = (NeuronId(8), NeuronId(11));
+    let mut graph = Network::new();
+    for (id, x) in [(a, 0.), (b, 4.)] {
+        graph.add_neuron(Neuron::new(
+            id,
+            Position3D::new(x, 0., 0.),
+            Polarity::Excitatory,
+            None,
+            NeuronConfig::default(),
+            SimTime::ZERO,
+        )?)?;
+    }
+    let lane = IterativeExecution::new_continuous(
+        graph,
+        IterativeConfig::default(),
+        ContinuousParams::default(),
+    )?;
+    let config = ActivityFormationConfig {
+        radius: 5.,
+        candidates_per_target: 1,
+        min_samples: 2,
+        min_covariance: 0.01,
+        max_new_synapses: 1,
+        initial_weight: Weight::new(0.1)?,
+        delay_us: 1,
+    };
+    let mut local = ActivityFormation::from_candidates(&lane, [(a, b)], config)?;
+    let mut joined = local.clone();
+    let mut too_far = ActivityFormation::from_candidates(
+        &lane,
+        [(a, b)],
+        ActivityFormationConfig {
+            radius: 1.,
+            ..config
+        },
+    )?;
+    let x = vec![1., 0.];
+    let y = vec![0., 1.];
+    let zero = vec![0., 0.];
+    let first = vec![zero.clone(), x];
+    let second = vec![y, zero];
+    local.observe_recording(&lane, &first)?;
+    local.observe_recording(&lane, &second)?;
+    assert_eq!(local.samples(), 2);
+    assert!(local.plan(&lane, SynapseId(0), 1)?.is_empty());
+    let contiguous = [first, second].concat();
+    joined.observe_recording(&lane, &contiguous)?;
+    too_far.observe_recording(&lane, &contiguous)?;
+    assert_eq!(joined.samples(), 3);
+    assert_eq!(joined.plan(&lane, SynapseId(0), 1)?.synapses.len(), 1);
+    assert!(too_far.plan(&lane, SynapseId(0), 1)?.is_empty());
+    local.clear_window();
+    assert_eq!(local.samples(), 0);
     Ok(())
 }

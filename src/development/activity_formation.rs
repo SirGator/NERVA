@@ -5,7 +5,11 @@ use crate::{
     primitives::Weight,
     runtime::iterative::{IterativeExecution, StructuralPlan},
 };
-use std::{collections::BTreeSet, error::Error, fmt};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    error::Error,
+    fmt,
+};
 
 /// Spatial and evidence budgets for one observation window.
 #[derive(Clone, Copy, Debug)]
@@ -71,12 +75,14 @@ struct Cell {
     row: usize,
 }
 
+#[derive(Clone)]
 struct Source {
     cell: Cell,
     mean: f64,
     co_moment: f64,
 }
 
+#[derive(Clone)]
 struct Site {
     target: Cell,
     mean: f64,
@@ -91,6 +97,7 @@ struct Site {
 /// selected by the centered covariance of its previous activity magnitude
 /// and the receiver's current activity magnitude. A constant high activity
 /// alone supplies no evidence. No gradients or external scores are needed.
+#[derive(Clone)]
 pub struct ActivityFormation {
     config: ActivityFormationConfig,
     sites: Vec<Site>,
@@ -106,6 +113,41 @@ impl ActivityFormation {
         execution: &IterativeExecution,
         targets: &[NeuronId],
         config: ActivityFormationConfig,
+    ) -> Result<Self, ActivityFormationError> {
+        Self::bind(execution, targets.iter().copied().collect(), config, None)
+    }
+
+    /// Restrict candidate contacts to a sparse set of (source, target)
+    /// identities, for example projections between two regions. Pairs only
+    /// authorize observation. The same distance, evidence and budget rules
+    /// as [`Self::new`] determine whether an actual synapse can be formed.
+    /// Input order and duplicates have no effect. Storage is linear in the
+    /// supplied candidate count. No region-wide cross product is built.
+    pub fn from_candidates(
+        execution: &IterativeExecution,
+        candidates: impl IntoIterator<Item = (NeuronId, NeuronId)>,
+        config: ActivityFormationConfig,
+    ) -> Result<Self, ActivityFormationError> {
+        let mut allowed: BTreeMap<NeuronId, BTreeSet<NeuronId>> = BTreeMap::new();
+        for (source, target) in candidates {
+            if execution.edges().row_of(source).is_none() {
+                return Err(ActivityFormationError::UnknownCell(source));
+            }
+            allowed.entry(target).or_default().insert(source);
+        }
+        Self::bind(
+            execution,
+            allowed.keys().copied().collect(),
+            config,
+            Some(allowed),
+        )
+    }
+
+    fn bind(
+        execution: &IterativeExecution,
+        targets: BTreeSet<NeuronId>,
+        config: ActivityFormationConfig,
+        allowed: Option<BTreeMap<NeuronId, BTreeSet<NeuronId>>>,
     ) -> Result<Self, ActivityFormationError> {
         if !config.radius.is_finite()
             || config.radius <= 0.0
@@ -124,8 +166,11 @@ impl ActivityFormation {
         }
 
         let network = execution.network();
-        let targets: BTreeSet<_> = targets.iter().copied().collect();
-        let mut spatial: Vec<_> = network.neurons().collect();
+        let mut spatial: Vec<_> = if allowed.is_none() {
+            network.neurons().collect()
+        } else {
+            Vec::new()
+        };
         spatial.sort_unstable_by(|a, b| a.position().x.total_cmp(&b.position().x));
         let bind = |id| {
             let row = execution
@@ -142,14 +187,27 @@ impl ActivityFormation {
                 .ok_or(ActivityFormationError::UnknownCell(id))?
                 .position();
             let incoming = incoming_sources(network, id);
-            let mut candidates: Vec<_> = sources_in_x_range(&spatial, position.x, config.radius)
-                .iter()
-                .filter(|cell| cell.id() != id && !incoming.contains(&cell.id()))
-                .filter_map(|cell| {
-                    let distance = position.distance_to(cell.position());
-                    (distance <= config.radius).then_some((distance, cell.id()))
-                })
-                .collect();
+            let eligible = |cell: &crate::core::Neuron| {
+                let source = cell.id();
+                if source == id || incoming.contains(&source) {
+                    return None;
+                }
+                let distance = position.distance_to(cell.position());
+                (distance <= config.radius).then_some((distance, source))
+            };
+            let mut candidates: Vec<_> = if let Some(pairs) = &allowed {
+                pairs[&id]
+                    .iter()
+                    .filter_map(|&source| network.neuron(source))
+                    .filter_map(eligible)
+                    .collect()
+            } else {
+                sources_in_x_range(&spatial, position.x, config.radius)
+                    .iter()
+                    .copied()
+                    .filter_map(eligible)
+                    .collect()
+            };
             if candidates.len() > config.candidates_per_target {
                 let order = |a: &(f32, NeuronId), b: &(f32, NeuronId)| {
                     a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1))
@@ -212,20 +270,62 @@ impl ActivityFormation {
         self.check_layout(execution)?;
         let previous = execution.state().previous_outputs();
         let current = execution.outputs();
-        if self.sites.iter().any(|site| {
-            !current[site.target.row].is_finite()
-                || site
-                    .sources
-                    .iter()
-                    .any(|source| !previous[source.cell.row].is_finite())
-        }) {
+        if !self.valid_sample(previous, current) {
             return Err(ActivityFormationError::InvalidActivity);
         }
+        if self.samples == usize::MAX {
+            return Err(ActivityFormationError::SampleCountExhausted);
+        }
+        self.accumulate(previous, current);
+        self.last_time = now;
+        Ok(())
+    }
 
-        let count = self
-            .samples
-            .checked_add(1)
+    /// Accumulate an independent recording in the order of the bound graph
+    /// rows. The first state precedes its first transition. No artificial
+    /// transition is added between recordings. This accepts the states from
+    /// a training forward pass and does not advance the online clock. As
+    /// with any replay, the caller chooses which recordings to count.
+    /// An invalid recording contributes no samples.
+    pub fn observe_recording(
+        &mut self,
+        execution: &IterativeExecution,
+        states: &[Vec<f32>],
+    ) -> Result<(), ActivityFormationError> {
+        self.check_layout(execution)?;
+        let width = execution.edges().rows();
+        if states.len() < 2
+            || states.iter().any(|row| row.len() != width)
+            || states.windows(2).any(|p| !self.valid_sample(&p[0], &p[1]))
+        {
+            return Err(ActivityFormationError::InvalidActivity);
+        }
+        self.samples
+            .checked_add(states.len() - 1)
             .ok_or(ActivityFormationError::SampleCountExhausted)?;
+        for p in states.windows(2) {
+            self.accumulate(&p[0], &p[1]);
+        }
+        Ok(())
+    }
+
+    /// Number of observed transitions since binding or the last clear.
+    pub fn samples(&self) -> usize {
+        self.samples
+    }
+
+    fn valid_sample(&self, previous: &[f32], current: &[f32]) -> bool {
+        self.sites.iter().all(|site| {
+            current[site.target.row].is_finite()
+                && site
+                    .sources
+                    .iter()
+                    .all(|s| previous[s.cell.row].is_finite())
+        })
+    }
+
+    fn accumulate(&mut self, previous: &[f32], current: &[f32]) {
+        let count = self.samples + 1;
         let n = count as f64;
         for site in &mut self.sites {
             let y = f64::from(current[site.target.row].abs());
@@ -238,8 +338,6 @@ impl ActivityFormation {
             }
         }
         self.samples = count;
-        self.last_time = now;
-        Ok(())
     }
 
     /// Discard used evidence while retaining the row layout and clock.
