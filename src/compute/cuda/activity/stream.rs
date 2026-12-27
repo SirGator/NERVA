@@ -49,7 +49,7 @@ impl CudaCompute {
         Ok(CudaActivityStream {
             backend: self,
             lane,
-            graph: self.activity_graph(lane, shape, config)?,
+            graph: self.activity_graph(lane, shape, config, false)?,
             previous: self.stream.alloc_zeros(n).map_err(alloc)?,
             current: self.stream.alloc_zeros(n).map_err(alloc)?,
             peak: self.stream.alloc_zeros(n).map_err(alloc)?,
@@ -78,23 +78,19 @@ impl CudaActivityStream<'_> {
     /// memory are excluded.
     pub fn device_bytes(&self) -> usize {
         let g = &self.graph;
-        4 * (g.dims.len()
-            + g.params.len()
-            + g.sources.len()
-            + g.targets.len()
-            + g.amplitudes.len()
-            + g.signs.len()
-            + g.incoming.offsets.len()
-            + g.incoming.edges.len()
-            + g.ports.len()
-            + self.previous.len()
-            + self.current.len()
-            + self.peak.len()
-            + self.armed.len()
-            + self.held.len()
-            + self.released.len()
-            + self.trace.len()
-            + self.observed.len())
+        g.layout.bytes()
+            + 4 * (g.dims.len()
+                + g.params.len()
+                + g.amplitudes.len()
+                + g.ports.len()
+                + self.previous.len()
+                + self.current.len()
+                + self.peak.len()
+                + self.armed.len()
+                + self.held.len()
+                + self.released.len()
+                + self.trace.len()
+                + self.observed.len())
     }
 
     /// Read the configured cells without a tick or a change to any detector.
@@ -187,9 +183,9 @@ impl CudaActivityStream<'_> {
         let mut cell = stream.launch_builder(&self.backend.activity.stream_cells);
         cell.arg(&g.dims)
             .arg(&g.params)
-            .arg(&g.incoming.offsets)
-            .arg(&g.incoming.edges)
-            .arg(&g.sources)
+            .arg(&g.layout.incoming.offsets)
+            .arg(&g.layout.incoming.edges)
+            .arg(&g.layout.sources)
             .arg(&g.amplitudes)
             .arg(&g.ports)
             .arg(&self.trace)
@@ -210,9 +206,9 @@ impl CudaActivityStream<'_> {
         write
             .arg(&g.dims)
             .arg(&g.params)
-            .arg(&g.sources)
-            .arg(&g.targets)
-            .arg(&g.signs)
+            .arg(&g.layout.sources)
+            .arg(&g.layout.targets)
+            .arg(&g.layout.signs)
             .arg(&self.previous)
             .arg(&self.released)
             .arg(&mut self.trace);

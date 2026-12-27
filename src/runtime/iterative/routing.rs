@@ -167,6 +167,11 @@ impl RoutingConfig {
 /// gate and by the presynaptic output of the previous step.
 #[derive(Clone, Debug)]
 pub struct EdgeTable {
+    // New for each topology build, shared by clones and magnitude-only
+    // updates. Sources, targets, row order and sensitivities are immutable
+    // for the lifetime of this identity. No optimizer or trajectory data.
+    #[cfg(all(feature = "cuda", feature = "training", feature = "tensor"))]
+    activity_layout: std::sync::Arc<()>,
     neuron_ids: Vec<NeuronId>,
     sources: Vec<u32>,
     targets: Vec<u32>,
@@ -202,6 +207,11 @@ impl PartialEq for EdgeTable {
 }
 
 impl EdgeTable {
+    #[cfg(all(feature = "cuda", feature = "training", feature = "tensor"))]
+    pub(crate) fn activity_layout(&self) -> &std::sync::Arc<()> {
+        &self.activity_layout
+    }
+
     pub(super) fn has_quantized_amplitudes(&self) -> bool {
         self.quantized_amplitudes.is_some()
     }
@@ -275,6 +285,8 @@ impl EdgeTable {
         u32::try_from(neuron_ids.len()).map_err(|_| RoutingError::RowCountOverflow)?;
 
         let mut table = Self {
+            #[cfg(all(feature = "cuda", feature = "training", feature = "tensor"))]
+            activity_layout: std::sync::Arc::new(()),
             neuron_ids,
             sources: Vec::with_capacity(network.synapse_count()),
             targets: Vec::with_capacity(network.synapse_count()),

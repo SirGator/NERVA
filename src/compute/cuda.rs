@@ -30,8 +30,8 @@ use crate::core::{
 mod activity;
 #[cfg(all(feature = "tensor", feature = "training"))]
 pub use activity::{
-    CudaActivityGradient, CudaActivityInput, CudaActivityStream, CudaActivityStreamConfig,
-    CudaActivityTape,
+    CudaActivityGradient, CudaActivityIndexStats, CudaActivityInput, CudaActivityStream,
+    CudaActivityStreamConfig, CudaActivityTape,
 };
 #[cfg(feature = "tensor")]
 mod attention;

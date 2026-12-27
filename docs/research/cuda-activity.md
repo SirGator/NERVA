@@ -14,11 +14,12 @@ Tanh, weiches Routing mit Bias 0 und Steigung 0,5 sowie unmittelbare
 aktivitätsabhängige Freigaben ohne zusätzliche Schreibdämpfung.
 Unpassende Konfigurationen werden abgelehnt. Die Berechnung verwendet
 den [gemeinsamen CUDA-Backendcode](../../src/compute/cuda.rs) mit
-[sechs zusätzlichen Kernen](../../src/compute/cuda/activity.cu).
+[den Aktivitätskernen](../../src/compute/cuda/activity.cu).
 Lernziel, Auswahl der Beobachtungszellen und Optimierung liegen beim
 aufrufenden Modell. Das Verfahren ist auf unabhängige Trainingsfolgen
-ausgerichtet. Für fortgesetzte Inferenz mit einem bereits laufenden
-Zustand bleibt die iterative Laufzeit zuständig.
+ausgerichtet. Für fortgesetzte Inferenz mit laufendem
+Zustand stehen die iterative Laufzeit und der unten beschriebene
+CUDA-Strom zur Verfügung.
 
 ## Ablauf
 
@@ -165,3 +166,30 @@ Der Test `cuda_activity_block_override_is_local_and_preserves_partial_rows`
 vergleicht alle 36 Kombinationen auf 67 Zellen mit leeren Zeilen und
 bis zu 65 Kanten pro Zeile. Er vergleicht bitgenau die Aufzeichnung,
 Freigaben, Endspuren, Gradienten und separat einen Inferenzstrom.
+
+
+## Wiederverwendung des Graphen im Training
+
+`CudaCompute::with_activity_index_reuse()` hält optional einen Satz
+unveränderlicher Kantenindizes auf der GPU. Er umfasst Quellen, Ziele,
+Gewichtssensitivitäten sowie die beiden Listen der eingehenden und
+ausgehenden Kanten. Für N Zellen und E Synapsen sind das
+`4 · (5E + 2(N+1))` Bytes. Bei einer Million Zellen und 16 Millionen
+Synapsen entspricht dies 328.000.008 Bytes, deren Aufbau und Übertragung
+bei jedem weiteren Treffer entfallen.
+
+Eine neue Kantentabelle erhält eine eigene Identität. Kopien und
+reine Gewichtsänderungen behalten sie. Der Vergleich hält die Identität
+selbst am Leben, ohne die Hostdaten der Kantentabelle zu behalten.
+Auch ein neu aufgebauter Graph gleicher Größe, gleicher Zell- und
+Synapsen-IDs bekommt einen neuen Eintrag. Neue Gewichte, lokale
+Zellparameter, Reize und Portzuordnungen werden immer frisch übertragen.
+Der Index enthält keine Tokenfolge und keine Aktivierungen.
+
+`activity_index_stats()` zählt erfolgreiche Erstübertragungen und
+Wiederverwendungen. `clear_activity_index()` gibt die gehaltene Referenz
+frei. Noch benötigte Aufzeichnungen behalten ihren eigenen Index bis
+zum Ende ihres Rückwärtslaufs. Inferenzströme arbeiten separat und
+benötigen nur den eingehenden Index. Der GPU-Test
+`cuda_activity_only_reuses_immutable_indices_across_updates` vergleicht
+diese Fälle bitgenau mit getrennten vollständigen Übertragungen.

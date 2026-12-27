@@ -22,6 +22,14 @@ fn graph(parameters: &[f32; 15]) -> Result<IterativeExecution> {
 }
 
 fn with_frozen(parameters: &[f32; 15], frozen: Option<usize>) -> Result<IterativeExecution> {
+    connections(parameters, frozen, EDGES)
+}
+
+fn connections(
+    parameters: &[f32; 15],
+    frozen: Option<usize>,
+    edges: [(usize, usize); 7],
+) -> Result<IterativeExecution> {
     let mut net = Network::new();
     for (i, id) in IDS.into_iter().enumerate() {
         let polarity = if i == 2 {
@@ -38,7 +46,7 @@ fn with_frozen(parameters: &[f32; 15], frozen: Option<usize>) -> Result<Iterativ
             SimTime::ZERO,
         )?)?;
     }
-    for (k, (i, j)) in EDGES.into_iter().enumerate() {
+    for (k, (i, j)) in edges.into_iter().enumerate() {
         net.add_synapse(Synapse::new(
             SynapseId(k as u64 + 20),
             IDS[i],
@@ -583,5 +591,119 @@ fn cuda_activity_block_override_is_local_and_preserves_partial_rows() -> Result<
         }
     }
     assert!(run(&device)? == expected);
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires NVIDIA driver and NVRTC"]
+fn cuda_activity_only_reuses_immutable_indices_across_updates() -> Result<()> {
+    use nerva::compute::cuda::{
+        CudaActivityIndexStats, CudaActivityStreamConfig, CudaActivityTape,
+    };
+    let plain = CudaCompute::new(0)?
+        .with_activity_block_threads(128)?
+        .with_activity_row_lanes(8)?;
+    let gpu = plain.clone().with_activity_index_reuse();
+    let stats = || gpu.activity_index_stats().map(|s| s.unwrap());
+    assert_eq!(plain.activity_index_stats()?, None);
+    assert_eq!(stats()?, CudaActivityIndexStats::default());
+    let lane = graph(&VALUES)?;
+    let spec = CudaActivityInput {
+        periods: 4,
+        ticks_per_period: 4,
+        drives: &[Some(IDS[0]), None, Some(IDS[1]), Some(IDS[2])],
+        amplitude: 0.9,
+        observe: &[IDS[2], IDS[1]],
+        release: ActivityReleaseConfig::new(0.5, 1e-5, 0.5, false)?,
+        gate: SynapticWriteGate::new([-0.5, 12., 9., 8.])?,
+        write_scale: 0.65,
+    };
+    let values = |tape: CudaActivityTape<'_>| -> Result<Vec<u32>> {
+        let mut words = tape.release_origins()?;
+        words.extend(tape.states()?.into_iter().map(f32::to_bits));
+        words.extend(tape.observations().iter().map(|v| v.to_bits()));
+        let g = tape.backward(&[0.4, 0., 0.9, -0.2, 0., 0.1, -0.7, 0.3])?;
+        words.extend(
+            g.weights
+                .into_iter()
+                .chain(g.biases)
+                .chain(g.memories)
+                .map(f32::to_bits),
+        );
+        Ok(words)
+    };
+    let original = gpu.record_activity(&lane, spec)?;
+    let expected = values(plain.record_activity(&lane, spec)?)?;
+    assert_eq!(
+        stats()?,
+        CudaActivityIndexStats {
+            uploads: 1,
+            reuses: 0,
+            resident_bytes: 4 * (EDGES.len() * 5 + 2 * (IDS.len() + 1))
+        }
+    );
+    let clone = gpu.clone();
+    let mut current = graph(&VALUES)?;
+    // The device key must not be a row count, edge count, or set of IDs.
+    let mut changed = EDGES;
+    changed[0] = (2, 1);
+    let alternative = connections(&VALUES, None, changed)?;
+    let invalid = CudaActivityInput {
+        observe: &[IDS[0], IDS[0]],
+        ..spec
+    };
+    assert!(gpu.record_activity(&alternative, invalid).is_err());
+    assert_eq!(stats()?.uploads, 1);
+    let mut lane = lane;
+    let ids = lane.edges().synapse_ids().to_vec();
+    let weights = vec![Weight::new(0.016)?; ids.len()];
+    lane.commit_continuous_batch(
+        &ids,
+        &weights,
+        lane.continuous_params().unwrap(),
+        [(IDS[1], 0.07)].into_iter().collect(),
+        Default::default(),
+    )?;
+    let reordered = CudaActivityInput {
+        observe: &[IDS[1], IDS[2]],
+        amplitude: 0.6,
+        ..spec
+    };
+    let changed_weights = values(clone.record_activity(&lane, reordered)?)?;
+    assert_eq!(
+        changed_weights,
+        values(plain.record_activity(&lane, reordered)?)?
+    );
+    assert_ne!(changed_weights, expected);
+    assert_eq!((stats()?.uploads, stats()?.reuses), (1, 1));
+    let live = gpu.activity_stream(
+        &alternative,
+        CudaActivityStreamConfig {
+            amplitude: spec.amplitude,
+            release: spec.release,
+            gate: spec.gate,
+            write_scale: spec.write_scale,
+            observe: spec.observe,
+        },
+    )?;
+    assert_eq!(live.ticks(), 0);
+    assert_eq!((stats()?.uploads, stats()?.reuses), (1, 1));
+    let rewired = values(gpu.record_activity(&alternative, spec)?)?;
+    assert_ne!(rewired, expected);
+    assert_eq!(rewired, values(plain.record_activity(&alternative, spec)?)?);
+    assert_eq!((stats()?.uploads, stats()?.reuses), (2, 1));
+    // Rebuilding an equivalent graph is also a fresh generation.
+    current.set_continuous_bias_offsets(Default::default())?;
+    let pending = clone.record_activity(&current, spec)?;
+    assert_eq!(stats()?.uploads, 3);
+    gpu.clear_activity_index()?;
+    assert_eq!(stats()?.resident_bytes, 0);
+    assert_eq!(values(original)?, expected);
+    assert_eq!(
+        values(pending)?,
+        values(plain.record_activity(&current, spec)?)?
+    );
+    let _ = gpu.record_activity(&current, spec)?;
+    assert_eq!((stats()?.uploads, stats()?.reuses), (4, 1));
     Ok(())
 }

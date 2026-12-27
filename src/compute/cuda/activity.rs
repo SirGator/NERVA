@@ -11,13 +11,17 @@ use cudarc::driver::{CudaModule, LaunchConfig};
 use std::sync::Arc;
 
 mod device;
+mod indices;
 mod stream;
+pub use indices::CudaActivityIndexStats;
+use indices::{IndexCache, Layout};
 pub use stream::{CudaActivityStream, CudaActivityStreamConfig};
 
 #[derive(Clone)]
 pub(super) struct Kernels {
     row_threads: Option<u32>,
     row_lanes: u32,
+    indices: Option<Arc<std::sync::Mutex<IndexCache>>>,
     stream_cells: CudaFunction,
     stream_writes: CudaFunction,
     cells: CudaFunction,
@@ -79,6 +83,7 @@ impl Kernels {
         Ok(Self {
             row_threads: None,
             row_lanes: 1,
+            indices: None,
             stream_cells: kernel("nerva_activity_stream_cells")?,
             stream_writes: kernel("nerva_activity_stream_writes")?,
             cells: kernel("nerva_activity_cells")?,
@@ -205,7 +210,6 @@ pub struct CudaActivityTape<'a> {
     backend: &'a CudaCompute,
     shape: Shape,
     graph: DeviceGraph,
-    outgoing: Index,
     states: CudaSlice<f32>,
     origins: CudaSlice<u32>,
     traces: CudaSlice<f32>,
@@ -215,11 +219,8 @@ pub struct CudaActivityTape<'a> {
 struct DeviceGraph {
     dims: CudaSlice<u32>,
     params: CudaSlice<f32>,
-    sources: CudaSlice<u32>,
-    targets: CudaSlice<u32>,
+    layout: Arc<Layout>,
     amplitudes: CudaSlice<f32>,
-    signs: CudaSlice<f32>,
-    incoming: Index,
     ports: CudaSlice<u32>,
 }
 
@@ -289,8 +290,8 @@ impl CudaCompute {
                     gate: spec.gate,
                     write_scale: spec.write_scale,
                 },
+                true,
             )?,
-            outgoing: self.activity_index(shape.n, edges.sources())?,
             states: self.stream.alloc_zeros(shape.samples).map_err(upload)?,
             origins: self.stream.alloc_zeros(shape.samples).map_err(upload)?,
             traces: self.stream.alloc_zeros(shape.traces).map_err(upload)?,
@@ -334,6 +335,7 @@ impl CudaCompute {
         lane: &IterativeExecution,
         shape: Shape,
         spec: CudaActivityStreamConfig<'_>,
+        training: bool,
     ) -> Result<DeviceGraph, ComputeError> {
         let edges = lane.edges();
         let p = lane
@@ -400,14 +402,8 @@ impl CudaCompute {
         Ok(DeviceGraph {
             dims: self.stream.clone_htod(&shape.dims).map_err(upload)?,
             params: self.stream.clone_htod(&params).map_err(upload)?,
-            sources: self.stream.clone_htod(edges.sources()).map_err(upload)?,
-            targets: self.stream.clone_htod(edges.targets()).map_err(upload)?,
+            layout: self.activity_layout(edges, training)?,
             amplitudes: self.stream.clone_htod(edges.amplitudes()).map_err(upload)?,
-            signs: self
-                .stream
-                .clone_htod(edges.weight_sensitivities())
-                .map_err(upload)?,
-            incoming: self.activity_index(shape.n, edges.targets())?,
             ports: self.stream.clone_htod(&ports).map_err(upload)?,
         })
     }
