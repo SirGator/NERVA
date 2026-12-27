@@ -28,13 +28,18 @@ pub struct ActivityFormationConfig {
 }
 
 /// Experimental endpoint controls for a matched structural budget.
-/// The default rule alone requires evidence for both endpoints. All
-/// variants respect sample count, geometry, identity and contact caps.
+/// All three activity-based rankings use the same positive covariance
+/// threshold. Every variant respects geometry, identity and contact caps.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum FormationSelection {
     /// Rank targets and their best missing sources by lagged covariance.
     #[default]
     Covariance,
+    /// Rank eligible pairs by their lagged Pearson correlation.
+    Correlation,
+    /// Rank by lagged covariance times correlation, retaining sensitivity
+    /// to magnitude but downweighting inconsistent signals.
+    WeightedCovariance,
     /// Draw a target and a missing source independently of their activities.
     Random { seed: u64 },
     /// Keep target ranking by best covariance, draw a missing source at each.
@@ -99,6 +104,7 @@ struct Cell {
 struct Source {
     cell: Cell,
     mean: f64,
+    m2: f64,
     co_moment: f64,
 }
 
@@ -106,7 +112,25 @@ struct Source {
 struct Site {
     target: Cell,
     mean: f64,
+    m2: f64,
     sources: Vec<Source>,
+}
+
+impl Source {
+    fn correlation(&self, target_m2: f64) -> Option<f64> {
+        (self.m2 > 0.0 && target_m2 > 0.0)
+            .then(|| (self.co_moment / (self.m2 * target_m2).sqrt()).clamp(-1.0, 1.0))
+    }
+
+    fn rank(&self, target_m2: f64, selection: FormationSelection) -> f64 {
+        match selection {
+            FormationSelection::Correlation => self.correlation(target_m2).unwrap_or(0.0),
+            FormationSelection::WeightedCovariance => {
+                self.co_moment * self.correlation(target_m2).unwrap_or(0.0)
+            }
+            _ => self.co_moment,
+        }
+    }
 }
 
 /// Passive view of one bound candidate, before ranking or host limits.
@@ -119,6 +143,9 @@ pub struct FormationEvidence {
     pub samples: usize,
     /// Sum of centered products, optionally centered within recordings.
     pub co_moment: f64,
+    /// Lagged Pearson correlation with the same centering as co_moment.
+    /// Undefined for empty windows and constant endpoints.
+    pub correlation: Option<f64>,
     /// Minimum sample count and positive covariance threshold are both met.
     pub passes_threshold: bool,
 }
@@ -279,6 +306,7 @@ impl ActivityFormation {
                     Ok(Source {
                         cell: bind(id)?,
                         mean: 0.0,
+                        m2: 0.0,
                         co_moment: 0.0,
                     })
                 })
@@ -286,6 +314,7 @@ impl ActivityFormation {
             sites.push(Site {
                 target,
                 mean: 0.0,
+                m2: 0.0,
                 sources,
             });
         }
@@ -472,6 +501,7 @@ impl ActivityFormation {
                 target: site.target.id,
                 samples,
                 co_moment: source.co_moment,
+                correlation: source.correlation(site.m2),
                 passes_threshold: enough && source.co_moment >= threshold,
             })
         })
@@ -501,11 +531,14 @@ impl ActivityFormation {
                 }
                 continue;
             }
-            site.mean += (y - site.mean) / n;
+            let change = y - site.mean;
+            site.mean += change / n;
+            site.m2 += change * (y - site.mean);
             for source in &mut site.sources {
                 let x = f64::from(previous[source.cell.row].abs());
                 let delta = x - source.mean;
                 source.mean += delta / n;
+                source.m2 += delta * (x - source.mean);
                 source.co_moment += delta * (y - site.mean);
             }
         }
@@ -518,8 +551,10 @@ impl ActivityFormation {
         self.segment_start = 0;
         for site in &mut self.sites {
             site.mean = 0.0;
+            site.m2 = 0.0;
             for source in &mut site.sources {
                 source.mean = 0.0;
+                source.m2 = 0.0;
                 source.co_moment = 0.0;
             }
         }
@@ -567,14 +602,11 @@ impl ActivityFormation {
             let best = missing
                 .clone()
                 .filter(|s| s.co_moment >= min_moment)
-                .max_by(|a, b| {
-                    a.co_moment
-                        .total_cmp(&b.co_moment)
-                        .then_with(|| b.cell.id.cmp(&a.cell.id))
-                });
+                .map(|s| (s.rank(site.m2, self.selection), s))
+                .max_by(|(x, a), (y, b)| x.total_cmp(y).then_with(|| b.cell.id.cmp(&a.cell.id)));
             let score = match (self.selection, best) {
                 (FormationSelection::Random { .. }, _) => 0.0,
-                (_, Some(s)) => s.co_moment,
+                (_, Some((score, _))) => score,
                 (_, None) => continue,
             };
             let source = match self.selection {
@@ -587,7 +619,7 @@ impl ActivityFormation {
                     let index = rng.next_u64() % count as u64;
                     missing.nth(index as usize)
                 }
-                _ => best,
+                _ => best.map(|(_, source)| source),
             };
             if let Some(source) = source {
                 choices.push((score, site.target.id, source.cell.id));

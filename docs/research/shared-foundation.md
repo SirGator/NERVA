@@ -247,3 +247,30 @@ Acht Episoden mit unveränderten Zell-IDs prüfen die Gleichheit der Vorschläge
 ~~~bash
 cargo test --locked --release --features development --test continuous_formation --test spike_formation
 ~~~
+
+## Auswahl neu entstehender Kontakte
+
+`ActivityFormation` und `SpikeFormation` sammeln dieselben lokalen
+Momente. Für jedes Kandidatenpaar zählen der Betrag der früheren
+Quellaktivität und der Betrag der späteren Zielaktivität. Die Schätzung
+benötigt neben dem bisherigen Speicher einen weiteren f64-Wert pro
+Kandidat und einen pro Ziel. Es wird keine Eingabefolge gespeichert.
+Die Betriebsgraphen ohne Entwicklungsbeobachter bleiben unverändert.
+
+`FormationSelection::Covariance` bleibt die Voreinstellung. Für
+`Correlation` und `WeightedCovariance` gelten derselbe positive
+Mindestwert der Kovarianz, dieselben geometrischen Grenzen und höchstens
+ein neuer Kontakt pro Empfänger und Runde. Der Rangwert wechselt zur
+Korrelation bzw. dem Produkt aus Kovarianz und Korrelation. Der
+gemeinsame Faktor der Stichprobenzahl kann beim Vergleich entfallen.
+Konstante Endpunkte haben keine definierte Korrelation und erhalten
+für diese Rangfolgen den Wert null. Bei separater Zentrierung werden
+alle drei zentrierten Summen innerhalb der Aufzeichnungen gebildet und
+gemeinsam über die Aufzeichnungen addiert.
+
+Die [kontinuierliche Prüfung](../../tests/continuous_formation.rs)
+unterscheidet ein regelmäßig passendes Signal von einem einzelnen
+höheren Ausschlag und kontrolliert die Schwelle. Der [Spiketest](../../tests/spike_formation.rs)
+fordert bei gleichen Beobachtungen die gleichen Messwerte und
+Kontaktvorschläge in beiden Laufzeiten. Der Nutzen der Rangfolge für
+eine Aufgabe ist damit weiterhin eine empirische Frage.

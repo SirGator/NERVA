@@ -365,3 +365,92 @@ fn separate_centering_removes_between_recording_offsets_and_controls_keep_budget
     assert_eq!(sources, BTreeSet::from([a, b]));
     Ok(())
 }
+
+#[test]
+fn normalizing_covariance_selects_the_consistent_source_without_relaxing_the_threshold()
+-> Result<(), Box<dyn std::error::Error>> {
+    use nerva::development::FormationSelection::{Correlation, Covariance, WeightedCovariance};
+
+    let [a, b, x, y] = [1, 2, 3, 4].map(NeuronId);
+    let mut network = Network::new();
+    for id in [a, b, x, y] {
+        network.add_neuron(Neuron::new(
+            id,
+            Position3D::new(0.0, 0.0, 0.0),
+            Polarity::Excitatory,
+            None,
+            NeuronConfig::default(),
+            SimTime::ZERO,
+        )?)?;
+    }
+    let lane = IterativeExecution::new_continuous(
+        network,
+        IterativeConfig::default(),
+        ContinuousParams::default(),
+    )?;
+    let config = ActivityFormationConfig {
+        radius: 1.,
+        candidates_per_target: 2,
+        min_samples: 4,
+        min_covariance: 0.01,
+        max_new_synapses: 2,
+        initial_weight: Weight::new(0.1)?,
+        delay_us: 1,
+    };
+    let candidates = [(a, x), (b, x), (a, y)];
+    let mut window = ActivityFormation::from_candidates(&lane, candidates, config)?;
+    let recording = vec![
+        vec![0., 0., 0., 0.],
+        vec![0.75, 0., 0., 1.],
+        vec![0., 0., 1., 1.],
+        vec![0.75, 2., 0., 1.],
+        vec![0., 0., 1., 1.],
+    ];
+    window.observe_recording(&lane, &recording)?;
+    let e = window.evidence().collect::<Vec<_>>();
+    assert_eq!(e[0].covariance(), Some(0.1875));
+    assert_eq!(e[0].correlation, Some(1.));
+    assert_eq!(e[1].covariance(), Some(0.25));
+    assert!((e[1].correlation.unwrap() - 1. / 3f64.sqrt()).abs() < 1e-14);
+    assert_eq!(e[2].correlation, None);
+    for (mode, chosen) in [(Covariance, b), (Correlation, a), (WeightedCovariance, a)] {
+        let rank = window.clone().with_selection(mode);
+        assert_eq!(rank.evidence().collect::<Vec<_>>(), e);
+        let plan = rank.plan(&lane, SynapseId(0), 2)?;
+        assert_eq!(plan.synapses.len(), 1);
+        assert_eq!(
+            (plan.synapses[0].pre(), plan.synapses[0].post()),
+            (chosen, x)
+        );
+        let mut strict = ActivityFormation::from_candidates(
+            &lane,
+            candidates,
+            ActivityFormationConfig {
+                min_covariance: 0.20,
+                ..config
+            },
+        )?
+        .with_selection(mode);
+        strict.observe_recording(&lane, &recording)?;
+        assert_eq!(strict.plan(&lane, SynapseId(0), 1)?.synapses[0].pre(), b);
+    }
+    let mut centered = window.clone().centered_per_recording();
+    for shift in [0., 100.] {
+        let rows = recording
+            .iter()
+            .map(|r| r.iter().map(|x| x + shift).collect())
+            .collect::<Vec<Vec<_>>>();
+        centered.observe_recording(&lane, &rows)?;
+    }
+    for (p, q) in centered.evidence().zip(e) {
+        // Translating the second segment changes rounding in its running mean.
+        assert!((p.covariance().unwrap() - q.covariance().unwrap()).abs() < 1e-14);
+        match (p.correlation, q.correlation) {
+            (Some(x), Some(y)) => assert!((x - y).abs() < 1e-14),
+            (x, y) => assert_eq!(x, y),
+        }
+    }
+    window.clear_window();
+    assert!(window.evidence().all(|e| e.correlation.is_none()));
+    Ok(())
+}

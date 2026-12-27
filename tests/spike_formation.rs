@@ -116,6 +116,24 @@ fn same_sampled_activity_selects_identical_edges_in_both_backends() -> Test {
     assert!((readings[0].covariance().unwrap() - 0.25).abs() < 1e-12);
     assert_eq!(readings[1].source, tonic);
     assert_eq!(readings[1].covariance(), Some(0.));
+    assert!((readings[0].correlation.unwrap() - 1.).abs() < 1e-12);
+    assert_eq!(readings[1].correlation, None);
+    for mode in [
+        FormationSelection::Correlation,
+        FormationSelection::WeightedCovariance,
+    ] {
+        let p = spikes
+            .clone()
+            .with_selection(mode)
+            .plan(&base, SynapseId(10), 2)?;
+        let q = iterative
+            .clone()
+            .with_selection(mode)
+            .plan(&fast, SynapseId(10), 2)?;
+        assert_eq!(p, q);
+        assert_eq!(p.synapses.len(), 1);
+        assert_eq!((p.synapses[0].pre(), p.synapses[0].post()), (a, b));
+    }
     let mut net = base.clone();
     let proposal = spikes.plan(&net, SynapseId(10), 2)?;
     assert_eq!(proposal.synapses.len(), 1);
