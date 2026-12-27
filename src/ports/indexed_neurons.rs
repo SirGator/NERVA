@@ -13,6 +13,8 @@ pub enum NeuronPortError {
     InvalidInputIndex(usize),
     NonFiniteAmplitude,
     MissingActivityRow(usize),
+    InvalidTokenWidth,
+    StaleObservation(NeuronId),
 }
 
 impl fmt::Display for NeuronPortError {
@@ -22,6 +24,10 @@ impl fmt::Display for NeuronPortError {
             Self::DuplicateNeuron(id) => write!(out, "port neuron {id:?} is assigned twice"),
             Self::InvalidInputIndex(index) => write!(out, "input port {index} is out of range"),
             Self::NonFiniteAmplitude => out.write_str("port input amplitude is not finite"),
+            Self::InvalidTokenWidth => out.write_str("token ports require equal nonzero widths"),
+            Self::StaleObservation(id) => {
+                write!(out, "observation precedes the last update of {id:?}")
+            }
             Self::MissingActivityRow(row) => write!(out, "activity row {row} is missing"),
         }
     }

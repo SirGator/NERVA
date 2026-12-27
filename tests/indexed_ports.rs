@@ -99,3 +99,57 @@ fn reset_discards_even_overlapping_pulses_without_reallocating()
     assert_eq!(allocated, pulse.buffer_bytes());
     Ok(())
 }
+
+#[test]
+fn token_ports_fail_closed_on_stale_or_removed_cells() -> Result<(), Box<dyn std::error::Error>> {
+    use nerva::ports::TokenPorts;
+    let [a, b, c, d, other] = [99, 57, 1, 80, 42].map(NeuronId);
+    let mut net = Network::new();
+    for id in [a, b, c, d, other] {
+        net.add_neuron(Neuron::new(
+            id,
+            Position3D::ORIGIN,
+            Polarity::Excitatory,
+            None,
+            NeuronConfig::default(),
+            SimTime(23),
+        )?)?;
+    }
+    for (x, y) in [(vec![], vec![]), (vec![a], vec![b, c])] {
+        assert_eq!(
+            TokenPorts::new(&net, x, y),
+            Err(NeuronPortError::InvalidTokenWidth)
+        );
+    }
+    assert_eq!(
+        TokenPorts::new(&net, vec![a, b], vec![a, d]),
+        Err(NeuronPortError::DuplicateNeuron(a))
+    );
+    let ports = TokenPorts::new(&net, vec![a, b], vec![d, c])?;
+    assert_eq!(ports.drive(1, 1.3)?, (b, 1.3));
+    assert_eq!(
+        ports.drive(2, 0.),
+        Err(NeuronPortError::InvalidInputIndex(2))
+    );
+    assert_eq!(
+        ports.drive(0, f32::NAN),
+        Err(NeuronPortError::NonFiniteAmplitude)
+    );
+    assert_eq!(
+        ports.spike_traces(&net, SimTime(22)),
+        Err(NeuronPortError::StaleObservation(d))
+    );
+    assert_eq!(ports.spike_traces(&net, SimTime(23))?, [0., 0.]);
+    net.remove_neuron(other)?;
+    ports.validate(&net)?;
+    assert_eq!(ports.inputs(), [a, b]);
+    assert_eq!(ports.outputs(), [d, c]);
+    net.remove_neuron(c)?;
+    assert_eq!(ports.validate(&net), Err(NeuronPortError::MissingNeuron(c)));
+    assert_eq!(
+        ports.spike_traces(&net, SimTime(24)),
+        Err(NeuronPortError::MissingNeuron(c))
+    );
+    assert_eq!(ports.into_lists(), (vec![a, b], vec![d, c]));
+    Ok(())
+}
