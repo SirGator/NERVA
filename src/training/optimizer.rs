@@ -400,6 +400,7 @@ pub struct AdamW {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub(super) struct AdamMoments {
     pub(super) first: f32,
     pub(super) second: f32,

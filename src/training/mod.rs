@@ -10,6 +10,8 @@
 //! polarity stays with the source neuron, and every candidate is clamped into
 //! caller-provided bounds.
 
+/// Adaptive updates to intrinsic cell properties by stable neuron identity.
+pub mod cells;
 /// Parameter and optimizer snapshots.
 pub mod checkpoint;
 /// Gradient buffers over trainable parameters.
@@ -33,6 +35,7 @@ pub mod reference;
 /// Forward tapes for backpropagation through steps.
 pub mod unrolling;
 
+pub use cells::{CellAdam, CellUpdateError};
 pub use checkpoint::{CheckpointError, TrainingCheckpoint};
 pub use gradients::{GradientError, Gradients};
 pub use memory::MemoryTrainingError;
