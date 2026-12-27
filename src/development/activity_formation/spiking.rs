@@ -1,7 +1,8 @@
 //! Event-driven adapter for the same lagged covariance and endpoint controls
 //! used by the iterative engine. No secondary execution or graph is built.
 use super::{
-    ActivityFormation, ActivityFormationConfig, ActivityFormationError, FormationSelection,
+    ActivityFormation, ActivityFormationConfig, ActivityFormationError, FormationEvidence,
+    FormationSelection,
 };
 use crate::{
     core::{Network, NeuronId, SimTime, SynapseId},
@@ -101,6 +102,13 @@ impl SpikeFormation {
         self.window.samples()
     }
 
+    /// See [`ActivityFormation::evidence`]. Reading these values has no
+    /// effect on the event queue, the graph or the next proposal.
+    pub fn evidence(&self) -> impl Iterator<Item = FormationEvidence> + '_ {
+        self.window.evidence()
+    }
+
+    #[must_use]
     pub fn with_selection(mut self, selection: FormationSelection) -> Self {
         self.window = self.window.with_selection(selection);
         self

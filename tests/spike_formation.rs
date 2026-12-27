@@ -58,6 +58,11 @@ fn same_sampled_activity_selects_identical_edges_in_both_backends() -> Test {
     )?;
     let mut iterative = ActivityFormation::from_candidates(&fast, pairs, config())?;
     let mut spikes = SpikeFormation::from_candidates(&base, pairs, config())?;
+    assert!(
+        spikes
+            .evidence()
+            .all(|e| e.covariance().is_none() && !e.passes_threshold)
+    );
     for i in 0..8 {
         // Each presentation is an independent episode with two observations.
         let mut net = base.clone();
@@ -91,6 +96,11 @@ fn same_sampled_activity_selects_identical_edges_in_both_backends() -> Test {
         let after = read_spike_traces(&net, fast.neuron_ids(), second)?;
         iterative.observe_recording(&fast, &[before, after])?;
         assert_eq!(spikes.samples(), i + 1);
+        assert!(spikes.evidence().eq(iterative.evidence()));
+        assert_eq!(
+            spikes.evidence().filter(|e| e.passes_threshold).count(),
+            usize::from(i == 7)
+        );
         assert_eq!(
             spikes.plan(&net, SynapseId(10), 2)?,
             iterative.plan(&fast, SynapseId(10), 2)?
@@ -99,6 +109,13 @@ fn same_sampled_activity_selects_identical_edges_in_both_backends() -> Test {
             assert!(spikes.plan(&net, SynapseId(10), 2)?.is_empty());
         }
     }
+    let readings: Vec<_> = spikes.evidence().collect();
+    assert_eq!(readings.len(), 2);
+    assert_eq!((readings[0].source, readings[0].target), (a, b));
+    assert_eq!(readings[0].samples, 8);
+    assert!((readings[0].covariance().unwrap() - 0.25).abs() < 1e-12);
+    assert_eq!(readings[1].source, tonic);
+    assert_eq!(readings[1].covariance(), Some(0.));
     let mut net = base.clone();
     let proposal = spikes.plan(&net, SynapseId(10), 2)?;
     assert_eq!(proposal.synapses.len(), 1);

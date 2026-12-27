@@ -61,7 +61,8 @@ pub mod sensory;
 pub mod structural_drive;
 
 pub use activity_formation::{
-    ActivityFormation, ActivityFormationConfig, ActivityFormationError, FormationSelection, SpikeFormation,
+    ActivityFormation, ActivityFormationConfig, ActivityFormationError, FormationEvidence,
+    FormationSelection, SpikeFormation,
 };
 pub use candidate_search::{
     Candidate, CandidateSearchConfig, CandidateSearchError, local_candidates, local_candidates_in,

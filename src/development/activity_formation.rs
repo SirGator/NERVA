@@ -109,6 +109,27 @@ struct Site {
     sources: Vec<Source>,
 }
 
+/// Passive view of one bound candidate, before ranking or host limits.
+/// An installed edge can still be in the original window and is skipped
+/// independently at proposal time.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FormationEvidence {
+    pub source: NeuronId,
+    pub target: NeuronId,
+    pub samples: usize,
+    /// Sum of centered products, optionally centered within recordings.
+    pub co_moment: f64,
+    /// Minimum sample count and positive covariance threshold are both met.
+    pub passes_threshold: bool,
+}
+
+impl FormationEvidence {
+    /// Population estimate with the same denominator as the formation rule.
+    pub fn covariance(self) -> Option<f64> {
+        (self.samples > 0).then(|| self.co_moment / self.samples as f64)
+    }
+}
+
 /// Evidence for nearby source/target pairs whose direct contact is absent.
 ///
 /// The caller supplies eligible receiver IDs. Nearest missing sources are
@@ -437,6 +458,23 @@ impl ActivityFormation {
     /// Number of observed transitions since binding or the last clear.
     pub fn samples(&self) -> usize {
         self.samples
+    }
+
+    /// Iterate over the whole initial candidate set in target then source
+    /// order, including weak candidates. Does not select, edit, copy or replay.
+    pub fn evidence(&self) -> impl Iterator<Item = FormationEvidence> + '_ {
+        let samples = self.samples;
+        let enough = samples >= self.config.min_samples;
+        let threshold = self.config.min_covariance * samples as f64;
+        self.sites.iter().flat_map(move |site| {
+            site.sources.iter().map(move |source| FormationEvidence {
+                source: source.cell.id,
+                target: site.target.id,
+                samples,
+                co_moment: source.co_moment,
+                passes_threshold: enough && source.co_moment >= threshold,
+            })
+        })
     }
 
     fn valid_sample(&self, previous: &[f32], current: &[f32]) -> bool {
