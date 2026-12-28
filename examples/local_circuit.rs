@@ -186,6 +186,7 @@ fn first_window(seed: u64) -> Result<()> {
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     match args.as_slice() {
+        [cmd] if cmd == "regulation" => learning::regulation::compare()?,
         [cmd] if cmd == "covariance" => {
             println!(
                 "seed\tsources\tmin_cov\tmax_cov\tmax_error\tcovariance\tcorrelation\tweighted\trandom"
@@ -196,7 +197,13 @@ fn main() -> Result<()> {
         }
         [cmd] if cmd == "development" => learning::development()?,
         [cmd] if cmd == "confirmation" => learning::confirmation()?,
-        _ => return Err("usage: local_circuit covariance|development|confirmation".into()),
+        [cmd] if cmd == "receptors" || cmd == "neighbors" => learning::regulation::search(cmd)?,
+        _ => {
+            return Err(
+                "usage: local_circuit covariance|development|confirmation|receptors|neighbors|regulation"
+                    .into(),
+            );
+        }
     }
     Ok(())
 }

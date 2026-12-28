@@ -47,6 +47,8 @@ pub mod confirmed;
 pub mod formation;
 /// Local formation and magnitude changes from paired receiver activity.
 pub mod local_pairing;
+/// Streaming local predictions for activity regulation.
+pub mod local_response;
 /// Atomic plan-then-commit topology changes for development steps.
 pub mod plan;
 /// Synapse-local pruning based on a smoothed utility criterion.
@@ -77,6 +79,7 @@ pub use coincident::{
 pub use confirmed::{ConfirmedGrowthConfig, ConfirmedGrowthDomain};
 pub use formation::{CreatedSynapse, FormationConfig, FormationError};
 pub use local_pairing::{PairingError, PairingEvidence, PairingRule};
+pub use local_response::LocalResponse;
 pub use plan::{DevelopmentPlan, DevelopmentPlanError, PlannedFormation, PlannedPruning};
 pub use pruning::{PruningConfig, PruningContext, PruningController, PruningError};
 pub use sensory::{
