@@ -325,9 +325,29 @@ Fenster noch ein Hilfsmodell benötigt.
   allen vier Zuordnungen, verglichen mit 578 bei λ = 0.
 * [Token](https://github.com/SirGator/Nerva-Token/blob/a9c8618/docs/benchmarks/direct-local-delay.md)
   bildete bisher jeweils einen Kontakt mit anschließender Übung.
-  Die zeitlichen Abstände der Reize beeinflussen die Ergebnisse dabei
-  stark. Ein gemeinsamer Vorteil der gleichzeitigen Auswahl bleibt
-  gesondert zu prüfen.
+  In der [gemeinsamen Auswahl](https://github.com/SirGator/Nerva-Token/blob/504844a/docs/benchmarks/direct-local-complementary.md)
+  mit 16 Kontakten gewinnt der teilweise Abzug 239 Antworten von
+  10.240 gegenüber demselben Einbau ohne Abzug. Die vorher geforderten
+  512 bleiben aus. Die Identität der hemmenden Quellen ist in beiden
+  Modellen relevant.
+
+### Wann wird eine hemmende Quelle erstmals zulässig?
+
+Die [Bedingung in Lean](https://github.com/SirGator/NERVA_Math/blob/cd9c9b1/docs/complementary.md)
+und der Test `inhibitory_source_crosses_threshold_at_the_proved_gain`
+verwenden dieselben vier Beobachtungen. Eine erregende Quelle u und
+eine hemmende Quelle v reagieren teilweise gemeinsam. Die Kovarianz
+von v mit der Antwortdifferenz r ist zunächst leicht positiv. Damit
+bleibt der Beitrag der hemmenden Quelle unter der Schwelle. Schon
+ein Abzug von 1/16 der Schätzung aus u ändert das Vorzeichen. Bei
+zwei freien Plätzen bilden sich in diesem Beispiel beide Kontakte.
+Es gibt keine Mindestquote für hemmende Quellen.
+
+Die [erneute Anwendung in Sensory](https://github.com/SirGator/NERVA_Modell/blob/c18682c/research/token_ports/refinement-residual-sources.md)
+reproduziert die archivierten Entscheidungen und Kontakte der ersten
+Versuchsreihe. Auf 20 weiteren Grundgraphen gelingen 776 von 960 Bildern.
+Die Ersetzung neu gewachsener hemmender Quellen durch ähnlich aktive
+Zellen reduziert die Zahl im Mittel auf 588,5.
 
 ~~~sh
 cargo test --release --locked --features development --lib local_pairing

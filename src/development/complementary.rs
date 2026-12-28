@@ -29,7 +29,7 @@ impl PairingRule {
         slots: usize,
         gain: f32,
     ) -> Result<Vec<NeuronId>, PairingError> {
-        if !(0. ..=1.).contains(&gain) {
+        if !(0.0..=1.0).contains(&gain) {
             return Err(PairingError::InvalidRule);
         }
         let mut sources: Vec<_> = missing.into_iter().collect();
@@ -129,6 +129,20 @@ mod tests {
             rule().select_complementary(&negative, opposite, 2, 1.)?,
             select(1.)?
         );
+        Ok(())
+    }
+
+    #[test]
+    fn inhibitory_source_crosses_threshold_at_the_proved_gain() -> Result<(), PairingError> {
+        // Same four observations and regularization as in the
+        // NERVA.Development.Complementary Lean example.
+        let responses = [(0., 1.), (0., 0.), (0., 2.01), (0., 1.01)];
+        let x = [0., 0., 1., 1.];
+        let y = [0., 1., 1., 2.];
+        let sources = [(NeuronId(5), E, &x[..]), (NeuronId(6), I, &y[..])];
+        let select = |gain| rule().select_complementary(&responses, sources, 2, gain);
+        assert_eq!(select(0.)?, [NeuronId(5)]);
+        assert_eq!(select(1. / 16.)?, [NeuronId(5), NeuronId(6)]);
         Ok(())
     }
 
