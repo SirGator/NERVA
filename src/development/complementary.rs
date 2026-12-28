@@ -29,6 +29,35 @@ impl PairingRule {
         slots: usize,
         gain: f32,
     ) -> Result<Vec<NeuronId>, PairingError> {
+        self.recruit(pairs, missing, slots, gain, None)
+    }
+
+    /// Diagnostic replay of the polarities of an earlier recruitment.
+    ///
+    /// The pattern specifies only the sign in each round. Candidates,
+    /// activities, ranking, and residuals belong to the receiving experiment.
+    /// No source is forced across the evidence threshold. If a round has no
+    /// eligible source, the result is the matched prefix. Compare its length
+    /// to the input pattern before claiming matched counts. Passing the signs
+    /// of an unconstrained run on the same data reproduces all choices.
+    pub fn select_complementary_matched<'a>(
+        self,
+        pairs: &[(f32, f32)],
+        missing: impl IntoIterator<Item = (NeuronId, Polarity, &'a [f32])>,
+        pattern: &[Polarity],
+        gain: f32,
+    ) -> Result<Vec<NeuronId>, PairingError> {
+        self.recruit(pairs, missing, pattern.len(), gain, Some(pattern))
+    }
+
+    fn recruit<'a>(
+        self,
+        pairs: &[(f32, f32)],
+        missing: impl IntoIterator<Item = (NeuronId, Polarity, &'a [f32])>,
+        slots: usize,
+        gain: f32,
+        pattern: Option<&[Polarity]>,
+    ) -> Result<Vec<NeuronId>, PairingError> {
         if !(0.0..=1.0).contains(&gain) {
             return Err(PairingError::InvalidRule);
         }
@@ -57,6 +86,9 @@ impl PairingRule {
         for index in 0..count {
             scores.clear();
             for &(id, sign, x) in &sources {
+                if pattern.is_some_and(|p| p[index] != sign) {
+                    continue;
+                }
                 let mut local = CenteredPairing::default();
                 for (&a, &(f, z)) in x.iter().zip(&remaining) {
                     local.observe(a, f, z)?;
@@ -128,6 +160,36 @@ mod tests {
         assert_eq!(
             rule().select_complementary(&negative, opposite, 2, 1.)?,
             select(1.)?
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn matching_replays_only_signs_and_stops_before_an_ineligible_source()
+    -> Result<(), PairingError> {
+        let pairs = [(0., 1.), (0., 0.), (0., 3.), (0., 2.)];
+        let x = [0., 0., 1., 1.];
+        let y = [0., 1., 0., 1.];
+        let sources = [
+            (NeuronId(3), I, &y[..]),
+            (NeuronId(2), E, &x[..]),
+            (NeuronId(1), E, &x[..]),
+            (NeuronId(4), I, &x[..]),
+        ];
+        let natural = rule().select_complementary(&pairs, sources, 2, 1.)?;
+        let replay = |p: &[Polarity]| {
+            rule().select_complementary_matched(&pairs, sources.into_iter().rev(), p, 1.)
+        };
+        assert_eq!(replay(&[E, I])?, natural);
+        assert_eq!(replay(&[I, E])?, [NeuronId(3), NeuronId(1)]);
+        assert_eq!(replay(&[I, I, E])?, [NeuronId(3)]);
+        assert!(replay(&[])?.is_empty());
+        // After the first E, the remaining E cannot match the threshold
+        // of a more selective rule, even when a pattern calls for it.
+        let strict = PairingRule::new(4, 0.01, 0.2, 0.01, Weight::new(0.25).unwrap())?;
+        assert_eq!(
+            strict.select_complementary_matched(&pairs, sources, &[E, E], 1.)?,
+            [NeuronId(1)]
         );
         Ok(())
     }
