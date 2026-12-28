@@ -131,6 +131,7 @@ fn grow_until_end(
     samples: usize,
     mut observe: impl FnMut(&mut IterativeExecution, usize) -> Result<Option<[PairingEvidence; N]>>,
 ) -> Result<Learned> {
+    let initial_edges = lane.network().synapse_count();
     let rule = PairingRule::new(samples, 0.01, 1e-6, rate, Weight::new(4.)?)?;
     let mut contacts: Vec<Contact> = vec![];
     let mut occupied = [false; N];
@@ -181,7 +182,10 @@ fn grow_until_end(
         lane.refresh_edges()?;
     }
     assert!(contacts.len() <= CAPACITY);
-    assert_eq!(lane.network().synapse_count(), 2 * N + contacts.len());
+    assert_eq!(
+        lane.network().synapse_count(),
+        initial_edges + contacts.len()
+    );
     Ok(Learned { lane, contacts })
 }
 
@@ -218,6 +222,19 @@ fn evaluate_grid(
     high: u32,
     step: usize,
 ) -> Result<Scores> {
+    measure_grid(low, high, step, |a, b| {
+        present(lane, a * drive, b * drive)?;
+        lane.tick_inference(&[])?;
+        Ok(read(lane, OUT))
+    })
+}
+
+fn measure_grid(
+    low: u32,
+    high: u32,
+    step: usize,
+    mut response: impl FnMut(f32, f32) -> Result<f32>,
+) -> Result<Scores> {
     let mut stats = Scores {
         margin: f32::INFINITY,
         ..Default::default()
@@ -225,9 +242,7 @@ fn evaluate_grid(
     let levels = || std::iter::once(0.).chain((low..=high).step_by(step).map(|i| i as f32 / 100.));
     for a in levels() {
         for b in levels() {
-            present(lane, a * drive, b * drive)?;
-            lane.tick_inference(&[])?;
-            let y = read(lane, OUT);
+            let y = response(a, b)?;
             assert!(y.is_finite());
             let k = usize::from(a != 0.) + 2 * usize::from(b != 0.);
             let margin = (2. * CUE[k] - 1.) * (y - 0.5);

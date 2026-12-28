@@ -2,6 +2,8 @@
 use super::*;
 #[path = "amplitude.rs"]
 pub(crate) mod amplitude;
+#[path = "sensitivity.rs"]
+pub(crate) mod sensitivity;
 use amplitude::Drive;
 use nerva::development::LocalResponse;
 

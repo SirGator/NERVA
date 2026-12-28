@@ -43,6 +43,11 @@ def audit(r):
     assert int(r["cycles"]) == exp.sum()//16 and float(r["rate"]) == .1
     arm = r["arm"]
     signs, x = currents(seed, arm if arm in ("static", "half", "lowered") else "soft")
+    check_graph(r, signs, x)
+    return seed, (p, q)
+
+
+def check_graph(r, signs, x):
     c = contacts(r)
     assert len({i for _, _, i, _ in c}) == len(c) <= 16
     births = [b for b, *_ in c]
@@ -56,11 +61,10 @@ def audit(r):
     y = np.maximum(0, y)
     margin = TARGET*(y-.5)
     assert abs(margin.min() - float(r["margin"])) < 2e-5
-    assert tuple(np.sum((GROUP == k) & (margin > 0)) for k in range(4)) == counts(r), (seed, p, q, arm)
+    assert tuple(np.sum((GROUP == k) & (margin > 0)) for k in range(4)) == counts(r), (r["seed"], r["p4"], r["q4"], r["arm"])
     for (a, b), k in zip(NOMINAL, ("y0", "ya", "yb", "yab")):
         v, = y[(A == a) & (B == b)]
         assert abs(float(v) - float(r[k])) < 2e-5
-    return seed, (p, q)
 
 
 def matched(seed, base):
