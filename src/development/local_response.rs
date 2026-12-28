@@ -35,6 +35,25 @@ impl<const K: usize> LocalResponse<K> {
         self.count
     }
 
+    /// Local correction of a bounded intrinsic current from the mean of
+    /// signed deviations presented as responses. The caller observes
+    /// e.g. gain * paired - free. No current is injected here. The result
+    /// is a proposal for a long-term parameter between windows.
+    pub fn adjusted_baseline(&self, old: f32, rate: f32, bound: f32) -> Result<f32, PairingError> {
+        if !old.is_finite()
+            || !rate.is_finite()
+            || !bound.is_finite()
+            || rate < 0.
+            || bound < 0.
+            || old.abs() > bound
+        {
+            return Err(PairingError::InvalidRule);
+        }
+        let limit = f64::from(bound);
+        let proposed = f64::from(old) + f64::from(rate) * self.mean;
+        Ok(proposed.clamp(-limit, limit) as f32)
+    }
+
     /// Online centered sums of squares and co-moments. All comparisons
     /// here share the same receiver response and observation time.
     pub fn observe(&mut self, signals: &[f32; K], response: f32) -> Result<(), PairingError> {
@@ -95,6 +114,37 @@ impl<const K: usize> LocalResponse<K> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn bounded_baseline_uses_the_component_discarded_by_centering() {
+        let mut a = LocalResponse::<1>::default();
+        let mut b = LocalResponse::<1>::default();
+        assert_eq!(a.adjusted_baseline(0.25, 1., 0.5), Ok(0.25));
+        for x in [-1., 1.] {
+            a.observe(&[x], x).unwrap();
+            b.observe(&[x], x + 1.).unwrap();
+        }
+        assert_eq!(a.products, b.products);
+        assert_eq!(a.adjusted_baseline(0., 0.25, 0.5), Ok(0.));
+        assert_eq!(b.adjusted_baseline(0., 0.25, 0.5), Ok(0.25));
+        assert_eq!(b.adjusted_baseline(0., f32::MAX, 0.5), Ok(0.5));
+        let mut negative = LocalResponse::<0>::default();
+        negative.observe(&[], -2.).unwrap();
+        assert_eq!(negative.adjusted_baseline(0.25, 1., 0.5), Ok(-0.5));
+        for (old, rate, limit) in [
+            (0.51, 1., 0.5),
+            (0., -1., 0.5),
+            (0., 0., -0.5),
+            (f32::NAN, 0., 1.),
+            (0., f32::INFINITY, 1.),
+            (0., 0., f32::NAN),
+        ] {
+            assert_eq!(
+                a.adjusted_baseline(old, rate, limit),
+                Err(PairingError::InvalidRule)
+            );
+        }
+    }
+
     #[test]
     fn covariance_changes_departures_from_the_local_mean_only() {
         let mut w = LocalResponse::default();
