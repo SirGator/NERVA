@@ -1,4 +1,6 @@
 use super::*;
+#[path = "change.rs"]
+pub(super) mod change;
 #[path = "regulation.rs"]
 pub(super) mod regulation;
 use nerva::development::{PairingEvidence, PairingRule};
@@ -99,11 +101,27 @@ fn grow(
     samples: usize,
     mut observe: impl FnMut(&mut IterativeExecution, usize) -> Result<[PairingEvidence; N]>,
 ) -> Result<Learned> {
+    grow_until_end(s, rate, schedule, samples, |lane, i| {
+        if i == cycles {
+            Ok(None)
+        } else {
+            observe(lane, i).map(Some)
+        }
+    })
+}
+
+fn grow_until_end(
+    s: &[Source; N],
+    rate: f32,
+    schedule: Option<&[Contact]>,
+    samples: usize,
+    mut observe: impl FnMut(&mut IterativeExecution, usize) -> Result<Option<[PairingEvidence; N]>>,
+) -> Result<Learned> {
     let rule = PairingRule::new(samples, 0.01, 1e-6, rate, Weight::new(4.)?)?;
     let mut lane = build(s)?;
     let mut contacts: Vec<Contact> = vec![];
     let mut occupied = [false; N];
-    for completed in 0..cycles {
+    for completed in 0.. {
         if completed == 0
             && let Some(entries) = schedule
         {
@@ -115,7 +133,9 @@ fn grow(
                 lane.refresh_edges()?;
             }
         }
-        let evidence = observe(&mut lane, completed)?;
+        let Some(evidence) = observe(&mut lane, completed)? else {
+            break;
+        };
         let born = completed + 1;
         let next = if let Some(entries) = schedule {
             entries.iter().find(|c| c.born == born).copied()
