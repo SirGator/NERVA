@@ -45,6 +45,8 @@ pub mod coincident;
 pub mod confirmed;
 /// Forms one selected local connection through the live runtime boundary.
 pub mod formation;
+/// Local formation and magnitude changes from paired receiver activity.
+pub mod local_pairing;
 /// Atomic plan-then-commit topology changes for development steps.
 pub mod plan;
 /// Synapse-local pruning based on a smoothed utility criterion.
@@ -74,6 +76,7 @@ pub use coincident::{
 };
 pub use confirmed::{ConfirmedGrowthConfig, ConfirmedGrowthDomain};
 pub use formation::{CreatedSynapse, FormationConfig, FormationError};
+pub use local_pairing::{PairingError, PairingEvidence, PairingRule};
 pub use plan::{DevelopmentPlan, DevelopmentPlanError, PlannedFormation, PlannedPruning};
 pub use pruning::{PruningConfig, PruningContext, PruningController, PruningError};
 pub use sensory::{

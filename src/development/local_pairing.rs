@@ -1,0 +1,243 @@
+//! Local formation and weight adjustment from two receiver observations.
+//!
+//! A possible contact retains two sums and a count. Its source activity
+//! precedes the receiver's free response. A later stimulus can change the
+//! response of that **same** receiver. Pairing is provided by the caller,
+//! e.g. two ticks of a continuous circuit or two spike-trace samples.
+//! There is no global loss, label, clock or persistent context in the rule.
+//! A teaching stimulus is supervision even if this rule only sees activity.
+//! Existing growth mechanisms and the default execution paths are unchanged.
+
+use crate::{
+    core::{NeuronId, Polarity},
+    primitives::Weight,
+};
+use std::{error::Error, fmt};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PairingError {
+    InvalidRule,
+    NonFiniteObservation,
+    SampleCountExhausted,
+}
+
+impl fmt::Display for PairingError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::InvalidRule => "invalid local pairing configuration",
+            Self::NonFiniteObservation => "non-finite activity in local pairing",
+            Self::SampleCountExhausted => "pairing sample count exhausted",
+        })
+    }
+}
+impl Error for PairingError {}
+
+/// Sufficient statistics for one source and one receiver over one window.
+/// Start a fresh window after changing the contact, polarity or time scale.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PairingEvidence {
+    samples: usize,
+    product: f64,
+    energy: f64,
+}
+
+impl PairingEvidence {
+    /// Record the actual source output, without multiplying by polarity.
+    /// The two response values must be in the same units. Every presented
+    /// case counts, including silence. Rejection leaves the window untouched.
+    pub fn observe(&mut self, source: f32, free: f32, paired: f32) -> Result<(), PairingError> {
+        if ![source, free, paired].into_iter().all(f32::is_finite) {
+            return Err(PairingError::NonFiniteObservation);
+        }
+        let count = self
+            .samples
+            .checked_add(1)
+            .ok_or(PairingError::SampleCountExhausted)?;
+        let x = f64::from(source);
+        self.product += x * (f64::from(paired) - f64::from(free));
+        self.energy += x * x;
+        self.samples = count;
+        Ok(())
+    }
+
+    pub const fn samples(&self) -> usize {
+        self.samples
+    }
+}
+
+/// One common rule for a sparse set of contacts. Apply the same window and
+/// pre-update weights to all proposals before committing a graph edit.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PairingRule {
+    min_samples: usize,
+    regularizer: f32,
+    min_score: f32,
+    rate: f32,
+    cap: Weight,
+}
+
+impl PairingRule {
+    /// The regularizer has units of squared source output. The minimum
+    /// score applies only to initial formation. Existing contacts may lose
+    /// strength even when no new contact is proposed.
+    pub fn new(
+        min_samples: usize,
+        regularizer: f32,
+        min_score: f32,
+        rate: f32,
+        cap: Weight,
+    ) -> Result<Self, PairingError> {
+        if min_samples == 0
+            || ![regularizer, min_score, rate]
+                .into_iter()
+                .all(f32::is_finite)
+            || regularizer <= 0.
+            || min_score < 0.
+            || rate <= 0.
+            || cap == Weight::ZERO
+        {
+            return Err(PairingError::InvalidRule);
+        }
+        Ok(Self {
+            min_samples,
+            regularizer,
+            min_score,
+            rate,
+            cap,
+        })
+    }
+
+    fn moments(self, p: Polarity, window: PairingEvidence) -> Option<(f64, f64)> {
+        if window.samples < self.min_samples {
+            return None;
+        }
+        let n = window.samples as f64;
+        Some((
+            f64::from(p.sign()) * window.product / n,
+            window.energy / n + f64::from(self.regularizer),
+        ))
+    }
+
+    /// Signed correction normalized by a regularized RMS amplitude.
+    pub fn score(self, p: Polarity, window: PairingEvidence) -> Option<f64> {
+        self.moments(p, window).map(|(g, q)| g / q.sqrt())
+    }
+
+    /// One receiver chooses at most one source among its *missing*,
+    /// geometrically admissible contacts. Break ties by stable source ID.
+    pub fn select(
+        self,
+        missing: impl IntoIterator<Item = (NeuronId, Polarity, PairingEvidence)>,
+    ) -> Option<NeuronId> {
+        missing
+            .into_iter()
+            .filter_map(|(id, p, window)| {
+                let score = self.score(p, window)?;
+                (score > f64::from(self.min_score)).then_some((id, score))
+            })
+            .max_by(|(a, x), (b, y)| x.total_cmp(y).then_with(|| b.cmp(a)))
+            .map(|(id, _)| id)
+    }
+
+    /// Magnitude after one projected local update. Pass zero for a newly
+    /// selected source. The emitting cell retains its polarity. A mature
+    /// window also projects an old magnitude above the configured cap.
+    pub fn updated(self, p: Polarity, window: PairingEvidence, old: Weight) -> Weight {
+        let Some((g, q)) = self.moments(p, window) else {
+            return old;
+        };
+        // All observations and parameters are bounded f32 values, promoted
+        // before arithmetic. Even the largest possible count fits in f64.
+        let w = f64::from(old.get()) + f64::from(self.rate) * g / q;
+        Weight::from_valid(w.clamp(0., f64::from(self.cap.get())) as f32)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use Polarity::{Excitatory as E, Inhibitory as I};
+    fn rule() -> PairingRule {
+        PairingRule::new(1, 1., 0., 0.5, Weight::new(1.).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn signs_reverse_when_the_same_receiver_overshoots() {
+        let mut weak = PairingEvidence::default();
+        let mut strong = weak;
+        weak.observe(1., 0., 1.).unwrap();
+        strong.observe(1., 1., 0.).unwrap();
+        let half = Weight::new(0.5).unwrap();
+        for (window, plus, minus) in [(weak, E, I), (strong, I, E)] {
+            assert_eq!(rule().updated(plus, window, half).get(), 0.75);
+            assert_eq!(rule().updated(minus, window, half).get(), 0.25);
+            assert_eq!(rule().updated(minus, window, Weight::ZERO), Weight::ZERO);
+            assert_eq!(
+                rule().select([
+                    (NeuronId(5), minus, window),
+                    (NeuronId(4), plus, window),
+                    (NeuronId(2), plus, window)
+                ]),
+                Some(NeuronId(2))
+            );
+        }
+        let mut signed = PairingEvidence::default();
+        signed.observe(-1., 0., 1.).unwrap();
+        assert_eq!(signed, strong);
+    }
+
+    #[test]
+    fn silent_equal_and_immature_responses_do_not_form_contacts() {
+        let mut w = PairingEvidence::default();
+        let two = PairingRule {
+            min_samples: 2,
+            ..rule()
+        };
+        assert_eq!(rule().score(E, w), None);
+        w.observe(0., 1., 0.).unwrap();
+        assert_eq!(two.score(E, w), None);
+        w.observe(2., 2., 2.).unwrap();
+        assert_eq!(two.score(E, w), Some(0.));
+        assert_eq!(two.select([(NeuronId(1), I, w)]), None);
+        w.observe(1., 0., 1.).unwrap();
+        assert!((two.updated(E, w, Weight::ZERO).get() - 0.0625).abs() < 1e-7);
+        let boundary = PairingRule {
+            min_score: 0.5,
+            ..two
+        };
+        assert_eq!(boundary.select([(NeuronId(1), E, w)]), None);
+    }
+
+    #[test]
+    fn finite_extremes_project_and_bad_samples_are_atomic() {
+        let mut w = PairingEvidence::default();
+        w.observe(1., -f32::MAX, f32::MAX).unwrap();
+        assert_eq!(rule().updated(E, w, Weight::ZERO).get(), 1.);
+        let before = w;
+        for (a, b, c) in [
+            (f32::NAN, 0., 0.),
+            (1., f32::INFINITY, 0.),
+            (0., 0., f32::NEG_INFINITY),
+        ] {
+            assert_eq!(w.observe(a, b, c), Err(PairingError::NonFiniteObservation));
+            assert_eq!(w, before);
+        }
+        w.samples = usize::MAX;
+        assert_eq!(
+            w.observe(1., 0., 1.),
+            Err(PairingError::SampleCountExhausted)
+        );
+        for (n, q, s, r, cap) in [
+            (0, 1., 0., 1., 1.),
+            (1, 0., 0., 1., 1.),
+            (1, 1., -1., 1., 1.),
+            (1, 1., 0., f32::NAN, 1.),
+            (1, 1., 0., 1., 0.),
+        ] {
+            assert_eq!(
+                PairingRule::new(n, q, s, r, Weight::new(cap).unwrap()),
+                Err(PairingError::InvalidRule)
+            );
+        }
+    }
+}
