@@ -87,3 +87,6 @@ Kontakten](local-circuit/scarcity.tsv.xz). Der [native Lauf](local-circuit/scarc
 brauchte 287,83 s und maximal 12.768 KiB RSS. Eine erneute Ausführung
 von `background` mit der gemeinsamen Vergleichsstatistik ergibt
 eine bytegleiche Ergebnistabelle über 5.280 Zeilen.
+
+[Häufigere lokale Änderungen](local-frequency.md) prüfen, wie sich
+die verfügbare Zahl von Lerngelegenheiten bei gleichem Reizbudget erhöht.
