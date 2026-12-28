@@ -1,6 +1,8 @@
 //! Can a response cell acquire both excitatory and inhibitory afferents?
 //! No intermediate cell gets a task-specific role. All measurements use
 //! ordinary iterative graph steps, including the later pairing stimulus.
+#[path = "local_circuit/learning.rs"]
+mod learning;
 use nerva::{
     config::NeuronConfig,
     core::{
@@ -192,7 +194,9 @@ fn main() -> Result<()> {
                 first_window(seed)?;
             }
         }
-        _ => return Err("usage: local_circuit covariance".into()),
+        [cmd] if cmd == "development" => learning::development()?,
+        [cmd] if cmd == "confirmation" => learning::confirmation()?,
+        _ => return Err("usage: local_circuit covariance|development|confirmation".into()),
     }
     Ok(())
 }
