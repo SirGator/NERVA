@@ -8,6 +8,9 @@
 //! A teaching stimulus is supervision even if this rule only sees activity.
 //! Existing growth mechanisms and the default execution paths are unchanged.
 
+#[path = "complementary.rs"]
+mod complementary;
+
 use crate::{
     core::{NeuronId, Polarity},
     primitives::Weight,

@@ -274,3 +274,61 @@ höheren Ausschlag und kontrolliert die Schwelle. Der [Spiketest](../../tests/sp
 fordert bei gleichen Beobachtungen die gleichen Messwerte und
 Kontaktvorschläge in beiden Laufzeiten. Der Nutzen der Rangfolge für
 eine Aufgabe ist damit weiterhin eine empirische Frage.
+
+## Welche erregenden und hemmenden Kontakte ergänzen sich?
+
+[PairingRule](../../src/development/local_pairing.rs) wertet die frühere
+Aktivität x einer möglichen Quelle zusammen mit zwei lokalen Reaktionen
+derselben Empfängerzelle aus. Das Signal r ist die spätere minus die
+frühere Reaktion. Bei zentrierter Auswertung ist der positive Rangwert
+p Cov(x,r)/√(Var(x)+ε) mit festem Quellvorzeichen p. Wenn eine Zelle
+bei einem Reiz stärker als bei der nachfolgenden Paarung antwortet,
+kann eine aktive hemmende Quelle einen positiven Wert erhalten. Das
+Verfahren braucht keine Vorgabe der Zahl hemmender Kontakte. Es
+braucht ein informatives lokales Signal. Ein von außen gelieferter
+Paarungsreiz bleibt eine Form der Anleitung.
+
+[PairingRule::select_complementary](../../src/development/complementary.rs)
+wählt an einer Empfängerzelle mehrere Kontakte aus einem gemeinsamen
+Fenster. Nach jeder gewählten Quelle u wird deren geschätzter Anteil
+aus dem Signal für die nächste Wahl abgezogen.
+
+    r ← r − λ Cov(u,r)/(Var(u)+ε) · (u − Mittel(u))
+
+Der Schätzer verwendet [LocalResponse](../../src/development/local_response.rs).
+Bei λ = 0 erhält man die bisherige zentrierte Rangfolge ohne Zurücklegen.
+Bei λ > 0 kann eine bisher nachrangige Quelle mit ergänzender Aktivität
+eine fast gleichartige Quelle verdrängen. Die
+[mathematische Rechnung](https://github.com/SirGator/NERVA_Math/blob/9759804/src/NERVA/Development/LocalResidual.lean)
+gilt für die Schätzung im selben Fenster. Sie garantiert keinen bestimmten
+Effekt beim Einbau der gewählten Synapsen in den rekurrenten Graphen.
+
+Der Aufrufer liefert nur zulässige, noch fehlende Quellen mit stabilen
+IDs und kümmert sich um den Einbau. Im Gegensatz zur laufenden Schätzung
+einzelner Kontakte braucht diese Variante die Aktivität aller lokalen
+Kandidaten während eines begrenzten Trainingsfensters. Für P Kandidaten,
+L Beobachtungen und B gewünschte Kontakte braucht die Eingabe O(P L)
+Werte, die vorläufige Auswahl O(P + L) zusätzlichen Speicher und bis zu
+O(B P L) Arbeit für die Bewertungen. Die Prüfung eindeutiger IDs
+benötigt O(P log P) Arbeit. Für die spätere Ausführung wird weder das
+Fenster noch ein Hilfsmodell benötigt.
+
+### Bezug zu den Versuchen
+
+* [Neutrale Schaltung](local-circuit.md) mit Paarungsreiz sowie
+  [lokale Regulation](local-window.md) ohne vorgegebene Antwort.
+  Die Experimente isolieren verschiedene Bedingungen für die Entstehung
+  beider Kontaktarten.
+* [Sensory](https://github.com/SirGator/NERVA_Modell/blob/845acfc/research/token_ports/refinement-residual.md)
+  bildet mehrere Kontakte nach 64 Bild-Zeichen-Paaren. Die ursprüngliche
+  Versuchsimplementierung mit λ = 1/16 löste 716 von 960 Bildern in
+  allen vier Zuordnungen, verglichen mit 578 bei λ = 0.
+* [Token](https://github.com/SirGator/Nerva-Token/blob/a9c8618/docs/benchmarks/direct-local-delay.md)
+  bildete bisher jeweils einen Kontakt mit anschließender Übung.
+  Die zeitlichen Abstände der Reize beeinflussen die Ergebnisse dabei
+  stark. Ein gemeinsamer Vorteil der gleichzeitigen Auswahl bleibt
+  gesondert zu prüfen.
+
+~~~sh
+cargo test --release --locked --features development --lib local_pairing
+~~~
