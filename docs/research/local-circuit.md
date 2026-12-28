@@ -106,3 +106,5 @@ Polaritäten sowie die unveränderte Lösung nach den Eingriffen.
 Die Entwicklungsserie brauchte 0,96 s bei 13.048 KiB maximalem RSS,
 die Prüfung 1,44 s bei 13.052 KiB für alle Bedingungen einschließlich
 Laufzeitproben. Das sind Messwerte der kleinen CPU-Aufgabe.
+
+[Fortsetzung mit lokalen Aktivitätsstatistiken ohne Antwortvorgabe](local-decorrelation.md)
