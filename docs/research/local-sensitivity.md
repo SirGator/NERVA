@@ -81,3 +81,6 @@ den Zufallsfolgen und prüft auf Basis der [Kontaktlisten](local-circuit/sensiti
 die 1.638.400 Antworten mit NumPy. CPU-Prozesszeit 142,20 s, höchste
 RSS 12.804 KiB. Der unveränderte Amplitudenversuch wurde mit
 bytegleicher Ausgabe wiederholt.
+
+Der [Versuch zum Reizwechsel](local-recovery.md) prüft dieselben
+Pfade bei späteren Änderungen der beiden Kanalstärken.

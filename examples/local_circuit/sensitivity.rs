@@ -2,6 +2,8 @@
 //! derivative of release. The world scale is only used to generate stimuli
 //! and construct the explicit calibrated control.
 use super::*;
+#[path = "recovery.rs"]
+pub(crate) mod recovery;
 use nerva::runtime::iterative::logistic;
 
 const RECEIVERS: [NeuronId; 2] = [A, B];
@@ -74,14 +76,20 @@ fn weights(lane: &IterativeExecution) -> [f32; 2] {
 }
 
 struct Adjustment {
+    relative: bool,
     rule: PairingRule,
     evidence: [PairingEvidence; 2],
 }
 
 impl Adjustment {
     fn new() -> Result<Self> {
+        Self::with_rate(1., false)
+    }
+
+    fn with_rate(rate: f32, relative: bool) -> Result<Self> {
         Ok(Self {
-            rule: PairingRule::new(2 * BATCH, 0.01, 0., 1., Weight::new(32.)?)?,
+            relative,
+            rule: PairingRule::new(2 * BATCH, 0.01, 0., rate, Weight::new(32.)?)?,
             evidence: [PairingEvidence::default(); 2],
         })
     }
@@ -95,7 +103,12 @@ impl Adjustment {
         for (k, x) in trace.into_iter().enumerate() {
             let u = read(lane, RECEIVERS[k]);
             let factor = logistic(bias + gain * u);
-            let slope = factor * (1. + gain * u * (1. - factor));
+            let relative = 1. + gain * u * (1. - factor);
+            let slope = if self.relative {
+                relative
+            } else {
+                factor * relative
+            };
             self.evidence[k].observe(x, 0., slope)?;
         }
         Ok(())
@@ -154,7 +167,10 @@ struct Run {
 }
 
 fn train(stream: Stream, s: &[Source; N], mode: Mode) -> Result<Run> {
-    let d = scales(stream.seed);
+    train_at(stream, s, mode, scales(stream.seed))
+}
+
+fn train_at(stream: Stream, s: &[Source; N], mode: Mode, d: [f32; 2]) -> Result<Run> {
     let stimulus = |bits: [f32; 2]| [d[0] * bits[0], d[1] * bits[1]];
     let mut pairs = stream.pairs(PAIR_COUNT).enumerate();
     let mut adjust = Adjustment::new()?;
