@@ -135,6 +135,7 @@ fn stimulate(lane: &mut IterativeExecution, input: [f32; 2]) -> Result<[f32; 2]>
     Ok(RECEPTORS.map(|id| read(lane, id)))
 }
 
+#[derive(Clone, Copy)]
 struct Event {
     active: [f32; 2],
     released: [f32; 2],

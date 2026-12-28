@@ -77,3 +77,6 @@ Fortlaufende Vergleiche und mehr Updates kosten zusätzliche Rechenzeit.
 Die vorherige Tabelle zu seltenen Reizen ist nach der
 [Umstellung](../../examples/local_circuit/background.rs)
 bytegleich reproduziert.
+
+[Zeitlich begrenzte Lernspuren](local-eligibility.md) prüfen die
+Verteilung bei mehreren möglichen Vorgängern.

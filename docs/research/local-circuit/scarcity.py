@@ -82,7 +82,7 @@ def read(key, directory):
     return path.open() if path.exists() else lzma.open(path.with_suffix(".tsv.xz"),"rt")
 
 
-def check_case(rows, graph, seed, freq, arm, d, w, selection, intact=None, window=16):
+def check_case(rows, graph, seed, freq, arm, d, w, selection, intact=None, window=16, extra=None):
     (p,q) = freq
     case = []
     for bg in OFF:
@@ -94,6 +94,8 @@ def check_case(rows, graph, seed, freq, arm, d, w, selection, intact=None, windo
         assert np.allclose(w,out,atol=2e-6,rtol=3e-6), (key,w,out)
         actual = tuple(int(r[k]) for k in ("accepted","extra","missed"))
         assert actual == selection, (key,actual,selection)
+        if extra is not None:
+            assert all(int(r[k]) == v for k,v in extra.items()), (key,extra)
         assert int(r["cycles"]) == selection[0]//window and float(r["rate"])==.1
         if bg == 0:
             first = contacts(r)

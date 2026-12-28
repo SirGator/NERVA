@@ -1,6 +1,8 @@
 //! Noisy afferent streams. Each local neuron compares its actual response
 //! with a reference from the immediately preceding observation window.
 use super::*;
+#[path = "eligibility.rs"]
+pub(crate) mod eligibility;
 use nerva::development::{ActivityLevels, LevelStatistic};
 
 const WARM: usize = 32; // disjoint pairs, two observations per pair
@@ -58,6 +60,7 @@ const FREQ: [(u64, u64); 7] = [(8, 8), (2, 2), (14, 14), (2, 14), (1, 1), (15, 1
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Schedule {
+    plan: Option<eligibility::Plan>,
     policy: Policy,
     sliding: bool,
     window: usize,
@@ -66,6 +69,7 @@ struct Schedule {
 impl Schedule {
     fn original(policy: Policy) -> Self {
         Self {
+            plan: None,
             policy,
             sliding: false,
             window: WINDOW,
@@ -74,6 +78,7 @@ impl Schedule {
 
     fn frequency(sliding: bool, window: usize) -> Self {
         Self {
+            plan: None,
             policy: Policy::Selective,
             sliding,
             window,
@@ -81,6 +86,9 @@ impl Schedule {
     }
 
     fn name(self) -> String {
+        if let Some(plan) = self.plan {
+            return plan.label(self.window);
+        }
         if self.policy == Policy::Selective {
             format!(
                 "{}-{}",
@@ -99,6 +107,7 @@ struct Environment {
     bits: u32,
 }
 
+#[derive(Clone, Copy)]
 struct Sample {
     event: Event,
     side: [f32; 2],
@@ -110,6 +119,8 @@ struct Counts {
     accepted: usize,
     false_positive: usize,
     missed: usize,
+    gaps: usize,
+    singles: usize,
 }
 
 fn practice(
@@ -136,7 +147,8 @@ fn practice(
         .pairs_with_bits(PAIR_COUNT, env.bits)
         .flat_map(|(a, b)| [a, b])
         .enumerate();
-    let mut previous: Option<(Sample, [f32; 2])> = None;
+    let mut previous = eligibility::Eligibility::new(schedule.plan);
+    let mut audit = eligibility::Eligibility::new(schedule.plan);
     let mut levels = policy.levels()?;
     let mut history: LocalResponse<2> = LocalResponse::default();
     let mut count = Counts::default();
@@ -200,31 +212,31 @@ fn practice(
                 if n < env.warm {
                     continue;
                 }
-                // Compare with one retained observation. For sliding pairs
-                // the second member becomes the first of the next pair,
-                // even across a weight update. Never re-run a stimulus.
-                let Some((first, a)) = previous.replace((current, bits)) else {
+                let skip = !schedule.sliding && index % 2 == 0;
+                let force = if skip {
+                    Some(false)
+                } else {
+                    match policy {
+                        Policy::Random => Some(choose[n - env.warm]),
+                        Policy::All => Some(true),
+                        _ => None,
+                    }
+                };
+                let hit = previous.offer(index, current.side, current, force);
+                // The independent diagnostic trace of latent bits has no
+                // path into the choice or either form of adaptation.
+                let expected = audit.offer(index, bits, (), skip.then_some(false));
+                let gap = hit.as_ref().map(|(age, _)| *age);
+                let actual = expected.map(|(age, _)| age);
+                count.false_positive += usize::from(gap.is_some() && gap != actual);
+                count.missed += usize::from(actual.is_some() && gap != actual);
+                let Some((age, first)) = hit else {
                     continue;
                 };
-                if !schedule.sliding && index % 2 == 0 {
-                    continue;
-                }
-                let (second, b) = previous.as_ref().unwrap();
-                let take = match policy {
-                    Policy::Random => choose[n - env.warm],
-                    Policy::All => true,
-                    _ => Selection::Both.accept(first.side, second.side, n),
-                };
-                // Only explicit controls receive hidden bits. This
-                // diagnostic comparison has no path back to learning.
-                let expected = Selection::Both.accept(a, *b, n);
-                count.false_positive += usize::from(take && !expected);
-                count.missed += usize::from(!take && expected);
-                if !take {
-                    continue;
-                }
                 count.accepted += 1;
-                for x in [&first, second] {
+                count.gaps += age;
+                count.singles += usize::from(current.side[0] != current.side[1]);
+                for x in [&first, &current] {
                     let estimate = history.estimate(&x.input, 8., 0.01)?;
                     for (e, v) in evidence.iter_mut().zip(x.event.source) {
                         e.observe(v, estimate, 0.5)?;
@@ -232,6 +244,8 @@ fn practice(
                     next.observe(&x.input, x.event.response)?;
                 }
                 if next.samples() == 2 * schedule.window {
+                    previous.update();
+                    audit.update();
                     history = next;
                     return Ok(Some(evidence));
                 }
@@ -337,8 +351,13 @@ fn execute(
     report: Report,
 ) -> Result<()> {
     let denominator = 1 << env.bits;
+    let extra = if plans[0].plan.is_some() {
+        "gaps\tsingles\t"
+    } else {
+        ""
+    };
     println!(
-        "p{denominator}\tq{denominator}\tbackground\td1\td2\tw1\tw2\taccepted\textra\tmissed\t{HEADER}"
+        "p{denominator}\tq{denominator}\tbackground\td1\td2\tw1\tw2\taccepted\textra\tmissed\t{extra}{HEADER}"
     );
     for seed in seeds {
         let cells = sources(seed);
@@ -371,6 +390,9 @@ fn execute(
                             "{p}\t{q}\t{level}\t{}\t{}\t{w1}\t{w2}\t{}\t{}\t{}\t",
                             d[0], d[1], counts.accepted, counts.false_positive, counts.missed
                         );
+                        if plan.plan.is_some() {
+                            print!("{}\t{}\t", counts.gaps, counts.singles);
+                        }
                         trial.print(g, name, &cells, &stats);
                     }
                     Ok(())
