@@ -345,6 +345,32 @@ mod tests {
     }
 
     #[test]
+    fn centered_residual_controls_the_change_in_magnitude_before_clipping() {
+        // NERVA.Development.UpdateLevel.step_change and positive_mean_example.
+        // Identical means of x and r allow both directions of the residual.
+        let rule = PairingRule::new(2, 0.01, 0., 0.01, Weight::new(0.25).unwrap()).unwrap();
+        let old = Weight::new(0.1).unwrap();
+        for (r, covariance) in [([-1., 2.], 0.75), ([2., -1.], -0.75)] {
+            let mut observed = CenteredPairing::default();
+            for (x, y) in [0., 1.].into_iter().zip(r) {
+                observed.observe(x, 1., 1. + y).unwrap();
+            }
+            let residual = 0.5 - 0.5 * covariance / 0.26;
+            for sign in [E, I] {
+                let w = |a| {
+                    let stats = observed.evidence_with_level(a).unwrap();
+                    f64::from(rule.updated(sign, stats, old).get())
+                };
+                for a in [1. / 32., 0.5, 1.] {
+                    let expected = 0.01 * f64::from(sign.sign()) * f64::from(a) * 0.5 * residual
+                        / (0.26 + f64::from(a) * 0.25);
+                    assert!((w(a) - w(0.) - expected).abs() < 2e-8);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn centered_scores_remove_offsets_and_keep_the_same_polarity() {
         let mut centered = CenteredPairing::default();
         for (x, y) in [(0., 1.), (1., 0.), (2., 2.), (1., 1.)] {
