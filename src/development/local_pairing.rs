@@ -278,6 +278,42 @@ mod tests {
     }
 
     #[test]
+    fn pooling_can_reverse_source_eligibility_even_with_positive_evidence_in_both_groups() {
+        // NERVA.Development.Exposure.example_moments in NERVA_Math.
+        let samples = [(0., 0.8), (0.2, 1.), (0.8, 0.), (1., 0.2)];
+        let evidence = |indices: &[usize]| {
+            let mut w = CenteredPairing::default();
+            for &i in indices {
+                let (x, y) = samples[i];
+                w.observe(x, 0., y).unwrap();
+            }
+            w.evidence()
+        };
+        let rule = PairingRule::new(2, 0.0001, 0.000001, 0.003, Weight::new(0.5).unwrap()).unwrap();
+        let selected = |p, w| rule.select([(NeuronId(10), p, w)]).is_some();
+        for group in [[0, 1], [2, 3]] {
+            let w = evidence(&group);
+            assert!((w.product - 0.02).abs() < 1e-7);
+            assert!(selected(E, w) && !selected(I, w));
+        }
+        // Keep the measured pairs fixed while changing their order.
+        for a in 0..4 {
+            for b in 0..4 {
+                for c in 0..4 {
+                    if a == b || a == c || b == c {
+                        continue;
+                    }
+                    let w = evidence(&[a, b, c, 6 - a - b - c]);
+                    assert!((w.product / 4. + 0.15).abs() < 1e-7);
+                    assert!((w.energy / 4. - 0.17).abs() < 1e-7);
+                    assert!(selected(I, w) && !selected(E, w));
+                    assert!(rule.updated(I, w, Weight::ZERO) > Weight::ZERO);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn contact_support_uses_either_window_and_keeps_polarity() {
         let mut later = ContactSupport::default();
         let mut earlier = later;

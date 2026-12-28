@@ -352,3 +352,21 @@ Zellen reduziert die Zahl im Mittel auf 588,5.
 ~~~sh
 cargo test --release --locked --features development --lib local_pairing
 ~~~
+
+### Was bewirken unterschiedliche Vorgeschichten beim Lernen?
+
+In [kontrolliert gekreuzten Farbversuchen](https://github.com/SirGator/Nerva-Token/blob/466e1fa/docs/benchmarks/direct-local-imprint.md)
+tragen sowohl die Wahl der Kontaktquellen als auch die Entwicklung
+der Gewichte und Zellströme zum Vorteil fortlaufender Ausbildung bei.
+Bei gleichem Vorzeichen, gleichem Empfänger und gleichem Zeitpunkt
+erreicht die zufällige Wahl 1.952 von 10.240 Folgen gegenüber 9.636
+bei lokaler Wahl. Die Polaritäten sind in beiden Fällen vorgegeben.
+
+Die lokale Zentrierung entfernt konstante Unterschiede im gesamten
+Fenster. Sie entfernt keinen Versatz zwischen zwei Teilgruppen.
+Der [Satz für gemischte Beobachtungen](https://github.com/SirGator/NERVA_Math/blob/cd0a5a5/docs/exposure.md)
+gibt die genaue Bedingung, unter der das gemeinsame Fenster eine
+hemmende Quelle zulässt. Der Test
+`pooling_can_reverse_source_eligibility_even_with_positive_evidence_in_both_groups`
+prüft am realen Code beide Gruppen und alle 24 Anordnungen der vier
+Messpaare. Die lokale Regel bleibt unverändert.
