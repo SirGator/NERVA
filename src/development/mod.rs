@@ -35,6 +35,8 @@
 
 /// Sparse, local formation based on successive continuous or spike-trace samples.
 pub mod activity_formation;
+/// Proportional scaling of excitatory and inhibitory contacts at a receiver.
+pub mod afferent_mass;
 /// Finds and scores nearby, not-yet-connected local formation candidates.
 pub mod candidate_search;
 /// Competitive local recruitment and one-window eligibility.
@@ -78,6 +80,7 @@ pub use coincident::{
 };
 pub use confirmed::{ConfirmedGrowthConfig, ConfirmedGrowthDomain};
 pub use formation::{CreatedSynapse, FormationConfig, FormationError};
+pub use afferent_mass::{AfferentMass, MassBasis};
 pub use local_pairing::{
     CenteredPairing, ContactSupport, PairingError, PairingEvidence, PairingRule,
 };
