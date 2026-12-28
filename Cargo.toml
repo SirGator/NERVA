@@ -58,3 +58,7 @@ required-features = ["tensor"]
 [[example]]
 name = "sequence_replay_profile"
 required-features = ["tensor"]
+
+[[example]]
+name = "local_circuit"
+required-features = ["development"]
