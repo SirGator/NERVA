@@ -86,3 +86,67 @@ cargo run --release --locked --example cell_interaction > /tmp/neurons.tsv
 python3 -B docs/research/cell-interaction/audit.py /tmp/neurons.tsv
 python3 -B docs/research/cell-interaction/audit.py
 ~~~
+
+## Der zweite Reiz und der frühere Zustand
+
+Im [Folgeversuch](delayed-interaction-protocol.md) erhält die vorhandene
+Update-Regel zusätzlich die vorherige Aktivität. Auch damit erreichte
+keiner von 19.440 Fällen die vorab verlangte Lücke nach einer
+Verzögerung. Die 2.160 Fälle ohne Rückwirkung reproduzierten alle
+bisherigen Messungen.
+
+[Lean](https://github.com/SirGator/NERVA_Math/blob/main/src/NERVA/Dynamics/CellSelectivity.lean)
+beweist eine Grenze für die ursprüngliche Aktualisierung. Wenn beide
+späteren Aktionen die Reihenfolge der beiden früheren skalaren Zustände
+erhalten, fehlt der für diese Aufgabe notwendige Wechsel der Rangfolge.
+Das betrifft auch tanh mit nichtnegativem Gedächtnisfaktor und rein
+eingangsabhängiger Aktualisierung. Sobald der Anteil vom zurückliegenden
+Zustand abhängt, ist diese Voraussetzung gesondert zu prüfen. Das
+negative Rasterergebnis schließt andere Lösungen also nicht aus.
+
+### Ein konstruktives Beispiel für zwei gegenläufige Signalpfade
+
+Ein fester Graph aus fünf ReLU-Zellen mit vier gerichteten Synapsen
+löst alle 484 Eingaben bei 20 von 30 Kombinationen aus Gedächtnisfaktor
+und Verzögerung. Eine Kontrolle mit Gewicht null auf der hemmenden
+Kante löst keine der 30 Kombinationen vollständig. Die Netzstruktur und
+Gewichte wurden analytisch gewählt. Die Rechnung zeigt die Möglichkeit
+im bestehenden Framework. Ein autonomer Erwerb dieser Struktur bleibt
+offen. Die Konstruktion ist kein zusätzlicher Teil der Sprachmodelle.
+
+Das erste Neuron liefert den aktuellen Strom x = w A + B für w = mᵈ.
+A und B sind bei Abwesenheit null, sonst unabhängig in [0,9, 1,1].
+Für w ≤ 2/9 ergibt eine gemeinsame Anregung A = B = 0,9 denselben Wert
+wie ein einzelner später Reiz der Stärke 0,9 · (1 + w). Jeder nachfolgende
+Mechanismus, dem nur x zur Verfügung steht, erhält identische Eingaben.
+Eine zusätzliche Spur kann diese Voraussetzung ändern.
+
+Umgekehrt genügen bei einer unteren Grenze r > 2/9 für w zwei
+entgegengesetzte Pfade. Die erregende Relaiszelle liefert x, die
+hemmende max(0, x − (1+r)/2) mit doppelter Ausgangsstärke. Die
+resultierende ReLU-Antwort ist max(0, min(x, 1+r−x)). Bei genau einem
+Reiz beträgt sie mindestens r−0,1. Sonst erreicht sie höchstens
+(1+r)/10. Der konstante Vergleichsausgang 11r/20 liegt dazwischen.
+
+Der [Beweis über den gesamten Stärkebereich](https://github.com/SirGator/NERVA_Math/blob/main/src/NERVA/Dynamics/DelayedInteraction.lean)
+liefert für die implementierte Wahl r = 0,3 eine Lücke von mindestens
+0,07. Die 19 Kombinationen im garantierten Bereich lösten 9.196 von
+9.196 Fällen. Die maximale Differenz der tatsächlichen Antwort zur
+Formel über alle 29.040 Fälle beider Varianten betrug 2,07 · 10⁻⁷.
+Bei m = 0,85 und d = 8 liegt w bei etwa 0,27249. Auch dieser Fall war
+vollständig richtig, die erreichte Lücke von 0,04524 aber kleiner.
+
+Die CPU-Messung mit rekurrentem Update benötigte 0,19 s und maximal
+21.460 KiB RSS. Für den Graphen waren es 0,06 s und 29.104 KiB.
+Die Zeiten schließen die Kompression aus.
+
+[Gate-Messungen](cell-interaction/recurrent.tsv.gz) ·
+[Graphmessungen](cell-interaction/paths.tsv) ·
+[Graphversuch](../../examples/delayed_interaction.rs)
+
+~~~sh
+cargo test --release --locked --example cell_interaction --example delayed_interaction
+python3 -B docs/research/cell-interaction/delayed.py
+python3 -B docs/research/cell-interaction/run.py /tmp/new-cell-series
+python3 -B docs/research/cell-interaction/delayed.py /tmp/new-cell-series
+~~~

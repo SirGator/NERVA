@@ -163,12 +163,48 @@ fn measure(
     Ok(())
 }
 
+fn recurrent(out: &mut impl Write) -> std::io::Result<()> {
+    for name in ["opening", "closing"] {
+        for k in [0., -2., 2., -4., 4., -8., 8., -16., 16.] {
+            let profile = format!("{name}@{k}");
+            for b in BIASES {
+                for m in MEMORY {
+                    let Cell::Regular(mut p) = Cell::new(name, b, m) else {
+                        unreachable!()
+                    };
+                    p.gate.as_mut().unwrap().recurrent = k;
+                    for lag in [1, 2, 4, 8, 16] {
+                        measure(
+                            out,
+                            &profile,
+                            Cell::Regular(p),
+                            lag,
+                            &b.to_string(),
+                            &m.to_string(),
+                        )?;
+                    }
+                }
+            }
+        }
+    }
+    out.flush()
+}
+
 fn main() -> std::io::Result<()> {
     let mut out = BufWriter::new(std::io::stdout().lock());
     writeln!(
         out,
         "cell\tlag\tunit\tbias\tmemory\tstrength\ty00\ty10\ty01\ty11\tmin00\tmin10\tmin01\tmin11\tmax00\tmax10\tmax01\tmax11\tdelta\tgap_equal\tgap_single"
     )?;
+    match std::env::args().skip(1).collect::<Vec<_>>().as_slice() {
+        [] => (),
+        [mode] if mode == "--recurrent" => return recurrent(&mut out),
+        _ => {
+            return Err(std::io::Error::other(
+                "expected no arguments or --recurrent",
+            ));
+        }
+    }
     for name in CELLS {
         for b in BIASES {
             for lag in [0, 1, 2, 4, 8, 16] {
