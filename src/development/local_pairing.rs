@@ -146,6 +146,26 @@ impl CenteredPairing {
         })
     }
 
+    /// Keep a fraction of the constant component in both product and energy.
+    /// This uses the same streamed observations. At zero this is exactly
+    /// [centered evidence](Self::evidence). At one this recovers the raw
+    /// product and second moment up to floating-point rounding.
+    ///
+    /// For source x and paired-minus-free response r the population product
+    /// is Cov(x,r) + level * mean(x) * mean(r). This is the score obtained
+    /// when a receiver may fit a constant correction with quadratic penalty
+    /// level / (1 - level), with level one fixing that correction to zero.
+    pub fn evidence_with_level(&self, level: f32) -> Result<PairingEvidence, PairingError> {
+        if !(0.0..=1.0).contains(&level) {
+            return Err(PairingError::InvalidRule);
+        }
+        let mut stats = self.evidence();
+        let scale = f64::from(level) * stats.samples as f64 * self.mean_source;
+        stats.product += scale * self.mean_difference;
+        stats.energy += scale * self.mean_source;
+        Ok(stats)
+    }
+
     /// The same rule can score or update using either kind of window.
     pub fn evidence(&self) -> PairingEvidence {
         PairingEvidence {
@@ -284,6 +304,44 @@ mod tests {
     use Polarity::{Excitatory as E, Inhibitory as I};
     fn rule() -> PairingRule {
         PairingRule::new(1, 1., 0., 0.5, Weight::new(1.).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn partial_centering_matches_the_lean_sign_change_and_the_raw_endpoint() {
+        let mut window = CenteredPairing::default();
+        let mut raw = PairingEvidence::default();
+        assert_eq!(window.evidence_with_level(1.), Ok(raw));
+        for (x, r) in [(0., 9.), (1., 7.)] {
+            window.observe(x, 2., 2. + r).unwrap();
+            raw.observe(x, 2., 2. + r).unwrap();
+        }
+        let unchanged = window;
+        let evidence = |a| window.evidence_with_level(a).unwrap();
+        assert_eq!(evidence(0.), window.evidence());
+        assert_eq!(evidence(1.), raw);
+        for (a, product) in [(1. / 16., -0.25), (1. / 8., 0.), (1. / 4., 0.5)] {
+            let w = evidence(a);
+            assert_eq!(w.product / 2., product);
+            assert_eq!(w.energy / 2., 0.25 + 0.25 * f64::from(a));
+            let winner = rule().select([(NeuronId(1), E, w), (NeuronId(2), I, w)]);
+            assert_eq!(
+                winner,
+                if product > 0. {
+                    Some(NeuronId(1))
+                } else if product < 0. {
+                    Some(NeuronId(2))
+                } else {
+                    None
+                }
+            );
+        }
+        for level in [-0.1, 1.01, f32::NAN, f32::INFINITY] {
+            assert_eq!(
+                window.evidence_with_level(level),
+                Err(PairingError::InvalidRule)
+            );
+        }
+        assert_eq!(window, unchanged);
     }
 
     #[test]

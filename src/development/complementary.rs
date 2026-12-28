@@ -29,7 +29,23 @@ impl PairingRule {
         slots: usize,
         gain: f32,
     ) -> Result<Vec<NeuronId>, PairingError> {
-        self.recruit(pairs, missing, slots, gain, None)
+        self.recruit(pairs, missing, slots, gain, 0., None)
+    }
+
+    /// As [select_complementary](Self::select_complementary), retaining
+    /// the specified fraction of the constant response during selection
+    /// and in the fitted contribution of each source. A positive level
+    /// uses the raw source in that contribution, so later rounds see
+    /// the resulting change in mean as well as covariance.
+    pub fn select_complementary_with_level<'a>(
+        self,
+        pairs: &[(f32, f32)],
+        missing: impl IntoIterator<Item = (NeuronId, Polarity, &'a [f32])>,
+        slots: usize,
+        gain: f32,
+        level: f32,
+    ) -> Result<Vec<NeuronId>, PairingError> {
+        self.recruit(pairs, missing, slots, gain, level, None)
     }
 
     /// Diagnostic replay of the polarities of an earlier recruitment.
@@ -47,7 +63,7 @@ impl PairingRule {
         pattern: &[Polarity],
         gain: f32,
     ) -> Result<Vec<NeuronId>, PairingError> {
-        self.recruit(pairs, missing, pattern.len(), gain, Some(pattern))
+        self.recruit(pairs, missing, pattern.len(), gain, 0., Some(pattern))
     }
 
     fn recruit<'a>(
@@ -56,9 +72,10 @@ impl PairingRule {
         missing: impl IntoIterator<Item = (NeuronId, Polarity, &'a [f32])>,
         slots: usize,
         gain: f32,
+        level: f32,
         pattern: Option<&[Polarity]>,
     ) -> Result<Vec<NeuronId>, PairingError> {
-        if !(0.0..=1.0).contains(&gain) {
+        if !(0.0..=1.0).contains(&gain) || !(0.0..=1.0).contains(&level) {
             return Err(PairingError::InvalidRule);
         }
         let mut sources: Vec<_> = missing.into_iter().collect();
@@ -93,7 +110,7 @@ impl PairingRule {
                 for (&a, &(f, z)) in x.iter().zip(&remaining) {
                     local.observe(a, f, z)?;
                 }
-                scores.push((id, sign, local.evidence()));
+                scores.push((id, sign, local.evidence_with_level(level)?));
             }
             let Some(id) = self.select(scores.iter().copied()) else {
                 break;
@@ -102,7 +119,22 @@ impl PairingRule {
             let (_, _, x) = sources.swap_remove(which);
             selected.push(id);
             if gain > 0. && index + 1 < count {
-                discount(&mut remaining, x, gain, self.regularizer)?;
+                if level == 0. {
+                    discount(&mut remaining, x, gain, self.regularizer)?;
+                } else {
+                    // Both fitted slope and source carry the polarity,
+                    // so their product uses the unsigned moments.
+                    let evidence = scores.iter().find(|e| e.0 == id).unwrap().2;
+                    let (g, q) = self.moments(Polarity::Excitatory, evidence).unwrap();
+                    let step = f64::from(gain) * g / q;
+                    for (r, &u) in remaining.iter_mut().zip(x) {
+                        let next = (f64::from(r.1) - f64::from(r.0) - step * f64::from(u)) as f32;
+                        if !next.is_finite() {
+                            return Err(PairingError::NonFiniteObservation);
+                        }
+                        *r = (0., next);
+                    }
+                }
             }
         }
         Ok(selected)
@@ -206,6 +238,26 @@ mod tests {
         assert_eq!(select(0.)?, [NeuronId(5)]);
         assert_eq!(select(1. / 16.)?, [NeuronId(5), NeuronId(6)]);
         Ok(())
+    }
+
+    #[test]
+    fn a_tonic_source_only_competes_if_the_level_counts_and_updates_the_residual() {
+        let pairs = [(0., 1.); 4];
+        let constant = [1.; 4];
+        let candidates = [
+            (NeuronId(1), E, &constant[..]),
+            (NeuronId(2), E, &constant[..]),
+        ];
+        let r = PairingRule::new(4, 0.01, 0.1, 0.01, Weight::new(0.25).unwrap()).unwrap();
+        let select = |a, g| r.select_complementary_with_level(&pairs, candidates, 2, g, a);
+        assert_eq!(
+            select(0., 1.),
+            r.select_complementary(&pairs, candidates, 2, 1.)
+        );
+        assert!(select(0., 1.).unwrap().is_empty());
+        assert_eq!(select(0.5, 0.).unwrap(), [NeuronId(1), NeuronId(2)]);
+        assert_eq!(select(0.5, 1.).unwrap(), [NeuronId(1)]);
+        assert_eq!(select(f32::NAN, 1.), Err(PairingError::InvalidRule));
     }
 
     #[test]
