@@ -380,3 +380,55 @@ Beobachtungsfenster desselben Kontakts kombinieren. Die Produktsumme enthält nu
 die Quellenergie ist wählbar, ob die Mittelwertdifferenz erhalten
 bleibt. Es werden nur die beiden bestehenden Akkumulatoren benötigt.
 Im normalen Lernpfad bleibt die gemeinsame Zentrierung unverändert.
+
+### Wie viel der Abweichung bleibt bei der Plastizität?
+
+Mit [evidence_with_level](../../src/development/local_pairing.rs)
+kann jeder Kontakt einen Anteil des Produkts der lokalen Mittelwerte
+behalten. Das beeinflusst zugleich die Orientierung der Kovarianz und
+die Energie der Quelle im Nenner des Updates. Die [Lean-Rechnung](https://github.com/SirGator/NERVA_Math/blob/e220bac/docs/update-level.md)
+zeigt, warum eine positive mittlere Abweichung allein die Richtung
+des Effekts nicht festlegt. Einen Test mit beiden Polaritäten enthält
+das Modul der lokalen Regel.
+
+* Bei [Sensory](https://github.com/SirGator/NERVA_Modell/blob/07aaa9a/research/token_ports/refinement-update.md)
+  bringt der kleine Zusatz beim weiteren Üben drei zusätzliche
+  vollständige Antworten von 1.920. Der Versuchsplan verlangte mehr.
+  Die [spätere Antwort einer verbundenen Zelle](https://github.com/SirGator/NERVA_Modell/blob/81ef5a4/research/token_ports/refinement-neighbor.md)
+  enthält bei der Ausgabe ein aufschlussreiches lokales Lernsignal.
+  Eine Verschiebung dieser Antwort um ein Bild kostet fast alle
+  vollständigen Benennungen. Die Zuordnung der Portpaare ist vorgegeben.
+* Beim [direkten Tokenmodell](https://github.com/SirGator/Nerva-Token/blob/f3c84b5/docs/benchmarks/direct-local-credit.md)
+  erhöht die lokale Auswahl vor dem gemeinsamen Training die mittlere
+  Wahrscheinlichkeit gültiger Sätze nach 256 Epochen von 47,10 auf
+  68,48 Prozent. Nach Zurücksetzen der erlernten Gewichte und
+  Grundströme vor dem gemeinsamen Training liegen die entsprechenden
+  Werte bei 44,75 und 53,10 Prozent. Der Versuch mit 21 Wörtern
+  trennt die Quelle von Zeitpunkt und Vorzeichen eines Kontakts.
+  Das isolierte Vertauschen der hemmenden Quellen vor dem Training
+  verfehlt das Kriterium. Eine Sperre nach dem Training beantwortet
+  eine andere Frage.
+* In der [Sensorik](https://github.com/SirGator/NERVA_Modell/blob/03e81c0/research/token_ports/refinement-order-light.md)
+  gingen beim Sperren der neu entstandenen Hemmung im aktuellen
+  Bild 565 von 7.680 vollständig gelösten Positionen verloren.
+  Das Muster hing von der Beleuchtung ab. Die Prüfung hielt für
+  jede Intervention die gesamte Vorgeschichte des Netzes fest.
+
+### Wie viel kann eine Synapse in kurzer Folge abgeben?
+
+Der [Freisetzungszustand](../../src/core/short_term.rs) ist pro
+Kontakt gespeichert. Wenn die Ressource bei jeder Abgabe vollständig
+verbraucht wird, bestimmt der letzte Abstand d die folgende Abgabe
+durch 1 − exp(−d/τ). Zusätzliche Impulse schwächen die Einzelabgabe.
+Die Summe kann steigen. Die [Schranke in Lean](https://github.com/SirGator/NERVA_Math/blob/ba5ed45/docs/release-recovery.md)
+umfasst auch veränderliche Nutzung einschließlich Fazilitation.
+In einem Zeitabschnitt ist die Summe der Freisetzungen zuzüglich
+der letzten Restressource höchstens die Anfangsressource plus
+Dauer geteilt durch τ. Die beiden Rust-Tests im Modul prüfen die
+Teilungsidentität und das Budget mit den gerundeten Zuständen.
+Die experimentelle Schnittstelle bleibt getrennt von der iterativen
+Token-Ausführung mit ihren eigenen Takt- und Spurenregeln.
+
+~~~sh
+cargo test --release --locked --lib core::short_term
+~~~

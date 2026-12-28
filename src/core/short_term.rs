@@ -158,6 +158,66 @@ mod tests {
         }
         assert!(state.resources < 1e-6);
     }
+    // Real-valued identities from NERVA.Dynamics.ReleaseRecovery, checked at
+    // regular and irregular gaps of the sensory experiments with f32 storage.
+    #[test]
+    fn full_utilization_split_matches_product_of_recovery_factors() {
+        for ms in [4, 6, 8, 10, 12, 16, 24] {
+            let cfg = ShortTermConfig {
+                utilization: 1.,
+                facilitation_increment: 0.,
+                recovery_tau_us: (ms * 1000) as f32,
+                ..facilitating()
+            };
+            for (s, l) in [
+                (0, 0),
+                (0, 8_333),
+                (8_333, 13_281),
+                (13_281, 50_000),
+                (1, 200_000),
+            ] {
+                let mut split = ShortTermState::new(cfg).unwrap();
+                assert_eq!(split.release(cfg, SimTime(0)).unwrap(), 1.);
+                let mut single = split;
+                let x = split.release(cfg, SimTime(s)).unwrap();
+                let y = split.release(cfg, SimTime(s + l)).unwrap();
+                let z = single.release(cfg, SimTime(s + l)).unwrap();
+                assert_eq!(split, single);
+                assert_eq!(split.resources, 0.);
+                assert!(x <= y && y <= z);
+                assert!((x + y - z - x * y).abs() <= 3. * f32::EPSILON);
+            }
+        }
+    }
+
+    #[test]
+    fn train_with_facilitation_obeys_replenishment_budget() {
+        for utilization in [0.01, 0.05, 0.5, 1.] {
+            for facilitation_increment in [0., 0.1, 0.5, 1.] {
+                let cfg = ShortTermConfig {
+                    utilization,
+                    facilitation_increment,
+                    ..facilitating()
+                };
+                let mut state = ShortTermState::new(cfg).unwrap();
+                let mut time = 0;
+                let mut total = 0.;
+                for (i, d) in [0, 0, 1, 60, 8_333, 13_281, 50_000, 10]
+                    .into_iter()
+                    .cycle()
+                    .take(256)
+                    .enumerate()
+                {
+                    time += d;
+                    total += f64::from(state.release(cfg, SimTime(time)).unwrap());
+                    let budget = 1. + time as f64 / f64::from(cfg.recovery_tau_us);
+                    let roundoff = (i + 1) as f64 * 4. * f64::from(f32::EPSILON);
+                    assert!(total + f64::from(state.resources) <= budget + roundoff);
+                }
+            }
+        }
+    }
+
     #[test]
     fn invalid_configuration_is_rejected() {
         for value in [f32::NAN, 0., -1., 1.1] {
