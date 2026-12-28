@@ -370,3 +370,13 @@ hemmende Quelle zulässt. Der Test
 `pooling_can_reverse_source_eligibility_even_with_positive_evidence_in_both_groups`
 prüft am realen Code beide Gruppen und alle 24 Anordnungen der vier
 Messpaare. Die lokale Regel bleibt unverändert.
+
+Die [Überprüfung an 6.720 neu gebildeten Kontakten](https://github.com/SirGator/Nerva-Token/blob/2171fbb/docs/benchmarks/direct-local-exposure.md)
+ergab nur zwei Fälle mit Wechsel des Vorzeichens. Viel häufiger
+veränderte die gemeinsame Zentrierung die Rangfolge mehrerer
+zulässiger Quellen. Für kontrollierte Versuche kann
+`CenteredPairing::within_groups` die Statistiken zweier disjunkter
+Beobachtungsfenster desselben Kontakts kombinieren. Die Produktsumme enthält nur die Beiträge innerhalb der beiden Gruppen. Für
+die Quellenergie ist wählbar, ob die Mittelwertdifferenz erhalten
+bleibt. Es werden nur die beiden bestehenden Akkumulatoren benötigt.
+Im normalen Lernpfad bleibt die gemeinsame Zentrierung unverändert.

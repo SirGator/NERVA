@@ -114,6 +114,38 @@ impl CenteredPairing {
         })
     }
 
+    /// Pool two disjoint windows for the same contact after centering
+    /// the response in each window. No between-window response effect
+    /// enters the product. With `center_source`, remove the between-window
+    /// component of the source energy as well. Otherwise keep the same
+    /// scale as an ordinary joint observation. Empty groups add nothing.
+    ///
+    /// The partition belongs to the experiment. No samples, timestamps or
+    /// group identifiers are retained in the returned evidence.
+    pub fn within_groups(
+        &self,
+        other: &Self,
+        center_source: bool,
+    ) -> Result<PairingEvidence, PairingError> {
+        let a = self.evidence();
+        let b = other.evidence();
+        let samples = a
+            .samples
+            .checked_add(b.samples)
+            .ok_or(PairingError::SampleCountExhausted)?;
+        let between = if center_source || a.samples == 0 || b.samples == 0 {
+            0.
+        } else {
+            let factor = a.samples as f64 * b.samples as f64 / samples as f64;
+            factor * (self.mean_source - other.mean_source).powi(2)
+        };
+        Ok(PairingEvidence {
+            samples,
+            product: a.product + b.product,
+            energy: a.energy + b.energy + between,
+        })
+    }
+
     /// The same rule can score or update using either kind of window.
     pub fn evidence(&self) -> PairingEvidence {
         PairingEvidence {
@@ -311,6 +343,39 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn disjoint_windows_remove_only_the_requested_between_group_terms() {
+        let mut a = CenteredPairing::default();
+        let mut b = a;
+        let mut pooled = a;
+        assert_eq!(a.within_groups(&b, false).unwrap(), a.evidence());
+        for (x, y) in [(0., 4.), (1., 5.)] {
+            a.observe(x, 0., y).unwrap();
+            pooled.observe(x, 0., y).unwrap();
+        }
+        assert_eq!(a.within_groups(&b, false).unwrap(), a.evidence());
+        for (x, y) in [(4., 0.), (5., 1.), (6., 2.)] {
+            b.observe(x, 0., y).unwrap();
+            pooled.observe(x, 0., y).unwrap();
+        }
+        let split = a.within_groups(&b, false).unwrap();
+        let both = a.within_groups(&b, true).unwrap();
+        assert_eq!(a.within_groups(&b, true), b.within_groups(&a, true));
+        assert_eq!(split.samples(), 5);
+        assert!(pooled.evidence().product < 0.);
+        assert_eq!(split.product, 2.5);
+        assert_eq!(split.product, both.product);
+        assert_eq!(both.energy, 2.5);
+        assert!((split.energy - pooled.evidence().energy).abs() < 1e-12);
+        assert!(rule().score(I, pooled.evidence()).unwrap() > 0.);
+        assert!(rule().score(I, both).unwrap() < 0.);
+        a.evidence.samples = usize::MAX;
+        assert_eq!(
+            a.within_groups(&b, true),
+            Err(PairingError::SampleCountExhausted)
+        );
     }
 
     #[test]
