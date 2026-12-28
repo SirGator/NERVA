@@ -65,8 +65,8 @@ impl PairingEvidence {
     }
 }
 
-/// Optional removal of tonic source and response levels. Only running
-/// means are added to the uncentered cost per contact. For an observation
+/// Optional removal of tonic source and response levels. Running means
+/// and a centered response energy are added to the uncentered cost per contact. For an observation
 /// (x, free, paired), this accumulates Cov(x, paired - free) and Var(x)
 /// with the same population denominator as [`PairingEvidence`].
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -74,6 +74,7 @@ pub struct CenteredPairing {
     evidence: PairingEvidence,
     mean_source: f64,
     mean_difference: f64,
+    response_energy: f64,
 }
 
 impl CenteredPairing {
@@ -92,11 +93,22 @@ impl CenteredPairing {
         let y = f64::from(paired) - f64::from(free);
         let d = x - self.mean_source;
         self.mean_source += d / count as f64;
-        self.mean_difference += (y - self.mean_difference) / count as f64;
+        let change = y - self.mean_difference;
+        self.mean_difference += change / count as f64;
+        self.response_energy += change * (y - self.mean_difference);
         self.evidence.product += d * (y - self.mean_difference);
         self.evidence.energy += d * (x - self.mean_source);
         self.evidence.samples = count;
         Ok(())
+    }
+
+    /// Pearson correlation of the source with the change in response.
+    /// A constant endpoint has no defined correlation.
+    pub fn correlation(&self) -> Option<f64> {
+        (self.evidence.energy > 0. && self.response_energy > 0.).then(|| {
+            (self.evidence.product / (self.evidence.energy * self.response_energy).sqrt())
+                .clamp(-1., 1.)
+        })
     }
 
     /// The same rule can score or update using either kind of window.
@@ -105,6 +117,41 @@ impl CenteredPairing {
             energy: self.evidence.energy.max(0.),
             ..self.evidence
         }
+    }
+}
+
+/// A local test of which *existing* contacts retain support across a pair
+/// of windows. Both the delayed association and simultaneous coactivity can
+/// contribute. This score alone never changes a weight. Undefined correlations
+/// give zero support, so a caller should decide if observations are sufficient
+/// before using this to weaken older pathways.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ContactSupport {
+    change: CenteredPairing,
+    simultaneous: CenteredPairing,
+}
+
+impl ContactSupport {
+    /// Record the source and receiver during an initial and a later phase.
+    pub fn observe(&mut self, source: [f32; 2], receiver: [f32; 2]) -> Result<(), PairingError> {
+        let mut next = *self;
+        next.change.observe(source[0], receiver[0], receiver[1])?;
+        next.simultaneous.observe(source[1], 0., receiver[1])?;
+        *self = next;
+        Ok(())
+    }
+
+    pub const fn samples(&self) -> usize {
+        self.change.evidence.samples
+    }
+
+    /// Best positive correlation aligned with source polarity, in [0,1].
+    pub fn strength(&self, p: Polarity) -> f64 {
+        [self.change.correlation(), self.simultaneous.correlation()]
+            .into_iter()
+            .flatten()
+            .map(|r| r * f64::from(p.sign()))
+            .fold(0., f64::max)
     }
 }
 
@@ -213,6 +260,7 @@ mod tests {
         let w = centered.evidence();
         // x and y both have mean one before offsets.
         assert_eq!(w.samples(), 4);
+        assert!((centered.correlation().unwrap() - 0.5).abs() < 1e-12);
         assert!((w.product - 1.).abs() < 1e-12 && (w.energy - 2.).abs() < 1e-12);
         assert_eq!(rule().updated(E, w, Weight::ZERO).get(), 1. / 12.);
         assert_eq!(rule().updated(I, w, Weight::ZERO), Weight::ZERO);
@@ -224,6 +272,23 @@ mod tests {
             tonic.observe(3., v, 2.).unwrap();
         }
         assert_eq!(rule().score(E, tonic.evidence()), Some(0.));
+    }
+
+    #[test]
+    fn contact_support_uses_either_window_and_keeps_polarity() {
+        let mut later = ContactSupport::default();
+        let mut earlier = later;
+        for x in [0., 1., 2., 3.] {
+            later.observe([1., x], [1., x + 1.]).unwrap();
+            earlier.observe([x, 1.], [x, 1.]).unwrap();
+        }
+        assert_eq!(later.samples(), 4);
+        assert_eq!((later.strength(E), later.strength(I)), (1., 0.));
+        assert_eq!((earlier.strength(E), earlier.strength(I)), (0., 1.));
+        let before = later;
+        assert!(later.observe([0., f32::NAN], [1., 1.]).is_err());
+        assert_eq!(before, later);
+        assert_eq!(ContactSupport::default().strength(E), 0.);
     }
 
     #[test]
