@@ -80,6 +80,14 @@ fn neuron(id: NeuronId, p: Polarity) -> Result<Neuron> {
 }
 
 fn build(s: &[Source; N]) -> Result<IterativeExecution> {
+    build_with(s, RoutingConfig::default(), 1.)
+}
+
+fn build_with(
+    s: &[Source; N],
+    routing: RoutingConfig,
+    nominal_release: f32,
+) -> Result<IterativeExecution> {
     let mut net = Network::new();
     for id in [A, B, OUT] {
         net.add_neuron(neuron(id, Polarity::Excitatory)?)?;
@@ -94,7 +102,7 @@ fn build(s: &[Source; N]) -> Result<IterativeExecution> {
                 SynapseId((2 * i + k + 1) as u64),
                 input,
                 id,
-                Weight::new(w)?,
+                Weight::new(w / nominal_release)?,
                 1,
                 false,
             )?)?;
@@ -103,7 +111,7 @@ fn build(s: &[Source; N]) -> Result<IterativeExecution> {
     let mut lane = IterativeExecution::new_continuous(
         net,
         IterativeConfig {
-            routing: RoutingConfig::default(),
+            routing,
             persistent_state: true,
             ..Default::default()
         },
@@ -186,6 +194,7 @@ fn first_window(seed: u64) -> Result<()> {
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     match args.as_slice() {
+        [cmd] if cmd == "amplitude" => learning::change::amplitude::study()?,
         [cmd] if cmd == "symmetric" => learning::change::symmetric()?,
         [cmd] if cmd == "windows" => learning::change::windows()?,
         [cmd] if cmd == "change" => learning::change::study()?,
@@ -203,7 +212,7 @@ fn main() -> Result<()> {
         [cmd] if cmd == "receptors" || cmd == "neighbors" => learning::regulation::search(cmd)?,
         _ => {
             return Err(
-                "usage: local_circuit covariance|development|confirmation|receptors|neighbors|regulation|change|windows|symmetric"
+                "usage: local_circuit covariance|development|confirmation|receptors|neighbors|regulation|change|windows|symmetric|amplitude"
                     .into(),
             );
         }

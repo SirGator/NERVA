@@ -1,5 +1,8 @@
 //! An online comparison of two neighboring signals, never of class labels.
 use super::*;
+#[path = "amplitude.rs"]
+pub(crate) mod amplitude;
+use amplitude::Drive;
 use nerva::development::LocalResponse;
 
 const PAIRS: usize = 4096;
@@ -42,9 +45,9 @@ impl Selection<'_> {
     }
 }
 
-fn activate(lane: &mut IterativeExecution, inputs: [f32; 2]) -> Result<[f32; 2]> {
-    lane.tick_inference(&[(A, inputs[0]), (B, inputs[1])])?;
-    Ok([read(lane, A), read(lane, B)])
+fn activate(lane: &mut IterativeExecution, inputs: [f32; 2], d: f32) -> Result<[f32; 2]> {
+    lane.tick_inference(&[(A, d * inputs[0]), (B, d * inputs[1])])?;
+    Ok([read(lane, A) / d, read(lane, B) / d])
 }
 
 #[derive(Clone, Copy)]
@@ -67,22 +70,33 @@ impl Window {
         s: &[Source; N],
         policy: Selection,
     ) -> Result<(Learned, [usize; 4])> {
+        self.train_with(stream, s, policy, Drive::Static, None)
+    }
+
+    fn train_with(
+        self,
+        stream: Stream,
+        s: &[Source; N],
+        policy: Selection,
+        drive: Drive,
+        schedule: Option<&[Contact]>,
+    ) -> Result<(Learned, [usize; 4])> {
         let mut cases = [0usize; 4];
         let mut history = LocalResponse::default();
         let mut pairs = stream.pairs(self.length).enumerate();
         let samples = self.width * (1 + usize::from(self.paired));
-        let graph = grow_until_end(s, 0.1, None, samples, |lane, _| {
+        let graph = grow_until_end(drive.build(s)?, s, 0.1, schedule, samples, |lane, _| {
             let mut next = LocalResponse::default();
             let mut evidence = [PairingEvidence::default(); N];
             for (i, (a, b)) in pairs.by_ref() {
-                let previous = activate(lane, a)?;
+                let previous = activate(lane, a, drive.level())?;
                 lane.tick_inference(&[])?;
                 let delayed = self
                     .paired
-                    .then(|| std::array::from_fn::<_, N, _>(|j| read(lane, cell(j))));
+                    .then(|| std::array::from_fn::<_, N, _>(|j| drive.signal(read(lane, cell(j)))));
                 lane.tick_inference(&[])?;
                 let response = read(lane, OUT);
-                let current = activate(lane, b)?;
+                let current = activate(lane, b, drive.level())?;
                 lane.tick_inference(&[])?;
                 let accepted = policy.accept(previous, current, i);
                 if accepted {
@@ -95,7 +109,7 @@ impl Window {
                     }
                     let estimate = history.estimate(&current, 8., 0.01)?;
                     for (j, w) in evidence.iter_mut().enumerate() {
-                        w.observe(read(lane, cell(j)), estimate, 0.5)?;
+                        w.observe(drive.signal(read(lane, cell(j))), estimate, 0.5)?;
                     }
                 }
                 lane.tick_inference(&[])?;

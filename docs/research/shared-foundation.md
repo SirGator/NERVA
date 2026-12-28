@@ -318,7 +318,9 @@ Fenster noch ein Hilfsmodell benötigt.
 * [Neutrale Schaltung](local-circuit.md) mit Paarungsreiz sowie
   [lokale Regulation](local-window.md) ohne vorgegebene Antwort.
   Die Experimente isolieren verschiedene Bedingungen für die Entstehung
-  beider Kontaktarten.
+  beider Kontaktarten. Bei [schwankenden Reizstärken](local-amplitude.md)
+  löst die beidseitige Regel mit weicher Übertragung die gesamte
+  Trennaufgabe auf mindestens 37 von 40 Graphen je Verteilung.
 * [Sensory](https://github.com/SirGator/NERVA_Modell/blob/845acfc/research/token_ports/refinement-residual.md)
   bildet mehrere Kontakte nach 64 Bild-Zeichen-Paaren. Die ursprüngliche
   Versuchsimplementierung mit λ = 1/16 löste 716 von 960 Bildern in

@@ -30,7 +30,7 @@ ARMS = ("paired", "block-e", "block-i", "restored", "coincidence", "independent"
 
 
 @lru_cache(maxsize=64)
-def cells(seed):
+def population(seed):
     rng = splitmix(seed)
     signs = ["E"] * 32 + ["I"] * 32
     for i in reversed(range(1, 64)):
@@ -39,6 +39,12 @@ def cells(seed):
     draws = np.array([next(rng) >> 40 for _ in range(192)], np.float32).reshape(64, 3) / 16777216.
     a, b = 0.6 + 0.8 * draws[:, :2].T
     t = 2 * draws[:, 2]
+    return signs, a, b, t
+
+
+@lru_cache(maxsize=64)
+def cells(seed):
+    signs, a, b, t = population(seed)
     response = np.maximum(0, a[:, None]*A + b[:, None]*B - t[:, None])
     return signs, response
 

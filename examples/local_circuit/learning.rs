@@ -114,7 +114,7 @@ fn grow(
     samples: usize,
     mut observe: impl FnMut(&mut IterativeExecution, usize) -> Result<[PairingEvidence; N]>,
 ) -> Result<Learned> {
-    grow_until_end(s, rate, schedule, samples, |lane, i| {
+    grow_until_end(build(s)?, s, rate, schedule, samples, |lane, i| {
         if i == cycles {
             Ok(None)
         } else {
@@ -124,6 +124,7 @@ fn grow(
 }
 
 fn grow_until_end(
+    mut lane: IterativeExecution,
     s: &[Source; N],
     rate: f32,
     schedule: Option<&[Contact]>,
@@ -131,7 +132,6 @@ fn grow_until_end(
     mut observe: impl FnMut(&mut IterativeExecution, usize) -> Result<Option<[PairingEvidence; N]>>,
 ) -> Result<Learned> {
     let rule = PairingRule::new(samples, 0.01, 1e-6, rate, Weight::new(4.)?)?;
-    let mut lane = build(s)?;
     let mut contacts: Vec<Contact> = vec![];
     let mut occupied = [false; N];
     for completed in 0.. {
@@ -208,14 +208,24 @@ struct Scores {
     margin: f32,
 }
 fn evaluate(lane: &mut IterativeExecution) -> Result<Scores> {
+    evaluate_grid(lane, 1., 90, 110, 1)
+}
+
+fn evaluate_grid(
+    lane: &mut IterativeExecution,
+    drive: f32,
+    low: u32,
+    high: u32,
+    step: usize,
+) -> Result<Scores> {
     let mut stats = Scores {
         margin: f32::INFINITY,
         ..Default::default()
     };
-    let levels = || std::iter::once(0.).chain((90..=110).map(|i| i as f32 / 100.));
+    let levels = || std::iter::once(0.).chain((low..=high).step_by(step).map(|i| i as f32 / 100.));
     for a in levels() {
         for b in levels() {
-            present(lane, a, b)?;
+            present(lane, a * drive, b * drive)?;
             lane.tick_inference(&[])?;
             let y = read(lane, OUT);
             assert!(y.is_finite());
@@ -240,6 +250,11 @@ struct Trial {
 impl Trial {
     fn report(self, graph: &mut Learned, arm: &str, s: &[Source; N]) -> Result<Scores> {
         let stats = evaluate(&mut graph.lane)?;
+        self.print(graph, arm, s, &stats);
+        Ok(stats)
+    }
+
+    fn print(self, graph: &Learned, arm: &str, s: &[Source; N], stats: &Scores) {
         let mut active = [0; 2];
         let mut history = Vec::new();
         for c in &graph.contacts {
@@ -270,7 +285,6 @@ impl Trial {
                 history.join(",")
             }
         );
-        Ok(stats)
     }
 
     fn run(self, controls: bool) -> Result<()> {
