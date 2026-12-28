@@ -105,6 +105,14 @@ impl CenteredPairing {
         Ok(())
     }
 
+    /// Population covariance of source activity and the paired-minus-free
+    /// response. This retains the source scale, unlike a correlation. Empty
+    /// windows have no estimate. A constant endpoint gives zero.
+    pub fn covariance(&self) -> Option<f64> {
+        (self.evidence.samples > 0)
+            .then(|| self.evidence.product / self.evidence.samples as f64)
+    }
+
     /// Pearson correlation of the source with the change in response.
     /// A constant endpoint has no defined correlation.
     pub fn correlation(&self) -> Option<f64> {
@@ -379,6 +387,8 @@ mod tests {
         let w = centered.evidence();
         // x and y both have mean one before offsets.
         assert_eq!(w.samples(), 4);
+        assert_eq!(CenteredPairing::default().covariance(), None);
+        assert!((centered.covariance().unwrap() - 0.25).abs() < 1e-12);
         assert!((centered.correlation().unwrap() - 0.5).abs() < 1e-12);
         assert!((w.product - 1.).abs() < 1e-12 && (w.energy - 2.).abs() < 1e-12);
         assert_eq!(rule().updated(E, w, Weight::ZERO).get(), 1. / 12.);
@@ -390,6 +400,7 @@ mod tests {
         for v in [0., 1., 2.] {
             tonic.observe(3., v, 2.).unwrap();
         }
+        assert_eq!(tonic.covariance(), Some(0.));
         assert_eq!(rule().score(E, tonic.evidence()), Some(0.));
     }
 
