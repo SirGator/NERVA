@@ -65,6 +65,49 @@ impl PairingEvidence {
     }
 }
 
+/// Optional removal of tonic source and response levels. Only running
+/// means are added to the uncentered cost per contact. For an observation
+/// (x, free, paired), this accumulates Cov(x, paired - free) and Var(x)
+/// with the same population denominator as [`PairingEvidence`].
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct CenteredPairing {
+    evidence: PairingEvidence,
+    mean_source: f64,
+    mean_difference: f64,
+}
+
+impl CenteredPairing {
+    /// Update the covariance using centered online products. No previous
+    /// observations need to be replayed, even when the average changes.
+    pub fn observe(&mut self, source: f32, free: f32, paired: f32) -> Result<(), PairingError> {
+        if ![source, free, paired].into_iter().all(f32::is_finite) {
+            return Err(PairingError::NonFiniteObservation);
+        }
+        let count = self
+            .evidence
+            .samples
+            .checked_add(1)
+            .ok_or(PairingError::SampleCountExhausted)?;
+        let x = f64::from(source);
+        let y = f64::from(paired) - f64::from(free);
+        let d = x - self.mean_source;
+        self.mean_source += d / count as f64;
+        self.mean_difference += (y - self.mean_difference) / count as f64;
+        self.evidence.product += d * (y - self.mean_difference);
+        self.evidence.energy += d * (x - self.mean_source);
+        self.evidence.samples = count;
+        Ok(())
+    }
+
+    /// The same rule can score or update using either kind of window.
+    pub fn evidence(&self) -> PairingEvidence {
+        PairingEvidence {
+            energy: self.evidence.energy.max(0.),
+            ..self.evidence
+        }
+    }
+}
+
 /// One common rule for a sparse set of contacts. Apply the same window and
 /// pre-update weights to all proposals before committing a graph edit.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -159,6 +202,28 @@ mod tests {
     use Polarity::{Excitatory as E, Inhibitory as I};
     fn rule() -> PairingRule {
         PairingRule::new(1, 1., 0., 0.5, Weight::new(1.).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn centered_scores_remove_offsets_and_keep_the_same_polarity() {
+        let mut centered = CenteredPairing::default();
+        for (x, y) in [(0., 1.), (1., 0.), (2., 2.), (1., 1.)] {
+            centered.observe(x + 9., 7., y + 4.).unwrap();
+        }
+        let w = centered.evidence();
+        // x and y both have mean one before offsets.
+        assert_eq!(w.samples(), 4);
+        assert!((w.product - 1.).abs() < 1e-12 && (w.energy - 2.).abs() < 1e-12);
+        assert_eq!(rule().updated(E, w, Weight::ZERO).get(), 1. / 12.);
+        assert_eq!(rule().updated(I, w, Weight::ZERO), Weight::ZERO);
+        let before = centered;
+        assert!(centered.observe(1., f32::NAN, 0.).is_err());
+        assert_eq!(before, centered);
+        let mut tonic = CenteredPairing::default();
+        for v in [0., 1., 2.] {
+            tonic.observe(3., v, 2.).unwrap();
+        }
+        assert_eq!(rule().score(E, tonic.evidence()), Some(0.));
     }
 
     #[test]

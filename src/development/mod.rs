@@ -78,7 +78,7 @@ pub use coincident::{
 };
 pub use confirmed::{ConfirmedGrowthConfig, ConfirmedGrowthDomain};
 pub use formation::{CreatedSynapse, FormationConfig, FormationError};
-pub use local_pairing::{PairingError, PairingEvidence, PairingRule};
+pub use local_pairing::{CenteredPairing, PairingError, PairingEvidence, PairingRule};
 pub use local_response::LocalResponse;
 pub use plan::{DevelopmentPlan, DevelopmentPlanError, PlannedFormation, PlannedPruning};
 pub use pruning::{PruningConfig, PruningContext, PruningController, PruningError};
