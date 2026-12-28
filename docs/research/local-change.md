@@ -45,3 +45,5 @@ Der zweite Befehl prüft ohne Verzeichnisargument das
 die zugehörigen Zufallskontrollen erneut und prüft die Messungen
 aus den Endgewichten mit NumPy. CPU-Zeit als verstrichene Prozesszeit
 einschließlich der Auswertung 33,13 s, maximaler RSS 12.760 KiB.
+
+[Fortsetzung mit beiden Seiten jedes gemeinsamen Wechsels](local-window.md)

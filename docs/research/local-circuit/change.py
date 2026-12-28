@@ -10,16 +10,16 @@ PAIRS = 4096
 FREQ = ((1, 1), (2, 2), (3, 3), (1, 3))
 
 
-def counts(seed, p, q):
+def counts(seed, p, q, pairs=PAIRS):
     gen = splitmix(seed ^ (p << 36) ^ (q << 48) ^ 0x842e8077)
-    levels = np.fromiter((next(gen) >> 62 for i in range(4 * PAIRS)),
-                         dtype=np.uint8).reshape((PAIRS, 2, 2))
+    levels = np.fromiter((next(gen) >> 62 for i in range(4 * pairs)),
+                         dtype=np.uint8).reshape((pairs, 2, 2))
     x = levels < np.array([p, q])
     change = x[:, 0] != x[:, 1]
     both = change.all(axis=1)
-    random = np.arange(PAIRS) < both.sum()
+    random = np.arange(pairs) < both.sum()
     rng = splitmix(seed ^ (p << 32) ^ (q << 48) ^ 0x98b2aaa1)
-    for i in reversed(range(1, PAIRS)):
+    for i in reversed(range(1, pairs)):
         j = next(rng) % (i + 1)
         random[i], random[j] = random[j], random[i]
     cases = x[:, 1, 0] + 2*x[:, 1, 1]

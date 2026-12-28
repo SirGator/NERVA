@@ -52,6 +52,19 @@ struct Learned {
     contacts: Vec<Contact>,
 }
 
+impl Learned {
+    fn block(&mut self, original: &Network, polarity: Polarity) -> Result<()> {
+        let mut net = original.clone();
+        for c in &self.contacts {
+            if net.neuron(cell(c.index)).unwrap().polarity() == polarity {
+                net.synapse_mut(c.id()).unwrap().set_weight(Weight::ZERO)?;
+            }
+        }
+        self.lane.replace_network(net)?;
+        Ok(())
+    }
+}
+
 fn window(
     lane: &mut IterativeExecution,
     mode: Exposure,
@@ -273,13 +286,7 @@ impl Trial {
             (Polarity::Excitatory, "block-e"),
             (Polarity::Inhibitory, "block-i"),
         ] {
-            let mut net = full.clone();
-            for c in &graph.contacts {
-                if s[c.index].p == p {
-                    net.synapse_mut(c.id()).unwrap().set_weight(Weight::ZERO)?;
-                }
-            }
-            graph.lane.replace_network(net)?;
+            graph.block(&full, p)?;
             self.report(&mut graph, name, &s)?;
         }
         graph.lane.replace_network(full)?;

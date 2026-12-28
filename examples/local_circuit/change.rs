@@ -13,7 +13,7 @@ struct Stream {
 }
 
 impl Stream {
-    fn pairs(self) -> impl Iterator<Item = ([f32; 2], [f32; 2])> {
+    fn pairs(self, length: usize) -> impl Iterator<Item = ([f32; 2], [f32; 2])> {
         let mut rng = Rng(self.seed ^ (self.p << 36) ^ (self.q << 48) ^ 0x842e_8077);
         let mut draw = move || {
             [
@@ -21,7 +21,7 @@ impl Stream {
                 f32::from((rng.next() >> 62) < self.q),
             ]
         };
-        (0..PAIRS).map(move |_| (draw(), draw()))
+        (0..length).map(move |_| (draw(), draw()))
     }
 }
 
@@ -47,40 +47,72 @@ fn activate(lane: &mut IterativeExecution, inputs: [f32; 2]) -> Result<[f32; 2]>
     Ok([read(lane, A), read(lane, B)])
 }
 
-fn train(stream: Stream, s: &[Source; N], policy: Selection) -> Result<(Learned, [usize; 4])> {
-    let mut cases = [0usize; 4];
-    let mut history = LocalResponse::default();
-    let mut pairs = stream.pairs().enumerate();
-    let graph = grow_until_end(s, 0.1, None, WINDOW, |lane, _| {
-        let mut next = LocalResponse::default();
-        let mut evidence = [PairingEvidence::default(); N];
-        for (i, (a, b)) in pairs.by_ref() {
-            let previous = activate(lane, a)?;
-            lane.tick_inference(&[])?;
-            lane.tick_inference(&[])?;
-            let current = activate(lane, b)?;
-            lane.tick_inference(&[])?;
-            let accepted = policy.accept(previous, current, i);
-            if accepted {
-                let estimate = history.estimate(&current, 8., 0.01)?;
-                for (j, w) in evidence.iter_mut().enumerate() {
-                    w.observe(read(lane, cell(j)), estimate, 0.5)?;
+#[derive(Clone, Copy)]
+struct Window {
+    length: usize,
+    width: usize,
+    paired: bool,
+}
+
+const ORIGINAL: Window = Window {
+    length: PAIRS,
+    width: WINDOW,
+    paired: false,
+};
+
+impl Window {
+    fn train(
+        self,
+        stream: Stream,
+        s: &[Source; N],
+        policy: Selection,
+    ) -> Result<(Learned, [usize; 4])> {
+        let mut cases = [0usize; 4];
+        let mut history = LocalResponse::default();
+        let mut pairs = stream.pairs(self.length).enumerate();
+        let samples = self.width * (1 + usize::from(self.paired));
+        let graph = grow_until_end(s, 0.1, None, samples, |lane, _| {
+            let mut next = LocalResponse::default();
+            let mut evidence = [PairingEvidence::default(); N];
+            for (i, (a, b)) in pairs.by_ref() {
+                let previous = activate(lane, a)?;
+                lane.tick_inference(&[])?;
+                let delayed = self
+                    .paired
+                    .then(|| std::array::from_fn::<_, N, _>(|j| read(lane, cell(j))));
+                lane.tick_inference(&[])?;
+                let response = read(lane, OUT);
+                let current = activate(lane, b)?;
+                lane.tick_inference(&[])?;
+                let accepted = policy.accept(previous, current, i);
+                if accepted {
+                    if let Some(trace) = delayed {
+                        let estimate = history.estimate(&previous, 8., 0.01)?;
+                        for (w, x) in evidence.iter_mut().zip(trace) {
+                            w.observe(x, estimate, 0.5)?;
+                        }
+                        next.observe(&previous, response)?;
+                    }
+                    let estimate = history.estimate(&current, 8., 0.01)?;
+                    for (j, w) in evidence.iter_mut().enumerate() {
+                        w.observe(read(lane, cell(j)), estimate, 0.5)?;
+                    }
+                }
+                lane.tick_inference(&[])?;
+                if accepted {
+                    next.observe(&current, read(lane, OUT))?;
+                    cases[usize::from(b[0] > 0.) + 2 * usize::from(b[1] > 0.)] += 1;
+                    if next.samples() == samples {
+                        history = next;
+                        return Ok(Some(evidence));
+                    }
                 }
             }
-            lane.tick_inference(&[])?;
-            if accepted {
-                next.observe(&current, read(lane, OUT))?;
-                cases[usize::from(b[0] > 0.) + 2 * usize::from(b[1] > 0.)] += 1;
-                if next.samples() == WINDOW {
-                    history = next;
-                    return Ok(Some(evidence));
-                }
-            }
-        }
-        Ok(None)
-    })?;
-    assert_eq!(pairs.next(), None);
-    Ok((graph, cases))
+            Ok(None)
+        })?;
+        assert_eq!(pairs.next(), None);
+        Ok((graph, cases))
+    }
 }
 
 fn run(stream: Stream) -> Result<()> {
@@ -91,32 +123,27 @@ fn run(stream: Stream) -> Result<()> {
         ("either", Selection::Either),
         ("both", Selection::Both),
     ] {
-        let (mut graph, cases) = train(stream, &s, policy)?;
-        log(stream, &s, &mut graph, cases, arm)?;
+        let (mut graph, cases) = ORIGINAL.train(stream, &s, policy)?;
+        log(ORIGINAL, stream, &s, &mut graph, cases, arm)?;
         if arm == "both" {
             let full = graph.lane.network().clone();
             for (p, name) in [
                 (Polarity::Excitatory, "block-e"),
                 (Polarity::Inhibitory, "block-i"),
             ] {
-                let mut net = full.clone();
-                for c in &graph.contacts {
-                    if s[c.index].p == p {
-                        net.synapse_mut(c.id()).unwrap().set_weight(Weight::ZERO)?;
-                    }
-                }
-                graph.lane.replace_network(net)?;
-                log(stream, &s, &mut graph, cases, name)?;
+                graph.block(&full, p)?;
+                log(ORIGINAL, stream, &s, &mut graph, cases, name)?;
             }
             mask[..cases.iter().sum::<usize>()].fill(true);
         }
     }
     Rng(stream.seed ^ (stream.p << 32) ^ (stream.q << 48) ^ 0x98b2_aaa1).shuffle(&mut mask);
-    let (mut graph, cases) = train(stream, &s, Selection::Random(&mask))?;
-    log(stream, &s, &mut graph, cases, "random")
+    let (mut graph, cases) = ORIGINAL.train(stream, &s, Selection::Random(&mask))?;
+    log(ORIGINAL, stream, &s, &mut graph, cases, "random")
 }
 
 fn log(
+    window: Window,
     stream: Stream,
     s: &[Source; N],
     graph: &mut Learned,
@@ -128,7 +155,7 @@ fn log(
     Trial {
         seed: stream.seed,
         rate: 0.1,
-        cycles: cases.iter().sum::<usize>() / WINDOW,
+        cycles: cases.iter().sum::<usize>() / window.width,
     }
     .report(graph, arm, s)?;
     Ok(())
@@ -154,4 +181,76 @@ fn joint_change_depends_only_on_the_two_transitions() {
             .collect();
         assert_eq!(accepted, vec![(1. - a, 1. - b)]);
     }
+}
+
+pub(crate) fn windows() -> Result<()> {
+    println!("width\tpaired\tp4\tq4\tseen00\tseen10\tseen01\tseen11\t{HEADER}");
+    for seed in 15541..=15550 {
+        let s = sources(seed);
+        for (p, q) in [(1, 1), (2, 2), (3, 3), (1, 3)] {
+            let stream = Stream { seed, p, q };
+            for width in [16, 32, 64] {
+                for paired in [false, true] {
+                    let window = Window {
+                        length: 8192,
+                        width,
+                        paired,
+                    };
+                    let (mut graph, cases) = window.train(stream, &s, Selection::Both)?;
+                    print!("{width}\t{paired}\t");
+                    log(window, stream, &s, &mut graph, cases, "both")?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn report_window(
+    window: Window,
+    stream: Stream,
+    s: &[Source; N],
+    graph: &mut Learned,
+    cases: [usize; 4],
+    arm: &str,
+) -> Result<()> {
+    print!("{}\t{}\t", window.width, window.paired);
+    log(window, stream, s, graph, cases, arm)
+}
+
+pub(crate) fn symmetric() -> Result<()> {
+    println!("width\tpaired\tp4\tq4\tseen00\tseen10\tseen01\tseen11\t{HEADER}");
+    let w = Window {
+        length: 8192,
+        width: 16,
+        paired: true,
+    };
+    for seed in 15551..=15590 {
+        let s = sources(seed);
+        for (p, q) in [(1, 1), (2, 2), (3, 3), (1, 3)] {
+            let stream = Stream { seed, p, q };
+            let (mut graph, cases) = w.train(stream, &s, Selection::Both)?;
+            report_window(w, stream, &s, &mut graph, cases, "both")?;
+            let full = graph.lane.network().clone();
+            for (p, name) in [
+                (Polarity::Excitatory, "block-e"),
+                (Polarity::Inhibitory, "block-i"),
+            ] {
+                graph.block(&full, p)?;
+                report_window(w, stream, &s, &mut graph, cases, name)?;
+            }
+            let mut mask = vec![false; w.length];
+            mask[..cases.iter().sum::<usize>()].fill(true);
+            Rng(seed ^ (p << 32) ^ (q << 48) ^ 0x98b2_aaa1).shuffle(&mut mask);
+            for (window, policy, arm) in [
+                (w, Selection::All, "all"),
+                (w, Selection::Random(&mask), "random"),
+                (Window { paired: false, ..w }, Selection::Both, "both"),
+            ] {
+                let (mut graph, cases) = window.train(stream, &s, policy)?;
+                report_window(window, stream, &s, &mut graph, cases, arm)?;
+            }
+        }
+    }
+    Ok(())
 }

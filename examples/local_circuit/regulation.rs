@@ -131,13 +131,7 @@ fn confirmation<const K: usize>(seed: u64, cycles: usize) -> Result<()> {
         (Polarity::Excitatory, "block-e"),
         (Polarity::Inhibitory, "block-i"),
     ] {
-        let mut net = full.clone();
-        for c in &graph.contacts {
-            if s[c.index].p == p {
-                net.synapse_mut(c.id()).unwrap().set_weight(Weight::ZERO)?;
-            }
-        }
-        graph.lane.replace_network(net)?;
+        graph.block(&full, p)?;
         report(&mut graph, name, params)?;
     }
     graph.lane.replace_network(full)?;

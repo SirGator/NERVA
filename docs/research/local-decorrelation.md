@@ -108,3 +108,5 @@ Suchläufe dauerten 9,23 s und 9,37 s bei 12.876 und 12.728 KiB
 maximalem RSS. Die Bestätigung einschließlich der Kontrollen
 dauerte 6,55 s bei 12.780 KiB. Laufzeiten umfassen Graphaufbau und
 Gittertest, die Übersetzung ist ausgeschlossen.
+
+[Unregelmäßige Reize und lokale Wechsel](local-change.md)
