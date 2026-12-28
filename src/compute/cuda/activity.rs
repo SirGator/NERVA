@@ -5,7 +5,7 @@ use super::{ComputeError, CudaCompute, CudaFunction, CudaSlice, failure};
 use crate::{
     core::{NeuronId, continuous::Activation},
     learning::ActivityReleaseConfig,
-    runtime::iterative::{IterativeExecution, RoutingConfig, SynapticWriteGate, WriteDamping},
+    runtime::iterative::{IterativeExecution, SynapticWriteGate, WriteDamping},
 };
 use cudarc::driver::{CudaModule, LaunchConfig};
 use std::sync::Arc;
@@ -370,11 +370,15 @@ impl CudaCompute {
         let p = lane
             .continuous_params()
             .ok_or_else(|| invalid("activity recording requires continuous cells"))?;
+        let (bias, gain) = lane
+            .config()
+            .routing
+            .soft_source_parameters()
+            .ok_or_else(|| invalid("activity recording requires plain soft source routing"))?;
         if p.activation != Activation::Tanh
             || p.gate.is_some()
             || p.noise.is_some()
             || p.slow.is_some()
-            || lane.config().routing != RoutingConfig::soft(0.0, 0.5)
             || lane.config().decay_length.is_some()
             || !lane.channel_overrides().is_empty()
             || lane.transmission_dynamics().is_some()
@@ -402,6 +406,8 @@ impl CudaCompute {
             spec.write_scale,
         ];
         params.extend(spec.gate.coefficients());
+        // p[9..11] is shared by delivery, its source derivative and Oja.
+        params.extend([bias, gain]);
         for (base, offsets) in [
             (p.bias, lane.continuous_bias_offsets()),
             (p.memory, lane.continuous_memory_offsets()),

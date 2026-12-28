@@ -109,6 +109,14 @@ impl RoutingConfig {
         }
     }
 
+    /// Parameters for the plain presynaptic sigmoid, shared by fixed
+    /// activity recorders. Excludes budgets, thresholds and post effects.
+    pub fn soft_source_parameters(self) -> Option<(f32, f32)> {
+        let (bias, gain) = (self.gate_bias, self.gate_gain);
+        (bias.is_finite() && gain.is_finite() && self == Self::soft(bias, gain))
+            .then_some((bias, gain))
+    }
+
     /// Soft gates with a hard contribution threshold.
     pub fn sparse(gate_bias: f32, gate_gain: f32, sparsity_threshold: f32) -> Self {
         Self {
@@ -1154,6 +1162,21 @@ mod tests {
 
         assert!((controls[0] - 1.0).abs() < 1e-6);
         assert!((controls[1] - 0.5 * logistic(2.0)).abs() < 1e-6);
+    }
+
+    #[test]
+    fn plain_source_parameters_exclude_other_routing_modes_and_limits() {
+        let r = RoutingConfig::soft(-0.2, 6.);
+        assert_eq!(r.soft_source_parameters(), Some((-0.2, 6.)));
+        for other in [
+            RoutingConfig::default(),
+            RoutingConfig::soft(0., f32::INFINITY),
+            RoutingConfig::adaptive(0., 0.5, 0.),
+            RoutingConfig::sparse(0., 0.5, 0.),
+            r.with_incoming_budget(std::num::NonZeroUsize::new(1).unwrap()),
+        ] {
+            assert!(other.soft_source_parameters().is_none());
+        }
     }
 
     #[test]

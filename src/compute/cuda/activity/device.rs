@@ -123,6 +123,7 @@ impl CudaActivityTape<'_> {
         let mut sums = stream.alloc_zeros::<f64>(self.shape.m).map_err(staging)?;
         let mut call = stream.launch_builder(&self.backend.activity.oja);
         call.arg(&self.graph.dims)
+            .arg(&self.graph.params)
             .arg(&self.graph.layout.sources)
             .arg(&self.graph.layout.targets)
             .arg(&self.graph.amplitudes)

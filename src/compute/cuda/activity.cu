@@ -19,6 +19,11 @@ struct Shape {
     }
 };
 __device__ float logistic(float x) { return 1.0f / (1.0f + expf(-x)); }
+// The cell biases and memory coefficients follow eleven shared values.
+constexpr unsigned cells = 11;
+__device__ float delivery(const float *p, float x) {
+    return logistic(p[9] + p[10] * x);
+}
 __device__ float gain(const float *p, float e, float z) {
     return logistic(p[5] + p[6]*fabsf(e) + p[7]*fabsf(z) + p[8]*e*z);
 }
@@ -63,13 +68,13 @@ template <unsigned N> __device__ float transition(Group<N> g,
         if (q+g.lane < end) {
             const unsigned k = incoming[q+g.lane];
             const float x = prev[src[k]];
-            const float w = logistic(0.5f * x) * amp[k];
+            const float w = delivery(p, x) * amp[k];
             term = w * (1.f + trace[k]) * x;
         }
         sum = g.gather(sum, term, end-q);
     }
     if (input == j) sum += p[0];
-    return tanhf(p[9+d.n+j] * prev[j] + sum + p[9+j]);
+    return tanhf(p[cells+d.n+j] * prev[j] + sum + p[cells+j]);
 }
 __device__ bool detect(const float *p, float &peak, unsigned &armed, float change) {
     peak = fmaxf(change, peak * p[1]);
@@ -138,7 +143,7 @@ extern "C" __global__ void nerva_activity_writes(
 // The activity recorder accepts only signed, unattenuated FP32 amplitudes.
 // Use the fixed magnitude and soft source gate, without the temporary trace.
 extern "C" __global__ void nerva_activity_oja(
-    const unsigned *dims, const unsigned *src, const unsigned *dst,
+    const unsigned *dims, const float *p, const unsigned *src, const unsigned *dst,
     const float *amp, const float *sign, const float *h, double *sums
 ) {
     using namespace nv_activity;
@@ -151,7 +156,7 @@ extern "C" __global__ void nerva_activity_oja(
         const unsigned i = b*d.n + src[k], j = b*d.n + dst[k];
         for (unsigned t=0; t<d.events*d.period; ++t) {
             const float x = h[d.row(t,i)];
-            const double gate = logistic(0.5f*x), y = h[d.row(t+1,j)];
+            const double gate = delivery(p, x), y = h[d.row(t+1,j)];
             total += gate*y*(sensitivity*x - weight*y);
         }
     }
@@ -259,9 +264,9 @@ extern "C" __global__ void nerva_activity_reverse_source(
             }
             if (!g.lane) adj[d.row(from,r)] = prior;
         }
-        const float x = h[d.row(t-1,r)], gate = logistic(0.5f*x);
+        const float x = h[d.row(t-1,r)], gate = delivery(p, x);
         // The leader owns both reads and writes even when from equals t-1.
-        float dx = g.lane ? 0.f : adj[d.row(t-1,r)] + p[9+d.n+i]*adj[d.row(t,r)];
+        float dx = g.lane ? 0.f : adj[d.row(t-1,r)] + p[cells+d.n+i]*adj[d.row(t,r)];
         for (unsigned q=offset[i]; q<end; q+=g.width) {
             float term = 0.f;
             if (q+g.lane < end) {
@@ -270,7 +275,7 @@ extern "C" __global__ void nerva_activity_reverse_source(
                 const float z = 1.f + trace[d.edge(t-1,e)];
                 dw[e] += delta*sign[k]*z*x;
                 ds[e] += delta*amp[k]*x;
-                term = delta*amp[k]*z*(1.f+0.5f*x*(1.f-gate));
+                term = delta*amp[k]*z*(1.f+p[10]*x*(1.f-gate));
             }
             dx = g.gather(dx, term, end-q);
         }

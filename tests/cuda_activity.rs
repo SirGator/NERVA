@@ -30,6 +30,15 @@ fn connections(
     frozen: Option<usize>,
     edges: [(usize, usize); 7],
 ) -> Result<IterativeExecution> {
+    routed(parameters, frozen, edges, RoutingConfig::soft(0.0, 0.5))
+}
+
+fn routed(
+    parameters: &[f32; 15],
+    frozen: Option<usize>,
+    edges: [(usize, usize); 7],
+    routing: RoutingConfig,
+) -> Result<IterativeExecution> {
     let mut net = Network::new();
     for (i, id) in IDS.into_iter().enumerate() {
         let polarity = if i == 2 {
@@ -59,7 +68,7 @@ fn connections(
     let mut lane = IterativeExecution::new_continuous(
         net,
         IterativeConfig {
-            routing: RoutingConfig::soft(0.0, 0.5),
+            routing,
             persistent_state: true,
             ..Default::default()
         },
@@ -142,7 +151,11 @@ struct Reference {
     output: Vec<f32>,
 }
 
-fn reference(parameters: &[f32; 15], spec: CudaActivityInput<'_>) -> Result<Reference> {
+fn reference(
+    parameters: &[f32; 15],
+    spec: CudaActivityInput<'_>,
+    routing: RoutingConfig,
+) -> Result<Reference> {
     let count = spec.drives.len() / spec.periods;
     let ticks = spec.periods * spec.ticks_per_period;
     let mut record = Reference {
@@ -152,7 +165,7 @@ fn reference(parameters: &[f32; 15], spec: CudaActivityInput<'_>) -> Result<Refe
         output: vec![],
     };
     for (b, sequence) in spec.drives.chunks_exact(spec.periods).enumerate() {
-        let mut lane = graph(parameters)?;
+        let mut lane = routed(parameters, None, EDGES, routing)?;
         lane.set_synaptic_trace_read(true);
         let mut last = [0; 4];
         let mut held = [0.; 4];
@@ -209,8 +222,81 @@ fn error(a: &[f32], b: &[f32]) -> f32 {
 #[test]
 #[ignore = "requires NVIDIA driver and NVRTC"]
 fn cuda_activity_trajectory_and_adjoint_match_the_live_lane() -> Result<()> {
+    check_adjoint(RoutingConfig::soft(0., 0.5))
+}
+
+#[test]
+#[ignore = "requires NVIDIA driver and NVRTC"]
+fn cuda_activity_uses_the_graphs_fixed_source_gain_and_offset() -> Result<()> {
+    check_adjoint(RoutingConfig::soft(-0.4, 5.))?;
+    check_adjoint(RoutingConfig::soft(0.7, -1.5))
+}
+
+/// Evaluate the tiny fixture in f64 on the exact branch of the live CPU
+/// trajectory. Perturbing a parameter must not differentiate through a change
+/// of release indices. At nearby decision boundaries f32 central differences
+/// can otherwise run out of precision before both sides take the same branch.
+fn branch_loss(
+    weights: [f64; 15],
+    spec: CudaActivityInput<'_>,
+    routing: RoutingConfig,
+    origins: &[u32],
+    seeds: &[f32],
+) -> f64 {
+    let count = spec.drives.len() / spec.periods;
+    let logistic = |v: f64| 1. / (1. + (-v).exp());
+    let sign = |i| if i == 2 { -1. } else { 1. };
+    let [bias, activity, magnitude, agreement] = spec.gate.coefficients().map(f64::from);
+    let mut seeds = seeds.iter();
+    let mut loss = 0.;
+    for (b, seq) in spec.drives.chunks_exact(spec.periods).enumerate() {
+        let mut history = vec![[0.; 4]];
+        let mut traces = [0.; 7];
+        for t in 0..spec.periods * spec.ticks_per_period {
+            let prev = history[t];
+            let mut next = [0.; 4];
+            for (k, (i, j)) in EDGES.into_iter().enumerate() {
+                let x = prev[i];
+                let gate =
+                    logistic(f64::from(routing.gate_bias) + f64::from(routing.gate_gain) * x);
+                next[j] += sign(i) * weights[k] * gate * x * (1. + traces[k]);
+            }
+            for j in 0..4 {
+                if seq[t / spec.ticks_per_period] == Some(IDS[j]) {
+                    next[j] += f64::from(spec.amplitude);
+                }
+                next[j] =
+                    (next[j] + weights[7 + j] + (f64::from(0.3f32) + weights[11 + j]) * prev[j])
+                        .tanh();
+            }
+            for (k, (i, j)) in EDGES.into_iter().enumerate() {
+                let from = origins[(t * count + b) * 4 + i];
+                if from != u32::MAX {
+                    let e = sign(i) * history[from as usize][i] * next[j];
+                    let s: f64 = traces[k];
+                    let z = s / (0.001 + s.abs());
+                    let g = logistic(
+                        bias + activity * e.abs() + magnitude * z.abs() + agreement * e * z,
+                    );
+                    traces[k] = (s + 0.225 * f64::from(spec.write_scale) * g * e).clamp(-0.9, 0.9);
+                }
+            }
+            if (t + 1).is_multiple_of(spec.ticks_per_period) {
+                for &id in spec.observe {
+                    let j = IDS.iter().position(|&i| i == id).unwrap();
+                    loss += f64::from(*seeds.next().unwrap()) * next[j];
+                }
+            }
+            history.push(next);
+        }
+    }
+    assert!(seeds.next().is_none());
+    loss
+}
+
+fn check_adjoint(routing: RoutingConfig) -> Result<()> {
     let device = CudaCompute::new(0)?;
-    let lane = graph(&VALUES)?;
+    let lane = routed(&VALUES, None, EDGES, routing)?;
     for (events, period) in [(1, 1), (3, 3), (4, 4), (5, 4), (7, 5), (22, 4)] {
         let stimuli: Vec<_> = (0..events * 2)
             .map(|i| (i % 4 != 2).then_some(IDS[i % 4]))
@@ -226,7 +312,7 @@ fn cuda_activity_trajectory_and_adjoint_match_the_live_lane() -> Result<()> {
             write_scale: 0.65,
         };
         let tape = device.record_activity(&lane, spec)?;
-        let cpu = reference(&VALUES, spec)?;
+        let cpu = reference(&VALUES, spec, routing)?;
         let state_err = error(&tape.states()?, &cpu.states);
         let trace_err = error(&tape.terminal_traces()?, &cpu.terminal);
         assert!(
@@ -255,16 +341,35 @@ fn cuda_activity_trajectory_and_adjoint_match_the_live_lane() -> Result<()> {
                 .map(|(&x, &g)| f64::from(x) * f64::from(g))
                 .sum()
         };
-        let mut max_error = 0f64;
+        let mut max_error = None;
+        let mut branch_error = 0f64;
+        let evaluate = |w| branch_loss(w, spec, routing, &cpu.origins, &seeds);
+        let base = VALUES.map(f64::from);
+        assert!((evaluate(base) - loss(&cpu)).abs() < 2e-6);
         for i in 0..VALUES.len() {
+            let (mut high, mut low) = (base, base);
+            high[i] += 1e-6;
+            low[i] -= 1e-6;
+            let central = (evaluate(high) - evaluate(low)) / (high[i] - low[i]);
+            let delta = (central - f64::from(gradient[i])).abs();
+            assert!(
+                delta < 1e-5,
+                "parameter {i} on fixed branch, grad={} vs {central}",
+                gradient[i]
+            );
+            branch_error = branch_error.max(delta);
+            // Preserve the original live CPU f32 check for the reference.
+            if routing != RoutingConfig::soft(0., 0.5) {
+                continue;
+            }
             // Differentiate only within a region of constant release decisions.
             let mut checked = false;
             for step in [0.001, 0.0003, 0.0001, 0.00003] {
                 let (mut plus, mut minus) = (VALUES, VALUES);
                 plus[i] += step;
                 minus[i] -= step;
-                let u = reference(&plus, spec)?;
-                let v = reference(&minus, spec)?;
+                let u = reference(&plus, spec, routing)?;
+                let v = reference(&minus, spec, routing)?;
                 if u.origins != cpu.origins || v.origins != cpu.origins {
                     continue;
                 }
@@ -275,14 +380,15 @@ fn cuda_activity_trajectory_and_adjoint_match_the_live_lane() -> Result<()> {
                     "i={i} grad={} numerical={numerical} step={step}",
                     gradient[i]
                 );
-                max_error = max_error.max(delta);
+                max_error = Some(max_error.unwrap_or(0f64).max(delta));
                 checked = true;
                 break;
             }
             assert!(checked, "no stable perturbation for parameter {i}");
         }
+        let live = max_error.map_or("n/a".to_string(), |v| format!("{v:.7}"));
         println!(
-            "ticks={} states={state_err:.8} traces={trace_err:.8} adjoint_fd={max_error:.7}",
+            "ticks={} states={state_err:.8} traces={trace_err:.8} live_fd={live} branch_fd={branch_error:.9}",
             events * period
         );
     }
@@ -324,6 +430,10 @@ fn cuda_activity_stream_matches_full_recording_after_silence_reobservation_and_r
         },
     )?;
     let payload = live.device_bytes();
+    assert_eq!(
+        payload,
+        4 * (10 * IDS.len() + 6 * EDGES.len() + spec.observe.len() + 19)
+    );
     for repeat in 0..2 {
         assert_eq!(live.ticks(), 0);
         assert_eq!(live.observe()?, vec![0.; 4]);
@@ -408,8 +518,14 @@ fn cuda_activity_uses_one_trajectory_for_both_local_and_global_learning() -> Res
         write_scale: 0.65,
     };
     let mut largest = 0f32;
-    for frozen in [None, Some(0), Some(1)] {
-        let lane = with_frozen(&VALUES, frozen)?;
+    for (frozen, routing) in [
+        (None, RoutingConfig::soft(0., 0.5)),
+        (Some(0), RoutingConfig::soft(0., 0.5)),
+        (Some(1), RoutingConfig::soft(0., 0.5)),
+        (Some(0), RoutingConfig::soft(-0.4, 5.)),
+        (Some(1), RoutingConfig::soft(0.7, -1.5)),
+    ] {
+        let lane = routed(&VALUES, frozen, EDGES, routing)?;
         assert!(
             device
                 .record_activity_with_oja(&lane, spec, LocalOja { learning_rate: -1. })
@@ -434,7 +550,7 @@ fn cuda_activity_uses_one_trajectory_for_both_local_and_global_learning() -> Res
                         .edges()
                         .sources()
                         .iter()
-                        .map(|&i| logistic(0.5 * x[i as usize]))
+                        .map(|&i| logistic(routing.gate_bias + routing.gate_gain * x[i as usize]))
                         .collect(),
                     delivered: vec![],
                 });

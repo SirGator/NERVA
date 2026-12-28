@@ -10,9 +10,13 @@ Zellen. Auf dem Host bleiben der ursprüngliche Graph und sein laufender
 Zustand unverändert.
 
 Unterstützt werden FP32-Kanten mit erregendem oder hemmendem Vorzeichen,
-Tanh, weiches Routing mit Bias 0 und Steigung 0,5 sowie unmittelbare
+Tanh, weiches Routing mit festem Bias b und Faktor g sowie unmittelbare
 aktivitätsabhängige Freigaben ohne zusätzliche Schreibdämpfung.
-Unpassende Konfigurationen werden abgelehnt. Die Berechnung verwendet
+Die Übertragung einer Quelle ist x · sigmoid(b + g x). Im Rückwärtslauf
+ist ihre Ableitung σ · (1 + g x (1 − σ)) mit σ = sigmoid(b + g x).
+Die Parameter b und g kommen aus `RoutingConfig::soft` und bleiben
+während des Lernens konstant. Schwellen, zielabhängige Faktoren und
+eine Obergrenze aktiver Kanten je Ziel werden hier abgelehnt. Die Berechnung verwendet
 den [gemeinsamen CUDA-Backendcode](../../src/compute/cuda.rs) mit
 [den Aktivitätskernen](../../src/compute/cuda/activity.cu).
 Lernziel, Auswahl der Beobachtungszellen und Optimierung liegen beim
@@ -60,12 +64,24 @@ Graphen aus vier Zellen mit nicht aufeinanderfolgenden IDs und sieben
 Kanten beider Vorzeichen. Zwei parallele Folgen dauern je 1, 9, 16, 20,
 35 und 88 Schritte. Alle beobachteten Freigabezeitpunkte und ihre
 Ursprünge stimmen mit der CPU überein. Die größte absolute Abweichung
-bei den Zellaktivitäten beträgt 1,2 · 10⁻⁷ und bei den letzten
+bei den Zellaktivitäten der Referenz (b = 0, g = 0,5) beträgt 1,2 · 10⁻⁷ und bei den letzten
 Synapsenspuren 6 · 10⁻⁸. Die 15 Ableitungen pro Versuch weichen höchstens
 0,000461 von zentrierten finiten Differenzen auf der CPU ab. Störungen,
 die das Freigabemuster ändern, werden verkleinert. Grenzfälle direkt
-an diskreten Entscheidungen bleiben ausgenommen. Aus diesem kleinen
-Test folgt keine Garantie für identische Verläufe in großen Graphen.
+an diskreten Entscheidungen bleiben ausgenommen.
+
+Bei b = −0,4 und g = 5 ließ sich im ersten Versuch eine Kante bei
+88 Schritten erst mit einer Störung von 0,00003 auf beiden Seiten
+mit gleichen Freigaben auswerten. Die Differenz zur FP32-Ableitung
+betrug dabei 0,0021. Für diesen Fall, die Referenz und b = 0,7 mit
+g = −1,5 wertet der Test die Zell- und Spurfolge zusätzlich in FP64
+mit den aufgezeichneten Freigaben aus. Die größte Abweichung zur
+zentrierten Differenz bei 10⁻⁶ beträgt 4,6 · 10⁻⁷ über 270 Ableitungen.
+Das prüft genau den vom Rückwärtslauf differenzierten stetigen Teil.
+Die alte FP32-Prüfung der Referenz läuft unverändert weiter.
+Über alle drei Varianten beträgt die maximale Abweichung zur
+CPU 1,5 · 10⁻⁷ bei den Zellen und 1,2 · 10⁻⁷ bei den Spuren.
+Aus diesem kleinen Test folgt keine Garantie für identische Verläufe in großen Graphen.
 
 ## Fortlaufende Inferenz
 
@@ -80,12 +96,12 @@ entfällt der Rückgriff auf frühere Zeilen der Trainingsaufzeichnung.
 
 Der [Stream](../../src/compute/cuda/activity/stream.rs) belegt für
 N Neuronen, E Kanten und V beobachtete Zellen dauerhaft
-4 · (10 N + 6 E + V + 17) Bytes in Gerätearrays. Darin enthalten sind
+4 · (10 N + 6 E + V + 19) Bytes in Gerätearrays. Darin enthalten sind
 auch die Graphindizes, Parameter und Arbeitsfelder. Treiberkontext,
 Programmcode, reservierte Allokatorblöcke und CPU-Speicher sind
 ausgenommen. Die Laufzeit behält keine Liste der Eingaben oder Ausgaben.
 
-Auf dem Testgraphen mit vier Ausgaben sind das 412 Bytes. Im
+Auf dem Testgraphen mit vier Ausgaben sind das 420 Bytes einschließlich der beiden Routingwerte. Im
 4.096-Schritte-Vergleich stimmen die Aktivitätsvektoren der
 Trainingstrajektorie und des Live-Pfads auf derselben GPU exakt
 überein. Nach Neustart liefert ein Durchlauf ohne Zwischenablesungen
@@ -99,7 +115,7 @@ der Quelle vor dem Übergang, die Aktivität y des Ziels danach, die
 Polarität p und den anfänglichen Gewichtsbetrag w lautet der Beitrag
 
 ```text
-sigmoid(0,5 x) · y · (p x − w y).
+sigmoid(b + g x) · y · (p x − w y).
 ```
 
 Der Kernel summiert in FP64 erst alle Schritte einer Folge und dann die
@@ -114,8 +130,9 @@ dem Host. Jede Folge behält ihren eigenen Anfangszustand.
 
 Der obige GPU-Test vergleicht auf zwei Folgen zu je zwölf Schritten
 die lokale Änderung mit der CPU-Formel auf denselben Zellzuständen.
-Die drei Varianten enthalten alle plastischen Kanten oder jeweils
-eine eingefrorene erregende bzw. hemmende Kante. Die resultierenden
+Die drei Referenzvarianten enthalten alle plastischen Kanten oder jeweils
+eine eingefrorene erregende bzw. hemmende Kante. Zwei weitere Varianten
+kombinieren je eine eingefrorene Kante mit verändertem Routing. Die resultierenden
 FP32-Gewichte stimmen exakt überein. Mit und ohne lokale Summen liefert
 der GPU-Rückwärtslauf identische Gradienten für alle drei Parametergruppen.
 
