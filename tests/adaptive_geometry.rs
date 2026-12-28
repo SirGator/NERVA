@@ -354,3 +354,64 @@ fn fixed_pool_memberships_survive_rejected_changes() {
         },
     );
 }
+
+#[test]
+fn intrinsic_updates_apply_only_after_silent_observation_and_refresh_events() {
+    let mut sim = graph();
+    let id = NeuronId(1);
+    sim.apply_intrinsic_currents(SimTime(10_000), &[(id, 200.)])
+        .unwrap();
+    let driven = sim.network().neuron(id).unwrap();
+    assert_eq!(driven.last_update(), SimTime(10_000));
+    assert_eq!(driven.membrane_potential(), 0.);
+    let due = driven
+        .predicted_intrinsic_spike_at(SimTime(10_000))
+        .unwrap();
+    assert_eq!(sim.next_event_time(), Some(due));
+    let mut live = sim.diagnostic_fork().unwrap();
+    live.run_until(due).unwrap();
+    assert_eq!(live.network().neuron(id).unwrap().last_spike(), Some(due));
+    let t = SimTime(11_000);
+    assert!(t < due);
+    let mut expected = sim.network().neuron(id).unwrap().clone();
+    expected.advance_to(t).unwrap();
+    sim.apply_intrinsic_currents(t, &[(id, 0.)]).unwrap();
+    assert_eq!(sim.current_time(), t);
+    assert_eq!(
+        sim.network().neuron(id).unwrap().membrane_potential(),
+        expected.membrane_potential()
+    );
+    assert!(expected.membrane_potential() > 0.);
+    assert_eq!(sim.next_event_time(), None);
+    assert_eq!(
+        sim.network().neuron(NeuronId(3)).unwrap().last_update(),
+        SimTime::ZERO
+    );
+    assert!(sim.schedule_external_input(t, id, 0.5).is_err());
+    #[cfg(feature = "checkpoint")]
+    sim.validate_checkpoint().unwrap();
+}
+
+#[test]
+fn invalid_local_update_cannot_advance_time_or_leave_a_crossing() {
+    let mut sim = graph();
+    sim.schedule_external_input(SimTime(25_000), NeuronId(3), 0.5)
+        .unwrap();
+    for (time, other, current) in [
+        (25_000, 2, 1.),
+        (20_000, 1, 1.),
+        (20_000, 2, f32::NAN),
+        (20_000, 99, 1.),
+    ] {
+        let before = sim.diagnostic_fork().unwrap();
+        assert!(
+            sim.apply_intrinsic_currents(
+                SimTime(time),
+                &[(NeuronId(1), 200.), (NeuronId(other), current)]
+            )
+            .is_err()
+        );
+        assert!(sim.same_replay_state(&before));
+        assert_eq!(sim.next_event_time(), Some(SimTime(25_000)));
+    }
+}

@@ -94,6 +94,40 @@ impl<R: PlasticityRule> Simulation<R> {
         })
     }
 
+    /// Apply local current proposals at the inclusive end of an observation.
+    /// Each named cell integrates under its previous drive up to this time,
+    /// then the new drive determines the next autonomous spike. This matters
+    /// after a silent interval when [Self::current_time] still refers to an
+    /// earlier event. Unobserved cells keep their lazy numerical state.
+    ///
+    /// Run pending events first. As in [Self::apply_geometry] an empty batch
+    /// also seals this time. Duplicate assignments, invalid values and missed
+    /// events reject the entire batch.
+    pub fn apply_intrinsic_currents(
+        &mut self,
+        at: SimTime,
+        currents: &[(NeuronId, f32)],
+    ) -> Result<(), SimulationError> {
+        self.ensure_not_poisoned()?;
+        if !unique(currents) {
+            return Err(SimulationError::InvalidGeometry("duplicate cell current"));
+        }
+        self.transaction(|sim| {
+            if !sim.scheduler.close_geometry_window(at) {
+                return Err(SimulationError::InvalidGeometry(
+                    "past boundary or unprocessed events through boundary",
+                ));
+            }
+            for &(id, current) in currents {
+                sim.update_neuron_inner(id, |neuron| {
+                    neuron.advance_to(at)?;
+                    neuron.set_intrinsic_current(current)
+                })?;
+            }
+            Ok(())
+        })
+    }
+
     /// Apply a complete intervention at the inclusive end of a window.
     ///
     /// First process all events through `at` with [`Self::run_until`]. This
