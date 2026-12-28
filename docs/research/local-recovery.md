@@ -97,3 +97,6 @@ Nachlernen ist die aktive Reizstärke pro Abschnitt konstant,
 Ruhe ist exakt null. Damit bleibt offen, wie stark schwankende
 Sensoren, Hintergrundsignale und Rückkopplung die Anpassung
 beeinflussen.
+
+[Schwankende Reize und positive Hintergrundwerte](local-background.md)
+prüfen die Entwicklung bei wechselnder Stärke innerhalb des Fensters.

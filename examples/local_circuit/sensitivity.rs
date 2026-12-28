@@ -2,6 +2,8 @@
 //! derivative of release. The world scale is only used to generate stimuli
 //! and construct the explicit calibrated control.
 use super::*;
+#[path = "background.rs"]
+pub(crate) mod background;
 #[path = "recovery.rs"]
 pub(crate) mod recovery;
 use nerva::runtime::iterative::logistic;
@@ -135,6 +137,7 @@ fn stimulate(lane: &mut IterativeExecution, input: [f32; 2]) -> Result<[f32; 2]>
 
 struct Event {
     active: [f32; 2],
+    released: [f32; 2],
     source: [f32; N],
     response: f32,
 }
@@ -147,6 +150,7 @@ fn observe(
     let raw = stimulate(lane, input)?;
     let active = raw.map(|v| f32::from(v > 0.));
     lane.tick_inference(&[])?;
+    let released = RECEIVERS.map(|id| Drive::Soft.signal(read(lane, id)));
     if let Some(adjust) = adjust {
         adjust.sample(lane, raw.map(|v| Drive::Soft.signal(v)))?;
     }
@@ -155,6 +159,7 @@ fn observe(
     lane.tick_inference(&[])?;
     Ok(Event {
         active,
+        released,
         source,
         response: read(lane, OUT),
     })
