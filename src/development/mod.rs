@@ -35,6 +35,8 @@
 
 /// Sparse, local formation based on successive continuous or spike-trace samples.
 pub mod activity_formation;
+/// Causal level comparisons between local observation windows.
+pub mod activity_levels;
 /// Proportional scaling of excitatory and inhibitory contacts at a receiver.
 pub mod afferent_mass;
 /// Finds and scores nearby, not-yet-connected local formation candidates.
@@ -70,6 +72,7 @@ pub use activity_formation::{
     ActivityFormation, ActivityFormationConfig, ActivityFormationError, FormationEvidence,
     FormationSelection, SpikeFormation,
 };
+pub use activity_levels::{ActivityLevels, LevelStatistic};
 pub use candidate_search::{
     Candidate, CandidateSearchConfig, CandidateSearchError, local_candidates, local_candidates_in,
 };

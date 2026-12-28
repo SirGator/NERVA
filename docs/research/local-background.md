@@ -91,3 +91,6 @@ und die Form der Übertragung sind festgelegt. Die E- und I-Partner
 zum Empfänger und ihre Gewichte entwickeln sich im Graphen.
 Der Befund betrifft diesen Zwei-Kanal-Versuch. Die selbstständige
 Auswahl geeigneter Vergleichskanäle in einem größeren Netz ist offen.
+
+[Seltene Reize und Lerngelegenheiten](local-scarcity.md) trennt die
+Erkennung eines Wechsels vom Erfolg der entstandenen Schaltung.

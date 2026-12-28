@@ -148,11 +148,29 @@ fn observe(
     adjust: Option<&mut Adjustment>,
 ) -> Result<Event> {
     let raw = stimulate(lane, input)?;
+    propagate(lane, raw, adjust, [true; 2])
+}
+
+fn propagate(
+    lane: &mut IterativeExecution,
+    raw: [f32; 2],
+    adjust: Option<&mut Adjustment>,
+    learn: [bool; 2],
+) -> Result<Event> {
     let active = raw.map(|v| f32::from(v > 0.));
     lane.tick_inference(&[])?;
     let released = RECEIVERS.map(|id| Drive::Soft.signal(read(lane, id)));
     if let Some(adjust) = adjust {
-        adjust.sample(lane, raw.map(|v| Drive::Soft.signal(v)))?;
+        adjust.sample(
+            lane,
+            std::array::from_fn(|i| {
+                if learn[i] {
+                    Drive::Soft.signal(raw[i])
+                } else {
+                    0.
+                }
+            }),
+        )?;
     }
     lane.tick_inference(&[])?;
     let source = std::array::from_fn(|i| Drive::Soft.signal(read(lane, cell(i))));

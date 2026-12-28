@@ -1,6 +1,7 @@
 //! Noisy afferent streams. Each local neuron compares its actual response
-//! with a running mean from the immediately preceding observation window.
+//! with a reference from the immediately preceding observation window.
 use super::*;
+use nerva::development::{ActivityLevels, LevelStatistic};
 
 const WARM: usize = 32; // disjoint pairs, two observations per pair
 
@@ -15,6 +16,11 @@ enum Policy {
     Random,
     Fixed,
     Slope,
+    Mid,
+    RawMid,
+    LongMid,
+    Selective,
+    Oracle,
 }
 
 impl Policy {
@@ -29,29 +35,29 @@ impl Policy {
             Self::Random => "random",
             Self::Fixed => "fixed",
             Self::Slope => "slope",
+            Self::Mid => "mid",
+            Self::RawMid => "raw-mid",
+            Self::LongMid => "long-mid",
+            Self::Selective => "selective",
+            Self::Oracle => "oracle",
         }
+    }
+
+    fn levels(self) -> Result<ActivityLevels<2>> {
+        use LevelStatistic::*;
+        let (n, kind) = match self {
+            Self::LongMid | Self::Selective => (256, Midrange),
+            Self::Mid | Self::RawMid => (64, Midrange),
+            _ => (64, Mean),
+        };
+        Ok(ActivityLevels::new(n, kind)?)
     }
 }
 
-#[derive(Default)]
-struct Levels {
-    previous: [f32; 2],
-    next: [LocalResponse<0>; 2],
-}
-
-impl Levels {
-    fn observe(&mut self, values: [f32; 2]) -> Result<[f32; 2]> {
-        let bits = std::array::from_fn(|i| f32::from(values[i] > self.previous[i]));
-        for (window, x) in self.next.iter_mut().zip(values) {
-            window.observe(&[], x)?;
-        }
-        if self.next[0].samples() == 2 * WARM {
-            for (p, window) in self.previous.iter_mut().zip(std::mem::take(&mut self.next)) {
-                *p = window.estimate(&[], 0., 0.01)?;
-            }
-        }
-        Ok(bits)
-    }
+#[derive(Clone, Copy)]
+struct Environment {
+    warm: usize,
+    bits: u32,
 }
 
 struct Sample {
@@ -72,10 +78,11 @@ fn practice(
     s: &[Source; N],
     policy: Policy,
     quota: usize,
+    env: Environment,
 ) -> Result<(Learned, Counts)> {
     let d = scales(stream.seed);
     let mut noise = Rng(stream.seed ^ 0xb24b_3d14_7fd1);
-    let mut choose = vec![false; PAIR_COUNT - WARM];
+    let mut choose = vec![false; PAIR_COUNT - env.warm];
     if policy == Policy::Random {
         choose[..quota].fill(true);
         Rng(stream.seed ^ 0xb28c_7b0e).shuffle(&mut choose);
@@ -85,8 +92,8 @@ fn practice(
         Policy::Slope => Some(Adjustment::new()?),
         _ => Some(Adjustment::with_rate(0.5, true)?),
     };
-    let mut pairs = stream.pairs(PAIR_COUNT).enumerate();
-    let mut levels = Levels::default();
+    let mut pairs = stream.pairs_with_bits(PAIR_COUNT, env.bits).enumerate();
+    let mut levels = policy.levels()?;
     let mut history: LocalResponse<2> = LocalResponse::default();
     let mut count = Counts::default();
     let graph = grow_until_end(
@@ -108,16 +115,36 @@ fn practice(
                             0.7 + 0.6 * r
                         }
                     });
-                    let event = observe(lane, x, adjust.as_mut())?;
+                    let raw = stimulate(lane, x)?;
+                    // Compare the actual receptor response. Only the explicit
+                    // oracle and known controls have access to the latent state.
+                    let high = match policy {
+                        Policy::Known | Policy::Oracle => Some(bits.map(|v| v > 0.)),
+                        Policy::Raw | Policy::RawMid | Policy::LongMid | Policy::Selective => {
+                            levels.observe(raw)?
+                        }
+                        _ => None,
+                    };
+                    let learn =
+                        if n >= env.warm && matches!(policy, Policy::Selective | Policy::Oracle) {
+                            high.expect("warm-up finished")
+                        } else {
+                            [true; 2]
+                        };
+                    let event = propagate(lane, raw, adjust.as_mut(), learn)?;
                     let release = event.released.map(|v| v / 2.);
                     let side = match policy {
-                        Policy::Known => bits,
                         Policy::Positive => event.active,
-                        Policy::Raw => levels.observe(x)?,
-                        _ => levels.observe(release)?,
+                        Policy::Known
+                        | Policy::Oracle
+                        | Policy::Raw
+                        | Policy::RawMid
+                        | Policy::LongMid
+                        | Policy::Selective => high.unwrap_or_default().map(f32::from),
+                        _ => levels.observe(release)?.unwrap_or_default().map(f32::from),
                     };
                     let input = match policy {
-                        Policy::Known | Policy::Positive | Policy::Bits => side,
+                        Policy::Known | Policy::Oracle | Policy::Positive | Policy::Bits => side,
                         _ => release,
                     };
                     Ok(Sample { event, side, input })
@@ -129,15 +156,15 @@ fn practice(
                 {
                     a.apply(lane)?;
                 }
-                if n < WARM {
+                if n < env.warm {
                     continue;
                 }
                 let take = match policy {
-                    Policy::Random => choose[n - WARM],
+                    Policy::Random => choose[n - env.warm],
                     Policy::All => true,
                     _ => Selection::Both.accept(first.side, second.side, n),
                 };
-                // Only the explicit Known control receives hidden bits. This
+                // Only explicit controls receive hidden bits. This
                 // diagnostic comparison has no path back to learning.
                 let expected = Selection::Both.accept(a, b, n);
                 count.false_positive += usize::from(take && !expected);
@@ -168,25 +195,62 @@ fn practice(
 }
 
 pub(crate) fn study() -> Result<()> {
-    println!("p4\tq4\tbackground\td1\td2\tw1\tw2\taccepted\textra\tmissed\t{HEADER}");
-    for seed in 15711..=15750 {
+    execute(
+        15711..=15750,
+        &[(1, 1), (2, 2), (3, 3), (1, 3)],
+        &[
+            Policy::Local,
+            Policy::Raw,
+            Policy::Bits,
+            Policy::Known,
+            Policy::Positive,
+            Policy::All,
+            Policy::Random,
+            Policy::Fixed,
+            Policy::Slope,
+        ],
+        Environment {
+            warm: WARM,
+            bits: 2,
+        },
+    )
+}
+
+pub(crate) fn scarcity() -> Result<()> {
+    execute(
+        15751..=15790,
+        &[(8, 8), (2, 2), (14, 14), (2, 14), (1, 1), (15, 15), (1, 15)],
+        &[
+            Policy::Selective,
+            Policy::Local,
+            Policy::Mid,
+            Policy::RawMid,
+            Policy::LongMid,
+            Policy::Oracle,
+        ],
+        Environment { warm: 128, bits: 4 },
+    )
+}
+
+fn execute(
+    seeds: std::ops::RangeInclusive<u64>,
+    frequencies: &[(u64, u64)],
+    policies: &[Policy],
+    env: Environment,
+) -> Result<()> {
+    let denominator = 1 << env.bits;
+    println!(
+        "p{denominator}\tq{denominator}\tbackground\td1\td2\tw1\tw2\taccepted\textra\tmissed\t{HEADER}"
+    );
+    for seed in seeds {
         let cells = sources(seed);
         let d = scales(seed);
-        for (p, q) in [(1, 1), (2, 2), (3, 3), (1, 3)] {
+        for &(p, q) in frequencies {
             let mut quota = 0;
-            for policy in [
-                Policy::Local,
-                Policy::Raw,
-                Policy::Bits,
-                Policy::Known,
-                Policy::Positive,
-                Policy::All,
-                Policy::Random,
-                Policy::Fixed,
-                Policy::Slope,
-            ] {
-                let (mut graph, counts) = practice(Stream { seed, p, q }, &cells, policy, quota)?;
-                if policy == Policy::Local {
+            for &policy in policies {
+                let (mut graph, counts) =
+                    practice(Stream { seed, p, q }, &cells, policy, quota, env)?;
+                if policy == policies[0] {
                     quota = counts.accepted;
                 }
                 let trial = Trial {
@@ -214,7 +278,7 @@ pub(crate) fn study() -> Result<()> {
                     Ok(())
                 };
                 log(&mut graph, policy.name())?;
-                if policy == Policy::Local {
+                if policy == policies[0] {
                     let full = graph.lane.network().clone();
                     for (polarity, name) in [
                         (Polarity::Excitatory, "block-e"),
@@ -231,13 +295,38 @@ pub(crate) fn study() -> Result<()> {
 }
 
 #[test]
+fn sixteen_levels_include_both_constant_limits() {
+    let stream = Stream {
+        seed: 15751,
+        p: 0,
+        q: 16,
+    };
+    assert!(
+        stream
+            .pairs_with_bits(512, 4)
+            .all(|(a, b)| a == [0., 1.] && b == a)
+    );
+    let sparse = Stream {
+        p: 1,
+        q: 15,
+        ..stream
+    };
+    let (a, b) = sparse
+        .pairs_with_bits(512, 4)
+        .fold((0., 0.), |(x, y), (a, b)| {
+            (x + a[0] + b[0], y + a[1] + b[1])
+        });
+    assert!((20.0..100.0).contains(&a) && (920.0..1010.0).contains(&b));
+}
+
+#[test]
 fn previous_mean_cannot_use_the_pending_window() -> Result<()> {
-    let mut levels = Levels::default();
+    let mut levels = Policy::Local.levels()?;
     for _ in 0..2 * WARM {
-        assert_eq!(levels.observe([0.1, 0.9])?, [1., 1.]);
+        assert_eq!(levels.observe([0.1, 0.9])?, None);
     }
-    assert_eq!(levels.previous, [0.1, 0.9]);
-    assert_eq!(levels.observe([0.5, 0.5])?, [1., 0.]);
-    assert_eq!(levels.observe([0.1, 0.9])?, [0., 0.]);
+    assert_eq!(levels.levels(), Some([0.1, 0.9]));
+    assert_eq!(levels.observe([0.5, 0.5])?, Some([true, false]));
+    assert_eq!(levels.observe([0.1, 0.9])?, Some([false, false]));
     Ok(())
 }

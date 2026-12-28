@@ -21,7 +21,7 @@ def compare(trace):
     return (above[:,::2] != above[:,1::2]).all(axis=2).ravel()
 
 
-def adapt(inputs,slope=False,*,drives=None):
+def adapt(inputs,slope=False,*,drives=None, enabled=None):
     x = release(inputs)
     values = np.empty_like(x)
     w = np.ones(2,dtype=np.float32)
@@ -35,6 +35,8 @@ def adapt(inputs,slope=False,*,drives=None):
         scale = a if slope else .5
         adjust = scale*(1-.5*u*(1-a))
         z = x[h].astype(np.float64)
+        if enabled is not None:
+            z *= enabled[h]
         w = np.clip(w + (z*adjust).mean(axis=0)/((z*z).mean(axis=0)+np.float32(.01)), 0,32).astype(np.float32)
     return w, compare(values)
 
@@ -78,6 +80,15 @@ def source(seed,p,q, coverage):
         yield a, d, weight, (int(m.sum()), int((m & ~known).sum()), int((known & ~m).sum()))
 
 
+def verify_grid(r, graph, bg, d, w):
+    signs, left, right, t = graph
+    s1, s2 = d[0]*np.where(A==0,bg/100,A), d[1]*np.where(B==0,bg/100,B)
+    u = (w[0]*sigmoid(s1))*s1
+    y = (w[1]*sigmoid(s2))*s2
+    z = (left[:,None]/2*sigmoid(u))*u + (right[:,None]/2*sigmoid(y))*y
+    check_graph(r, signs, release(np.maximum(0,z-t[:,None])))
+
+
 def audit(directory):
     source_file = directory / "background.tsv"
     f = source_file.open() if source_file.exists() else lzma.open(source_file.with_suffix(".tsv.xz"),"rt")
@@ -107,11 +118,7 @@ def audit(directory):
                         intact = first
                     elif a.startswith("block-"):
                         assert first == [(k,s,i,0 if a=="block-"+s.lower() else z) for k,s,i,z in intact]
-                    s1, s2 = d[0]*np.where(A==0,bg/100,A), d[1]*np.where(B==0,bg/100,B)
-                    u = (w[0]*sigmoid(s1))*s1
-                    y = (w[1]*sigmoid(s2))*s2
-                    z = (left[:,None]/2*sigmoid(u))*u + (right[:,None]/2*sigmoid(y))*y
-                    check_graph(r, signs, release(np.maximum(0,z-t[:,None])))
+                    verify_grid(r, (signs,left,right,t), bg, d, w)
                     case.append(counts(r))
                 results[(p,q),a].append((case, selection))
         assert next(rows,None) is None

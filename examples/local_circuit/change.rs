@@ -19,11 +19,21 @@ struct Stream {
 
 impl Stream {
     fn pairs(self, length: usize) -> impl Iterator<Item = ([f32; 2], [f32; 2])> {
+        self.pairs_with_bits(length, 2)
+    }
+
+    fn pairs_with_bits(
+        self,
+        length: usize,
+        bits: u32,
+    ) -> impl Iterator<Item = ([f32; 2], [f32; 2])> {
+        assert!((1..=4).contains(&bits));
+        let shift = 64 - bits;
         let mut rng = Rng(self.seed ^ (self.p << 36) ^ (self.q << 48) ^ 0x842e_8077);
         let mut draw = move || {
             [
-                f32::from((rng.next() >> 62) < self.p),
-                f32::from((rng.next() >> 62) < self.q),
+                f32::from((rng.next() >> shift) < self.p),
+                f32::from((rng.next() >> shift) < self.q),
             ]
         };
         (0..length).map(move |_| (draw(), draw()))
