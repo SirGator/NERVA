@@ -125,11 +125,25 @@ deshalb je nach Lernerfahrung eine andere Antwort erfordern.
 Die Zeichen `!` und `?` sind ein Vorschlag für zwei erlernbare Fragetypen.
 Tausche ihre Rollen über Starts aus. Lose für F pro Name einen festen Wert
 aus. Balanciere Anfangszeichen, Positionen und Kategorien so, dass keines
-dieser Merkmale allein den Wert vorhersagt. Prüfe
-auch eine zweite Belegung der Fakten bei gleicher Regel. Behalte je Graph
-gleich viele Fälle mit übereinstimmenden und widersprechenden F- und
-R-Antworten. Ein gespeicherter Fakt darf bei Änderung des Ablenkers stabil
-bleiben, während die Regelantwort passend wechseln muss.
+dieser Merkmale allein den Wert vorhersagt. Prüfe auch eine zweite Belegung
+der Fakten bei gleicher Regel. Verwende je Graph gleich viele Fälle mit
+übereinstimmenden und widersprechenden F- und R-Antworten.
+
+### Beispiel für einen Test des Aufgabengenerators
+
+Angenommen, AB hat in beiden Welten den festen Wert `2.`. Die folgenden
+sechs Zeilen sind erwartete Lösungen für einen Test des Generators.
+
+| Eingabe | Welt 12 | Welt 21 | Was wird geprüft? |
+| --- | --- | --- | --- |
+| `ABM\|CDN!AB` | `2.` | `2.` | Der gelernte Fakt ist unabhängig von der Lernwelt. |
+| `ABN\|CDN!AB` | `2.` | `2.` | Beim Fakt bleibt eine Änderung der Kategorie wirkungslos. |
+| `ABM\|CDN?AB` | `1.` | `2.` | Die Regel verlangt unterschiedliche Antworten auf dieselbe Eingabe. |
+| `ABN\|CDN?AB` | `2.` | `1.` | Der Wechsel der relevanten Kategorie kehrt die Antwort um. |
+| `AB=EF\|EFM\|CDN?AB` | `1.` | `2.` | Der Verweis auf EF führt zur Kategorie M. |
+| `AB=CD\|EFM\|CDN?AB` | `2.` | `1.` | Nur das Verweisziel wechselt. Beide Kategorien bleiben an ihrem Platz. |
+
+### Versuchsbedingungen
 
 1. **Gleiche Ausgangsbedingungen.** Verwende für F und R dieselben Antwortzeichen,
    Längen, Portbedingungen und möglichst dieselben Eingaben bis auf den
@@ -142,8 +156,8 @@ bleiben, während die Regelantwort passend wechseln muss.
    für beide Aufgaben fest. Verwende pro Namenspaar gleich viele Fragen
    und dieselbe Anforderung an eine vollständige Gruppe. Vergleiche
    zusätzlich den Erhalt der Regel auf vollständig neuen Namen.
-   Ein beliebiger Fakt über einen völlig ungeübten
-   Namen ist ohne Hinweis unbestimmbar und dient als Negativkontrolle.
+   Ein beliebiger Fakt über einen völlig ungeübten Namen ist ohne Hinweis
+   unbestimmbar und dient als Negativkontrolle.
 3. **Echter Transfer.** Trenne neue Reihenfolge, neue Namen aus bekannten
    Zeichen, nie gemeinsam geübte Kategorien, neue Formulierungen und längere
    Abhängigkeiten. Reserviere auch Kombinationen mehrerer Änderungen. Halte
@@ -204,7 +218,12 @@ Vergleiche bei B folgende Bedingungen.
   einen unmarkierten Wechsel derselben Zuordnung als Überschreiben. Hier
   können beide Antworten unter derselben Eingabe nicht gleichzeitig gelten.
 
-Halte Prüfungen vom weiteren Lernen getrennt. Prüfe auf Klonen mit frischer
+Prüfe für jede B-Folge automatisch, welche Fakten, Regeln oder Prüffragen
+von A direkt oder indirekt erneut geübt werden. Weise solche Wiederholungen
+aus und trenne ihren Effekt vom Erhalt ohne Auffrischung. Bei den
+widerspruchsfreien Vergleichen bleibt die richtige Antwort auf A unverändert.
+
+Halte Prüfungen vom weiteren Lernen getrennt. Prüfe auf Kopien mit frischer
 Sitzung und zusätzlich mit bewusst fortgesetzter Sitzung. Unterscheide
 laufende Aktivität, kurzlebige Synapsenspuren, dauerhafte Parameter,
 Topologie, Optimierer und die Position im Lernplan. Kontrolliere durch
@@ -242,9 +261,10 @@ bestimmbar“ samt Nenner aus.
 Differenz im Kontrollzweig ohne dauerhaftes Lernen ab. Lege vorab einen
 B-Zweig als Hauptvergleich fest, vorzugsweise die ähnliche, widerspruchsfreie
 Folge. Ein positiver Wert spricht für relativ besseren Regelerhalt. Berichte
-beide Ausgangsniveaus, die Rohwerte und einen Vergleich auf Fällen, die für
-beide Leistungen an `CA` gelangen. Prüfe Boden- und Deckeneffekte sowie die
-Stabilität unter vergleichbarer Ausgangssicherheit. Fordere zusätzlich
+beide Ausgangsniveaus, die Rohwerte und zusätzlich den Vergleich für Fälle,
+die der Graph bei `CA` in beiden Aufgaben löste. Prüfe Boden- und
+Deckeneffekte sowie die Stabilität bei vergleichbaren Abständen zwischen
+richtiger und stärkster falscher Antwort vor B. Fordere zusätzlich
 erhaltenen Transfer auf neue Inhalte. Ein Vorteil, der nur dadurch entsteht,
 dass B kaum gelernt wird, genügt nicht.
 
@@ -284,7 +304,8 @@ vorheriger Test die Antwort in einer noch aktiven Spur hinterlassen hat.
    zeigt decodierbare Information. Erst ein kontrollierter Eingriff kann
    zeigen, ob diese Information die native Entscheidung beeinflusst.
 
-Zähle für jeden Eingriff j die Rückkehrquote `|L ∩ S_j| / |L|` und wie viele
+Sei `S_j` die Menge korrekter Fälle nach Eingriff j.
+Miss die Rückkehrquote `|L ∩ S_j| / |L|` und zähle, wie viele
 der an `CAB` richtigen Antworten dabei ausfallen. Vergleiche dieselben IDs
 mit der Scheinkontrolle. Veröffentliche keine nachträgliche Kombination der
 jeweils besten Hilfe pro Testfrage als erreichbare Gesamtleistung.
@@ -295,6 +316,8 @@ Das ist der Schlüsselversuch nach dokumentiertem Verlust. Lerne unter
 identischen Bedingungen erneut. Beginne alle Lernkurven bei null weiteren
 Beispielen. Verwende dieselbe Zielregel, eine identische Folge von
 Trainingsbeispielen, dasselbe Lernverfahren und dieselben Messzeitpunkte.
+Fixiere die Zeichenports vor dem Vergleich. Ein frisch initialisierter
+Graph kennt das gleiche Alphabet und erhält keine gelernten Gewichte.
 
 | Ausgangspunkt | Welche Erklärung wird geprüft? |
 | --- | --- |
@@ -307,8 +330,8 @@ A′ muss mit A in Schwierigkeit, Umfang und Ausgabeformat vergleichbar sein.
 Prüfe zusätzlich von denselben Zuständen aus das Lernen einer **neuen**
 gleich schwierigen Regel, die weder in A noch in A′ oder B vorkam. Erweitere
 dazu bei Bedarf den Satz möglicher Zuordnungen über die beiden Pilotwelten
-hinaus. Variiere über Starts, welche Regel zuerst gelernt
-wird. Ein Vorteil für jede beliebige Regel kann aus allgemeiner Vorübung
+hinaus. Variiere über Starts, welche Regel zuerst gelernt wird.
+Ein Vorteil für jede beliebige Regel kann aus allgemeiner Vorübung
 stammen. Besonders aussagekräftig ist ein zusätzlicher Vorteil für die
 frühere Regel gegenüber der neuen, der in der A′-Kontrolle ausbleibt.
 
@@ -320,13 +343,16 @@ frühere Regel gegenüber der neuen, der in der A′-Kontrolle ausbleibt.
   und einen mit ausschließlich neuen Beispielen derselben Regel. Halte
   Testfragen in beiden Zweigen zurück. Miss alte Fakten auf neuen Frageformen.
 - Lege pro Fähigkeit ein gemeinsames absolutes Ziel auf der Validierung und
-  die Zahl aufeinanderfolgender erfolgreicher Messpunkte fest. Dokumentiere
-  Restleistung bei null Beispielen. Prüfe den Lernzuwachs bei vergleichbarer
+  die Zahl aufeinanderfolgender erfolgreicher Messpunkte fest. Definiere
+  `T` als die Zahl der Lernbeispiele bis zum ersten Messpunkt der ersten
+  bestätigten Erfolgsserie. Dokumentiere die Restleistung bei null
+  Beispielen. Prüfe den Lernzuwachs bei vergleichbarer
   Anfangsleistung und den Abstand zum eigenen Stand vor B gesondert.
 - Berichte die Ersparnis `T_frisch − T_wieder` in Zielbeispielen und, wenn
   beide Zeiten beobachtet und `T_frisch > 0`, relativ zum Erstlernen.
-  Behalte Läufe, die das Ziel bis zum Zeitlimit verfehlen, als
-  rechtszensierte Beobachtungen in der Auswertung.
+  Behalte Läufe ohne bestätigte Erfolgsserie als rechtszensierte
+  Beobachtungen in der Auswertung. Zensiere am letzten Messpunkt, ab
+  dem sich eine vollständige Erfolgsserie noch beobachten ließ.
   Berichte Zielerreichung bis zum Budget und die mittlere auf diesen
   Horizont begrenzte Wartezeit. Vergleiche auch die Fläche der Lernkurven.
 - Bestätige das erreichte Niveau einmal auf einem zuvor unberührten Testteil.
