@@ -150,3 +150,49 @@ python3 -B docs/research/cell-interaction/delayed.py
 python3 -B docs/research/cell-interaction/run.py /tmp/new-cell-series
 python3 -B docs/research/cell-interaction/delayed.py /tmp/new-cell-series
 ~~~
+
+## Zwei nacheinander anliegende Ströme mit unterschiedlichem Vorzeichen
+
+Der [neue Beweis](https://github.com/SirGator/NERVA_Math/blob/0a234bc/docs/cell-update.md)
+liefert eine konkrete Einzelzelle, welche die beiden Diagonalen
+zweier Vorgeschichten und zweier Reize trennt. Gegenüber dem
+obigen Raster ändern sich sowohl die Parameter als auch die
+Reizbedingungen. Beide Zeitpunkte tragen jetzt immer ein Signal,
+zuerst positiv, danach negativ. Die frühere Prüfung mit abwesenden
+oder vorhandenen positiven Reizen bleibt eigenständig.
+
+Für `memory = 1`, `bias = 0` und `UpdateGate` mit r = 8, a = 8 und
+c = 6 ergeben die alten Aktivitäten 0,25 bzw. 0,75 mit den zweiten
+Strömen −1,25 bzw. −0,75 die vier Ausgaben 0,12942, −0,31763,
+−0,37723 und 0,00185. Die ordnungsgleichen Kombinationen ergeben
+positive, die beiden anderen negative Antworten.
+
+Anschließend startet die Zelle jeweils in Ruhe. Der erste Strom
+beträgt 0,25 oder 1, der zweite −1,25 oder −0,75. In dieser
+explorativen Prüfung schwanken beide unabhängig um bis zu 10 %
+in Schritten von 1 %. Das gibt 4 × 21 × 21 Einzelantworten je
+Einstellung. Die Trennlücke verwendet die ungünstigsten Werte aus
+allen vier Gruppen. Wir haben die Einstellungen aus der Rechnung
+abgeleitet und die Reize nach Sichtung der Theorie gewählt.
+
+| m | r | Kleinste gleichgeordnete Antwort | Größte andere Antwort | Trennlücke |
+|---:|---:|---:|---:|---:|
+|1|8|−0,10343|−0,15687|0,05344|
+|1|0,5|0,17170|0,78737|−0,61566|
+|1|0|0,17664|0,79167|−0,61503|
+|0|8|−0,67334|−0,36091|−0,31243|
+
+Die Schwelle −0,13 trennt sämtliche geprüften Fälle der ersten
+Einstellung. Null würde bei der Störung einige verfehlen. Auch
+eine Umkehr der Orientierung hilft in den drei Kontrollen nicht.
+Das Gitter belegt keine kontinuierliche Intervallschranke. Die
+Vorgabe der Parameter zeigt die Darstellbarkeit. Eine Aussage
+über die Erreichbarkeit während des Trainings erfordert einen
+eigenen Versuch.
+
+~~~sh
+cargo test --locked --release --example cell_interaction signed_currents -- --nocapture
+~~~
+
+CPU-Lauf einschließlich Teststart rund 1,6 ms, Prozess-RSS bis
+12.756 KiB. Der Test verwendet die normalen FP32-Zellübergänge.

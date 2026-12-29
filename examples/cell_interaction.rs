@@ -257,3 +257,49 @@ fn whole_intervals_must_separate_even_when_nominal_values_do() {
     assert_eq!(separation(base, base), [1., -1.]);
     assert!(separation([0., 0., 0., 1.], [1., 0.2, 0.2, 1.])[0] < 0.);
 }
+
+/// Constructive witness from NERVA.Dynamics.CellUpdate, then produce both
+/// prior activities from rest. Both choices are present at each step.
+#[test]
+fn signed_currents_make_both_terms_of_the_update_rule_functional() {
+    let params = |memory, recurrent| ContinuousParams {
+        memory,
+        gate: Some(UpdateGate {
+            recurrent,
+            input: 8.,
+            bias: 6.,
+        }),
+        ..Default::default()
+    };
+    let p = params(1., 8.);
+    let fixed = [(0.25, -1.25), (0.75, -1.25), (0.25, -0.75), (0.75, -0.75)]
+        .map(|(x, z)| f64::from(p.forward(x, z).output));
+    assert!(fixed[0].min(fixed[3]) > 0. && fixed[1].max(fixed[2]) < 0.);
+    println!("fixed {fixed:.8?}");
+    for (m, r) in [(1., 8.), (1., 0.5), (1., 0.), (0., 8.)] {
+        let p = params(m, r);
+        let mut low = [f64::INFINITY; 4];
+        let mut high = [f64::NEG_INFINITY; 4];
+        for i in 90..=110 {
+            for j in 90..=110 {
+                for (k, (a, b)) in [(0.25, -1.25), (1., -1.25), (0.25, -0.75), (1., -0.75)]
+                    .into_iter()
+                    .enumerate()
+                {
+                    let x = p.forward(0., a * (i as f32 / 100.)).output;
+                    let y = f64::from(p.forward(x, b * (j as f32 / 100.)).output);
+                    assert!(y.is_finite() && y.abs() <= 1.);
+                    low[k] = low[k].min(y);
+                    high[k] = high[k].max(y);
+                }
+            }
+        }
+        let gap = separation(low, high);
+        println!("m={m} r={r} min={low:.8?} max={high:.8?} gap={gap:.8?}");
+        if m == 1. && r == 8. {
+            assert!(gap[0] > 0.05);
+        } else {
+            assert!(gap.into_iter().all(|v| v < 0.));
+        }
+    }
+}
