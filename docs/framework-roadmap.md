@@ -421,6 +421,16 @@ beschreiben Mindestgröße und Budgeterhalt unter diesen Strukturregeln.
 Die Grenzen gelten für den jeweiligen Graphen. Optimiererspeicher,
 Aktivierungen und die Rückwärtsrechnung sind separat zu messen.
 
+Die [Vokabulargrenze](https://github.com/SirGator/NERVA_Math/blob/1931891da05c7359888c7bfd9d2846625581e929/Token/Scaling/VocabularyBudget.lean)
+gibt an, wie viele Tokenpaare im Startgraphen Platz haben. Die Option
+[`--fit-merges`](https://github.com/SirGator/Nerva-Token/blob/c6697cb679f1ed87dd04c0ed5771c4cd8badac1f/examples/train_neural.rs)
+begrenzt die BPE-Schritte und erhält das Grundalphabet. Im
+[Vergleich mit beiden Budgetgrenzen](https://github.com/SirGator/Nerva-Token/blob/c6697cb679f1ed87dd04c0ed5771c4cd8badac1f/docs/benchmarks/direct-budget.md)
+löst der Graph mit individuellem Zellbias über fünf Starts 307 von
+320 Verbpaaren, der größere Graph mit gemeinsamem Bias kein Paar.
+Bei englischer Prosa bleibt der Vergleich nach den vorab festgelegten
+Kriterien offen.
+
 `calibrate_continuous_backbone` leitet die Eingabeskala aus der gewünschten
 externen Maximalamplitude ab. Die Methode skaliert die Gewichte anhand der
 analytischen Gain-Schranke und misst die Readout-Skala auf Kalibrierungstokens.
