@@ -4,6 +4,8 @@
 
 use super::{gated::UpdateGate, stochastic::AdditiveNoise};
 
+mod drift;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[cfg_attr(feature = "checkpoint", derive(serde::Serialize, serde::Deserialize))]
 pub enum Activation {

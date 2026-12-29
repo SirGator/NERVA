@@ -59,3 +59,35 @@ erfordert eigene Trainingsläufe.
 RUST_TEST_THREADS=1 cargo test --release --locked --test cuda_activity \
   --features cuda,training,tensor -- --ignored --nocapture
 ~~~
+
+## Änderungen des langsamen Beitrags während des Trainings
+
+Die [gemeinsame Zelle](../../src/core/continuous/drift.rs) bietet mit
+`SlowState::drift_bound` und `SlowState::limit_drift` eine optionale
+Begrenzung des Parameterschritts. Grundlage ist die [in Lean geprüfte
+Schranke](https://github.com/SirGator/NERVA_Math/blob/fa3e172/docs/slow-drift.md)
+für identische Stromfolgen und Ruhestart. Die Größe ist normiert auf
+eine gemeinsame Betragsgrenze der Eingangsströme. Ihre Berechnung
+benötigt weder eine Folge von Referenzzuständen noch die Trainingsziele.
+
+Das Verfahren prüft zuerst den ganzen vorgeschlagenen Schritt. Falls er
+die Schranke überschreitet, halbiert es die drei Änderungen gemeinsam.
+Jede Prüfung bezieht sich auf die tatsächlich gerundeten Koeffizienten.
+Der Vergleich erfolgt in `f64`. Bei Retention eins ist die unendliche
+geometrische Summe undefiniert. Daher muss die bisherige Retention
+unter eins liegen und es wird kein Endwert eins akzeptiert.
+Die Verbindungsgewichte und die kurzzeitigen synaptischen Zustände
+bleiben von dieser Funktion unberührt. Individuelle Retentionsversätze
+müssten separat berücksichtigt werden.
+
+Der [Test](../../src/core/continuous/drift.rs) führt 150 Kombinationen
+von Retentionen und Grenzen über jeweils 2.048 Schritte mit identischen
+Strömen aus. Außerdem prüft er Änderungen mit gleichem Produkt aus
+Eingangsverstärkung und Kopplung, benachbarte Maschinenzahlen,
+Extremwerte und unzulässige Eingaben. Die Anwendung im Optimierer
+ist eine gesonderte Entscheidung. Auswirkungen auf den gesamten Graphen
+und die Qualität der Antworten sind empirische Fragen.
+
+~~~sh
+cargo test --release --locked --lib core::continuous
+~~~
