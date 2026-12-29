@@ -62,3 +62,7 @@ required-features = ["tensor"]
 [[example]]
 name = "local_circuit"
 required-features = ["development"]
+
+[[example]]
+name = "cell_learning"
+required-features = ["training"]
