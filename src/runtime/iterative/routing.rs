@@ -98,6 +98,29 @@ impl Default for RoutingConfig {
     }
 }
 
+/// One presynaptic sigmoid, optionally cut off below a fixed threshold.
+/// This has no access to the target, other edges, or a trainable budget.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FixedSourceGate {
+    bias: f32,
+    gain: f32,
+    threshold: f32,
+}
+
+impl FixedSourceGate {
+    /// Bias, gain and lower gate threshold, in device parameter order.
+    pub fn coefficients(self) -> [f32; 3] {
+        [self.bias, self.gain, self.threshold]
+    }
+
+    /// Keep equality, matching [`EdgeTable::gates`]. The derivative for a
+    /// fixed selection uses the retained branch at equality.
+    pub fn gate(self, output: f32) -> f32 {
+        let gate = logistic(self.bias + self.gain * output);
+        if gate < self.threshold { 0.0 } else { gate }
+    }
+}
+
 impl RoutingConfig {
     /// Continuous gates from the presynaptic output.
     pub fn soft(gate_bias: f32, gate_gain: f32) -> Self {
@@ -115,6 +138,19 @@ impl RoutingConfig {
         let (bias, gain) = (self.gate_bias, self.gate_gain);
         (bias.is_finite() && gain.is_finite() && self == Self::soft(bias, gain))
             .then_some((bias, gain))
+    }
+
+    /// Extract only the fixed source rule shared by continuous recording,
+    /// its adjoint and local training. Callers must also exclude gate edges.
+    pub fn fixed_source_gate(self) -> Option<FixedSourceGate> {
+        let (bias, gain) = (self.gate_bias, self.gate_gain);
+        let threshold = self.sparsity_threshold;
+        if self.validate().is_err()
+            || !(self == Self::soft(bias, gain) || self == Self::sparse(bias, gain, threshold))
+        {
+            return None;
+        }
+        Some(FixedSourceGate { bias, gain, threshold })
     }
 
     /// Soft gates with a hard contribution threshold.
@@ -1176,6 +1212,29 @@ mod tests {
             r.with_incoming_budget(std::num::NonZeroUsize::new(1).unwrap()),
         ] {
             assert!(other.soft_source_parameters().is_none());
+        }
+    }
+
+    #[test]
+    fn fixed_source_cutoff_retains_equality_and_rejects_contextual_routing() {
+        let r = RoutingConfig::sparse(0., 0.5, 0.5);
+        let gate = r.fixed_source_gate().unwrap();
+        assert_eq!(gate.coefficients(), [0., 0.5, 0.5]);
+        assert_eq!(gate.gate(0.), 0.5);
+        assert_eq!(gate.gate(-0.2), 0.);
+        assert_eq!(gate.gate(0.2), logistic(0.1));
+        let soft = RoutingConfig::soft(0., 0.5).fixed_source_gate().unwrap();
+        assert_eq!(soft.gate(-0.2), logistic(-0.1));
+        for other in [
+            RoutingConfig::default(),
+            RoutingConfig::adaptive(0., 0.5, 0.),
+            RoutingConfig::sparse(0., 0.5, f32::NAN),
+            RoutingConfig::sparse(0., 0.5, 1.5),
+            RoutingConfig::soft(0., f32::INFINITY),
+            r.with_incoming_budget(std::num::NonZeroUsize::new(1).unwrap()),
+            RoutingConfig { adaptive_gain: 1., ..r },
+        ] {
+            assert!(other.fixed_source_gate().is_none());
         }
     }
 

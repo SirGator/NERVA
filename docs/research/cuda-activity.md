@@ -10,13 +10,20 @@ Zellen. Auf dem Host bleiben der ursprüngliche Graph und sein laufender
 Zustand unverändert.
 
 Unterstützt werden FP32-Kanten mit erregendem oder hemmendem Vorzeichen,
-Tanh, weiches Routing mit festem Bias b und Faktor g sowie unmittelbare
+Tanh, Routing mit festem Bias b und Faktor g sowie unmittelbare
 aktivitätsabhängige Freigaben ohne zusätzliche Schreibdämpfung.
 Die Übertragung einer Quelle ist x · sigmoid(b + g x). Im Rückwärtslauf
 ist ihre Ableitung σ · (1 + g x (1 − σ)) mit σ = sigmoid(b + g x).
-Die Parameter b und g kommen aus `RoutingConfig::soft` und bleiben
-während des Lernens konstant. Schwellen, zielabhängige Faktoren und
-eine Obergrenze aktiver Kanten je Ziel werden hier abgelehnt. Die Berechnung verwendet
+Bei `RoutingConfig::sparse` setzt der gemeinsame Quellfilter die
+Übertragung für σ unterhalb der festen Schwelle auf null. Auf diesem
+Zweig entfallen die Beiträge der Übertragung zu den Ableitungen nach
+Quelle, Gewicht und Spur. Bei Gleichheit bleibt die Übertragung aktiv.
+Genau am Umschaltpunkt wird die Ableitung des gewählten Zweigs genutzt.
+Die nackte Zellaktivität steuert weiterhin die Schreibereignisse.
+Die Oja-Regel nutzt dagegen die tatsächlich übertragene Stärke.
+`RoutingConfig::soft` entspricht der Schwelle null. Zielabhängige
+Faktoren und eine Obergrenze aktiver Kanten je Ziel bleiben ausgeschlossen.
+Die Berechnung verwendet
 den [gemeinsamen CUDA-Backendcode](../../src/compute/cuda.rs) mit
 [den Aktivitätskernen](../../src/compute/cuda/activity.cu).
 Lernziel, Auswahl der Beobachtungszellen und Optimierung liegen beim
@@ -96,12 +103,13 @@ entfällt der Rückgriff auf frühere Zeilen der Trainingsaufzeichnung.
 
 Der [Stream](../../src/compute/cuda/activity/stream.rs) belegt für
 N Neuronen, E Kanten und V beobachtete Zellen dauerhaft
-4 · (10 N + 6 E + V + 19) Bytes in Gerätearrays. Darin enthalten sind
+4 · (10 N + 6 E + V + 20) Bytes in Gerätearrays. Darin enthalten sind
 auch die Graphindizes, Parameter und Arbeitsfelder. Treiberkontext,
 Programmcode, reservierte Allokatorblöcke und CPU-Speicher sind
 ausgenommen. Die Laufzeit behält keine Liste der Eingaben oder Ausgaben.
 
-Auf dem Testgraphen mit vier Ausgaben sind das 420 Bytes einschließlich der beiden Routingwerte. Im
+Auf dem Testgraphen mit vier Ausgaben sind das 424 Bytes
+einschließlich der drei Routingwerte. Im
 4.096-Schritte-Vergleich stimmen die Aktivitätsvektoren der
 Trainingstrajektorie und des Live-Pfads auf derselben GPU exakt
 überein. Nach Neustart liefert ein Durchlauf ohne Zwischenablesungen
@@ -275,3 +283,24 @@ Aktivitätszeile. Die vom Aufrufer geführten Eingabereize und
 Freisetzungszustände sind bei einer Wiederherstellung ebenfalls auf
 diesen Takt zu setzen. Die Punkte sind flüchtige Zustände für Messungen
 innerhalb eines Prozesses.
+
+## Numerische Prüfung der Übertragungsschwelle
+
+Der [Test](../../tests/cuda_activity.rs) berechnet für alle 15
+Parameter des kleinen Graphen zentrale Differenzen in FP64 bei
+festen Freigabezeitpunkten. In 88 Schritten mit b = 0, g = 0,5
+und Schwelle 0,52 beträgt der größte absolute Abstand zur
+FP32-Ableitung 0,00001634 bei einer Ableitung von rund 2,919.
+Die ungestörten Zustände von CPU und GPU weichen in diesem Lauf
+um maximal 0,00000012 voneinander ab.
+
+Um den Einfluss der fortlaufenden Rundung zu messen, addiert eine
+zweite Rechnung den pro Schritt beobachteten Zustandsfehler auf
+beiden Seiten der Differenz als dieselbe Konstante. Nur der
+ungestörte Verlauf legt diese Korrekturen fest. Damit sinkt der
+maximale Abstand auf 0,00000206. Der unkorrigierte Vergleich
+bleibt mit kombinierter absoluter und relativer Grenze von jeweils
+0,00001 erhalten. Der Vergleich am aufgezeichneten Verlauf und
+alle ursprünglichen weichen Varianten behalten die absolute Grenze
+0,00001. Eine abweichende Wahl am Umschaltpunkt kann in anderen
+Netzen größere Abweichungen erzeugen.

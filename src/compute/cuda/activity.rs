@@ -308,7 +308,7 @@ impl<'a> CudaActivityInput<'a> {
 }
 
 impl CudaCompute {
-    /// Record a batch from rest for soft routing, tanh cells and local
+    /// Record a batch from rest for fixed source routing, tanh cells and local
     /// activity-triggered writes. No dense graph or learned projection.
     pub fn record_activity(
         &self,
@@ -370,11 +370,11 @@ impl CudaCompute {
         let p = lane
             .continuous_params()
             .ok_or_else(|| invalid("activity recording requires continuous cells"))?;
-        let (bias, gain) = lane
+        let delivery = lane
             .config()
             .routing
-            .soft_source_parameters()
-            .ok_or_else(|| invalid("activity recording requires plain soft source routing"))?;
+            .fixed_source_gate()
+            .ok_or_else(|| invalid("activity recording requires a fixed source sigmoid or cutoff"))?;
         if p.activation != Activation::Tanh
             || p.gate.is_some()
             || p.noise.is_some()
@@ -391,7 +391,7 @@ impl CudaCompute {
             || !(0.0..=1.0).contains(&spec.write_scale)
         {
             return Err(invalid(
-                "expected plain tanh cells, FP32 amplitude edges, soft routing and immediate gated writes",
+                "expected plain tanh cells, FP32 amplitude edges, fixed source routing and immediate gated writes",
             ));
         }
         let [retention, threshold, fraction] = spec
@@ -406,8 +406,8 @@ impl CudaCompute {
             spec.write_scale,
         ];
         params.extend(spec.gate.coefficients());
-        // p[9..11] is shared by delivery, its source derivative and Oja.
-        params.extend([bias, gain]);
+        // p[9..12] is shared by delivery, its source derivative and Oja.
+        params.extend(delivery.coefficients());
         for (base, offsets) in [
             (p.bias, lane.continuous_bias_offsets()),
             (p.memory, lane.continuous_memory_offsets()),

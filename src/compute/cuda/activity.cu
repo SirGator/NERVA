@@ -19,10 +19,11 @@ struct Shape {
     }
 };
 __device__ float logistic(float x) { return 1.0f / (1.0f + expf(-x)); }
-// The cell biases and memory coefficients follow eleven shared values.
-constexpr unsigned cells = 11;
+// The cell biases and memory coefficients follow twelve shared values.
+constexpr unsigned cells = 12;
 __device__ float delivery(const float *p, float x) {
-    return logistic(p[9] + p[10] * x);
+    const float gate = logistic(p[9] + p[10] * x);
+    return gate < p[11] ? 0.f : gate;
 }
 __device__ float gain(const float *p, float e, float z) {
     return logistic(p[5] + p[6]*fabsf(e) + p[7]*fabsf(z) + p[8]*e*z);
@@ -271,6 +272,8 @@ extern "C" __global__ void nerva_activity_reverse_source(
             float term = 0.f;
             if (q+g.lane < end) {
                 const unsigned k = outgoing[q+g.lane], e = b*d.m+k;
+                // On an excluded branch the delivered signal and its
+                // derivatives are zero. Local trace updates stay independent.
                 const float delta = adj[d.row(t,b*d.n+dst[k])] * gate;
                 const float z = 1.f + trace[d.edge(t-1,e)];
                 dw[e] += delta*sign[k]*z*x;

@@ -229,7 +229,9 @@ fn cuda_activity_trajectory_and_adjoint_match_the_live_lane() -> Result<()> {
 #[ignore = "requires NVIDIA driver and NVRTC"]
 fn cuda_activity_uses_the_graphs_fixed_source_gain_and_offset() -> Result<()> {
     check_adjoint(RoutingConfig::soft(-0.4, 5.))?;
-    check_adjoint(RoutingConfig::soft(0.7, -1.5))
+    check_adjoint(RoutingConfig::soft(0.7, -1.5))?;
+    check_adjoint(RoutingConfig::sparse(0., 0.5, 0.52))?;
+    check_adjoint(RoutingConfig::sparse(-0.4, -1.5, 0.41))
 }
 
 /// Evaluate the tiny fixture in f64 on the exact branch of the live CPU
@@ -242,6 +244,7 @@ fn branch_loss(
     routing: RoutingConfig,
     origins: &[u32],
     seeds: &[f32],
+    mut correct: impl FnMut(usize, f64) -> f64,
 ) -> f64 {
     let count = spec.drives.len() / spec.periods;
     let logistic = |v: f64| 1. / (1. + (-v).exp());
@@ -259,7 +262,9 @@ fn branch_loss(
                 let x = prev[i];
                 let gate =
                     logistic(f64::from(routing.gate_bias) + f64::from(routing.gate_gain) * x);
-                next[j] += sign(i) * weights[k] * gate * x * (1. + traces[k]);
+                if gate >= f64::from(routing.sparsity_threshold) {
+                    next[j] += sign(i) * weights[k] * gate * x * (1. + traces[k]);
+                }
             }
             for j in 0..4 {
                 if seq[t / spec.ticks_per_period] == Some(IDS[j]) {
@@ -268,6 +273,7 @@ fn branch_loss(
                 next[j] =
                     (next[j] + weights[7 + j] + (f64::from(0.3f32) + weights[11 + j]) * prev[j])
                         .tanh();
+                next[j] = correct(((t + 1) * count + b) * 4 + j, next[j]);
             }
             for (k, (i, j)) in EDGES.into_iter().enumerate() {
                 let from = origins[(t * count + b) * 4 + i];
@@ -313,7 +319,8 @@ fn check_adjoint(routing: RoutingConfig) -> Result<()> {
         };
         let tape = device.record_activity(&lane, spec)?;
         let cpu = reference(&VALUES, spec, routing)?;
-        let state_err = error(&tape.states()?, &cpu.states);
+        let states = tape.states()?;
+        let state_err = error(&states, &cpu.states);
         let trace_err = error(&tape.terminal_traces()?, &cpu.terminal);
         assert!(
             state_err < 2e-6 && trace_err < 2e-6,
@@ -343,15 +350,42 @@ fn check_adjoint(routing: RoutingConfig) -> Result<()> {
         };
         let mut max_error = None;
         let mut branch_error = 0f64;
-        let evaluate = |w| branch_loss(w, spec, routing, &cpu.origins, &seeds);
         let base = VALUES.map(f64::from);
-        assert!((evaluate(base) - loss(&cpu)).abs() < 2e-6);
+        let raw = |w| branch_loss(w, spec, routing, &cpu.origins, &seeds, |_, v| v);
+        assert!((raw(base) - loss(&cpu)).abs() < 2e-6);
+        // Long trajectories with a cutoff can magnify the difference between
+        // a real-valued rollout and the states actually differentiated. Record
+        // each FP32 rounding residual only on the unperturbed trajectory.
+        // Adding the SAME constants on both sides preserves the derivatives.
+        let mut correction = vec![0.; states.len()];
+        if routing.sparsity_threshold > 0. {
+            branch_loss(base, spec, routing, &cpu.origins, &seeds, |i, v| {
+                let recorded = f64::from(states[i]);
+                correction[i] = recorded - v;
+                recorded
+            });
+            assert!(correction.iter().all(|v| v.abs() < 2e-6));
+        }
+        let evaluate = |w| {
+            branch_loss(w, spec, routing, &cpu.origins, &seeds, |i, v| {
+                v + correction[i]
+            })
+        };
+        let mut raw_error = 0f64;
         for i in 0..VALUES.len() {
             let (mut high, mut low) = (base, base);
             high[i] += 1e-6;
             low[i] -= 1e-6;
             let central = (evaluate(high) - evaluate(low)) / (high[i] - low[i]);
             let delta = (central - f64::from(gradient[i])).abs();
+            let raw_fd = (raw(high) - raw(low)) / (high[i] - low[i]);
+            let discrepancy = (raw_fd - f64::from(gradient[i])).abs();
+            raw_error = raw_error.max(discrepancy);
+            assert!(
+                discrepancy < 1e-5 * (1. + raw_fd.abs()),
+                "raw parameter {i}: {raw_fd} vs {}",
+                gradient[i]
+            );
             assert!(
                 delta < 1e-5,
                 "parameter {i} on fixed branch, grad={} vs {central}",
@@ -388,7 +422,7 @@ fn check_adjoint(routing: RoutingConfig) -> Result<()> {
         }
         let live = max_error.map_or("n/a".to_string(), |v| format!("{v:.7}"));
         println!(
-            "ticks={} states={state_err:.8} traces={trace_err:.8} live_fd={live} branch_fd={branch_error:.9}",
+            "ticks={} states={state_err:.8} traces={trace_err:.8} live_fd={live} branch_fd={branch_error:.9} raw_fd={raw_error:.9}",
             events * period
         );
     }
@@ -432,7 +466,7 @@ fn cuda_activity_stream_matches_full_recording_after_silence_reobservation_and_r
     let payload = live.device_bytes();
     assert_eq!(
         payload,
-        4 * (10 * IDS.len() + 6 * EDGES.len() + spec.observe.len() + 19)
+        4 * (10 * IDS.len() + 6 * EDGES.len() + spec.observe.len() + 20)
     );
     for repeat in 0..2 {
         assert_eq!(live.ticks(), 0);
@@ -524,6 +558,7 @@ fn cuda_activity_uses_one_trajectory_for_both_local_and_global_learning() -> Res
         (Some(1), RoutingConfig::soft(0., 0.5)),
         (Some(0), RoutingConfig::soft(-0.4, 5.)),
         (Some(1), RoutingConfig::soft(0.7, -1.5)),
+        (None, RoutingConfig::sparse(0., 0.5, 0.52)),
     ] {
         let lane = routed(&VALUES, frozen, EDGES, routing)?;
         assert!(
@@ -550,7 +585,14 @@ fn cuda_activity_uses_one_trajectory_for_both_local_and_global_learning() -> Res
                         .edges()
                         .sources()
                         .iter()
-                        .map(|&i| logistic(routing.gate_bias + routing.gate_gain * x[i as usize]))
+                        .map(|&i| {
+                            let g = logistic(routing.gate_bias + routing.gate_gain * x[i as usize]);
+                            if g < routing.sparsity_threshold {
+                                0.
+                            } else {
+                                g
+                            }
+                        })
                         .collect(),
                     delivered: vec![],
                 });
