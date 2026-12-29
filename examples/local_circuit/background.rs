@@ -3,6 +3,8 @@
 use super::*;
 #[path = "eligibility.rs"]
 pub(crate) mod eligibility;
+#[path = "timing.rs"]
+pub(crate) mod timing;
 use nerva::development::{ActivityLevels, LevelStatistic};
 
 const WARM: usize = 32; // disjoint pairs, two observations per pair
@@ -60,6 +62,7 @@ const FREQ: [(u64, u64); 7] = [(8, 8), (2, 2), (14, 14), (2, 14), (1, 1), (15, 1
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Schedule {
+    timing: Option<timing::Timing>,
     plan: Option<eligibility::Plan>,
     policy: Policy,
     sliding: bool,
@@ -69,6 +72,7 @@ struct Schedule {
 impl Schedule {
     fn original(policy: Policy) -> Self {
         Self {
+            timing: None,
             plan: None,
             policy,
             sliding: false,
@@ -78,6 +82,7 @@ impl Schedule {
 
     fn frequency(sliding: bool, window: usize) -> Self {
         Self {
+            timing: None,
             plan: None,
             policy: Policy::Selective,
             sliding,
@@ -86,6 +91,9 @@ impl Schedule {
     }
 
     fn name(self) -> String {
+        if let Some(t) = self.timing {
+            return t.name();
+        }
         if let Some(plan) = self.plan {
             return plan.label(self.window);
         }
@@ -156,10 +164,12 @@ fn practice(
     let mut evidence = [PairingEvidence::default(); N];
     let mut hits = vec![];
     let mut expected = vec![];
-    let graph = grow_until_end(
+    let mut pending = Vec::new();
+    let timing = schedule.timing.unwrap_or_default();
+    let graph = develop(
         build_trial(s, [1.; 2])?,
         s,
-        0.1,
+        |n| timing.rate(n),
         None,
         2 * schedule.window,
         |lane, _| {
@@ -245,9 +255,10 @@ fn practice(
                     count.gaps += age;
                     count.singles += usize::from(current.side[0] != current.side[1]);
                     for x in [first, &current] {
-                        let estimate = history.estimate(&x.input, 8., 0.01)?;
-                        for (e, v) in evidence.iter_mut().zip(x.event.source) {
-                            e.observe(v, estimate, 0.5)?;
+                        if timing.current {
+                            pending.push(*x);
+                        } else {
+                            timing::record(&mut evidence, &history, x)?;
                         }
                         next.observe(&x.input, x.event.response)?;
                     }
@@ -256,6 +267,9 @@ fn practice(
                         previous.update();
                         audit.update();
                         history = std::mem::take(&mut next);
+                        for observed in pending.drain(..) {
+                            timing::record(&mut evidence, &history, &observed)?;
+                        }
                         update = Some(std::mem::replace(
                             &mut evidence,
                             [PairingEvidence::default(); N],

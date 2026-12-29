@@ -65,3 +65,7 @@ OPENBLAS_NUM_THREADS=1 python3 -B docs/research/local-circuit/lags.py /tmp/new-l
 Die Simulationen für [Auswahl](local-circuit/lags-development)
 und [Bestätigung](local-circuit/lags-confirmation) benötigten
 104,14 bzw. 194,78 s mit 12.992 bzw. 32.748 KiB maximalem RSS.
+
+Die [Folgeprüfung zur Zeitlage und Lernrate](local-timing.md)
+behält dieselben Paarungen und trennt die Antwortschätzung von
+der Stärke der späteren Korrektur.

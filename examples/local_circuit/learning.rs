@@ -124,18 +124,29 @@ fn grow(
 }
 
 fn grow_until_end(
-    mut lane: IterativeExecution,
+    lane: IterativeExecution,
     s: &[Source; N],
     rate: f32,
+    schedule: Option<&[Contact]>,
+    samples: usize,
+    observe: impl FnMut(&mut IterativeExecution, usize) -> Result<Option<[PairingEvidence; N]>>,
+) -> Result<Learned> {
+    develop(lane, s, |_| rate, schedule, samples, observe)
+}
+
+fn develop(
+    mut lane: IterativeExecution,
+    s: &[Source; N],
+    rate: impl Fn(usize) -> f32,
     schedule: Option<&[Contact]>,
     samples: usize,
     mut observe: impl FnMut(&mut IterativeExecution, usize) -> Result<Option<[PairingEvidence; N]>>,
 ) -> Result<Learned> {
     let initial_edges = lane.network().synapse_count();
-    let rule = PairingRule::new(samples, 0.01, 1e-6, rate, Weight::new(4.)?)?;
     let mut contacts: Vec<Contact> = vec![];
     let mut occupied = [false; N];
     for completed in 0.. {
+        let rule = PairingRule::new(samples, 0.01, 1e-6, rate(completed), Weight::new(4.)?)?;
         if completed == 0
             && let Some(entries) = schedule
         {
