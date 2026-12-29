@@ -21,6 +21,7 @@ pub use stream::{CudaActivityPoint, CudaActivityStream, CudaActivityStreamConfig
 pub(super) struct Kernels {
     row_threads: Option<u32>,
     row_lanes: Option<u32>,
+    interleave: bool,
     indices: Option<Arc<std::sync::Mutex<IndexCache>>>,
     stream_cells: CudaFunction,
     stream_writes: CudaFunction,
@@ -34,6 +35,15 @@ pub(super) struct Kernels {
 }
 
 impl CudaCompute {
+    /// Store the independent edge states of 32 recordings next to each other.
+    /// One warp walks a single CSR row across its samples in the same order.
+    /// Other batch sizes, explicit row launch overrides and streaming keep
+    /// their original implementation. This only changes tape execution.
+    pub fn with_activity_interleaved_edges(mut self) -> Self {
+        self.activity.interleave = true;
+        self
+    }
+
     /// Override the CUDA block size of single-writer activity row kernels.
     /// Clones may use different layouts on the same stream. Edge kernels and
     /// the order of every row's accumulation are independent of this choice.
@@ -106,6 +116,7 @@ impl Kernels {
         Ok(Self {
             row_threads: None,
             row_lanes: None,
+            interleave: false,
             indices: None,
             stream_cells: kernel("nerva_activity_stream_cells")?,
             stream_writes: kernel("nerva_activity_stream_writes")?,

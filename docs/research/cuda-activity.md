@@ -404,3 +404,40 @@ folgen einem eigenen Rechenweg.
 
 Die [Erweiterung um den langsamen Zustand](cuda-slow-cell.md)
 prüft das Zusammenspiel mit den bereits vorhandenen Zellfunktionen.
+
+## Gemeinsam verarbeitete Synapsen in 32 unabhängigen Folgen
+
+`CudaCompute::with_activity_interleaved_edges()` aktiviert für eine
+Trainingsaufzeichnung aus genau 32 Folgen eine alternative Anordnung
+der temporären Kantenwerte. `CudaActivityTape::interleaved_edges()`
+zeigt an, ob sie verwendet wurde. Bei jeder anderen Anzahl oder einer
+expliziten Wahl der Threads je Block beziehungsweise je Neuron gilt
+die bisherige Anordnung. Ein Inferenzstrom bleibt unverändert.
+
+Für Folge `b` und Kante `k` wechselt der Index von `b * E + k`
+zu `32 * k + b`. Dieser Index gilt auch in der Wiederholung eines
+Zeitblocks, bei der Ableitung nach der Synapsenspur und für die
+Gewichtsgradienten. Der Speicherbedarf dieser Gerätefelder bleibt
+gleich. Je 32 Threads verarbeiten die gleiche Zeile der Adjazenzliste
+in unterschiedlichen Folgen. Jeder Thread summiert die Produkte
+seines Neurons in ursprünglicher Reihenfolge. Die Aufzeichnung der
+Neuronenzustände und der lokalen Oja-Beiträge behält ihr Layout.
+
+Bei der Abfrage der letzten Spuren erzeugt die CPU vorübergehend
+eine zweite Kopie in der öffentlichen Reihenfolge Folge, Kante.
+Die Gradienten summiert sie direkt aus den benachbarten Werten in
+der bisherigen Reihenfolge und an denselben Gruppengrenzen. Die
+Schnittstellen der Modelle brauchen keine Layoutkenntnis.
+
+Der Test `cuda_activity_edge_interleaving_preserves_sample_order_and_group_boundaries`
+vergleicht 31, 32 und 33 Folgen mit vier Kombinationen der beiden
+optionalen Zellmechanismen. Für gemischte Präfixlängen und getrennte
+Gradientengruppen stimmen die Bits der Zellzustände, Freigaben,
+Endspuren, Ausgaben, lokal aktualisierten Gewichte und sämtlicher
+Ableitungen mit der Referenz überein. Das prüft die gewählten
+Beispielgraphen auf einer RTX 3060.
+
+~~~sh
+cargo test --locked --release --test cuda_activity --features cuda,training,tensor \
+  -- --ignored --test-threads=1
+~~~

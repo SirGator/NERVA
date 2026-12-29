@@ -2,7 +2,21 @@ use super::{ComputeError, CudaActivityGradient, CudaActivityTape, GATED, SLOW, f
 use cudarc::driver::{LaunchConfig, PushKernelArg};
 
 impl CudaActivityTape<'_> {
+    /// One warp per neuron for a complete group of independent samples.
+    /// No padding, no changes to any public sample order.
+    pub fn interleaved_edges(&self) -> bool {
+        let k = &self.backend.activity;
+        self.shape.batch == 32 && k.interleave && k.row_threads.is_none() && k.row_lanes.is_none()
+    }
+
     fn cells(&self) -> LaunchConfig {
+        if self.interleaved_edges() {
+            return LaunchConfig {
+                block_dim: (1, 128, 1),
+                grid_dim: ((self.shape.n as u32).div_ceil(4), 1, 1),
+                shared_mem_bytes: 0,
+            };
+        }
         self.backend.activity.rows(
             (self.shape.batch * self.shape.n) as u32,
             (self.shape.batch * self.shape.m) as u32,
@@ -57,14 +71,26 @@ impl CudaActivityTape<'_> {
         let s = self.shape;
         let width = s.m * s.batch;
         let offset = (s.tick / s.stride + s.tick % s.stride) as usize * width;
-        self.backend
+        let values = self
+            .backend
             .stream
             .clone_dtoh(&self.traces.slice(offset..offset + width))
-            .map_err(|e| failure("activity trace download", e))
+            .map_err(|e| failure("activity trace download", e))?;
+        if !self.interleaved_edges() {
+            return Ok(values);
+        }
+        let mut output = vec![0.; width];
+        for (k, edge) in values.chunks_exact(s.batch).enumerate() {
+            for (b, &trace) in edge.iter().enumerate() {
+                output[b * s.m + k] = trace;
+            }
+        }
+        Ok(output)
     }
 
     fn writes(&mut self, first: u32, end: u32) -> Result<(), ComputeError> {
         let grid = self.edges();
+        let interleave = u32::from(self.interleaved_edges());
         let mut call = self
             .backend
             .stream
@@ -78,7 +104,8 @@ impl CudaActivityTape<'_> {
             .arg(&self.origins)
             .arg(&mut self.traces)
             .arg(&first)
-            .arg(&end);
+            .arg(&end)
+            .arg(&interleave);
         // SAFETY: Each edge of a sample has a unique slot at each tick
         // inside this block. Only completed cell rows and origins are read.
         unsafe { call.launch(grid) }.map_err(|e| failure("activity writes", e))?;
@@ -89,6 +116,7 @@ impl CudaActivityTape<'_> {
         let stream = &self.backend.stream;
         let s = self.shape;
         let grid = self.cells();
+        let interleave = u32::from(self.interleaved_edges());
         let n = s.batch * s.n;
         let staging = |e| failure("activity recording buffers", e);
         let inputs = stream.clone_htod(drives).map_err(staging)?;
@@ -116,7 +144,8 @@ impl CudaActivityTape<'_> {
                 .arg(&self.graph.cell_flags)
                 .arg(&mut self.currents)
                 .arg(&mut self.slow)
-                .arg(&tick);
+                .arg(&tick)
+                .arg(&interleave);
             // SAFETY: Each row reads the preceding time slice and owns the
             // next one. Ports are distinct, and input and graph indices were
             // checked before upload. All launches use the same stream.
@@ -194,6 +223,7 @@ impl CudaActivityTape<'_> {
             .as_ref()
             .ok_or_else(|| invalid("missing CUDA outgoing training index"))?;
         let (cells, edges) = (self.cells(), self.edges());
+        let interleave = u32::from(self.interleaved_edges());
         let staging = |e| failure("activity backward buffers", e);
         let mut adj = stream.alloc_zeros::<f32>(s.samples).map_err(staging)?;
         let mut ds = stream.alloc_zeros::<f32>(s.batch * s.m).map_err(staging)?;
@@ -237,7 +267,8 @@ impl CudaActivityTape<'_> {
                 .arg(&self.traces)
                 .arg(&mut ds)
                 .arg(&mut pair)
-                .arg(&tick);
+                .arg(&tick)
+                .arg(&interleave);
             // SAFETY: Each thread writes its own edge contribution, reading
             // either two checkpoints or the just reconstructed interior.
             unsafe { write.launch(edges) }.map_err(|e| failure("activity write gradient", e))?;
@@ -260,7 +291,8 @@ impl CudaActivityTape<'_> {
                 .arg(&self.slow)
                 .arg(&mut dslow)
                 .arg(&mut dparams)
-                .arg(&tick);
+                .arg(&tick)
+                .arg(&interleave);
             // SAFETY: The receiver owns its row and gathers incident pairs.
             // Nonzero pairs only refer to releases with an earlier origin.
             unsafe { cell.launch(cells) }.map_err(|e| failure("activity cell gradient", e))?;
@@ -283,7 +315,8 @@ impl CudaActivityTape<'_> {
                 .arg(&mut dw)
                 .arg(&self.graph.cell_flags)
                 .arg(&self.currents)
-                .arg(&tick);
+                .arg(&tick)
+                .arg(&interleave);
             // SAFETY: Every source owns its outgoing edges and all earlier
             // adjoints of that cell. Adjoints at this tick are read-only.
             unsafe { source.launch(cells) }.map_err(|e| failure("activity source gradient", e))?;
@@ -309,7 +342,27 @@ impl CudaActivityTape<'_> {
                 })
                 .collect()
         };
-        let weights = reduce(&dw, s.m, 1usize)?;
+        let weights = if self.interleaved_edges() {
+            let values: Vec<f32> = stream.clone_dtoh(&dw).map_err(staging)?;
+            let mut first = 0;
+            let mut result = Vec::with_capacity(groups.len());
+            for &n in groups {
+                let mut sums = Vec::with_capacity(s.m);
+                for edge in values.chunks_exact(s.batch) {
+                    // Same first +0.0 and sample order as the reference.
+                    let sum = edge[first..first + n].iter().fold(0.0f32, |s, &x| s + x);
+                    if !sum.is_finite() {
+                        return Err(invalid("non-finite CUDA activity gradient"));
+                    }
+                    sums.push(sum);
+                }
+                result.push(sums);
+                first += n;
+            }
+            result
+        } else {
+            reduce(&dw, s.m, 1usize)?
+        };
         let biases = reduce(&db, s.n, 1)?;
         let memories = reduce(&dm, s.n, 1)?;
         let shared = |active, gradient| -> Result<Vec<[f32; 3]>, ComputeError> {

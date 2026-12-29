@@ -1547,3 +1547,93 @@ fn cuda_activity_slow_state_survives_points_and_follows_cell_resets() -> Result<
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "requires NVIDIA GPU and NVRTC"]
+fn cuda_activity_edge_interleaving_preserves_sample_order_and_group_boundaries() -> Result<()> {
+    use nerva::training::{LocalOja, ParameterBuffers};
+    let device = CudaCompute::new(0)?.with_activity_index_reuse();
+    let interleaved = device.clone().with_activity_interleaved_edges();
+    let forced = interleaved.clone().with_activity_row_lanes(8)?;
+    for batch in [31usize, 32, 33] {
+        let mut lane = graph(&VALUES)?;
+        for flags in 0..4 {
+            let extended = flags & 2 != 0;
+            lane.set_continuous_params(ContinuousParams {
+                gate: (flags & 1 != 0).then_some(UpdateGate {
+                    recurrent: -1.,
+                    input: 4.,
+                    bias: -0.5,
+                }),
+                slow: extended.then_some(SlowState {
+                    retention: 0.9,
+                    input_gain: 0.1,
+                    coupling: -0.6,
+                }),
+                ..lane.continuous_params().unwrap()
+            })?;
+            let periods = 9 + flags;
+            let lengths: Vec<_> = (0..batch).map(|i| periods - i % 4).collect();
+            let drives: Vec<_> = (0..batch * periods)
+                .map(|j| ((j * 31 + j / periods) % 7 < 5).then_some(IDS[(j + j / 7) % 4]))
+                .collect();
+            let spec = CudaActivityInput {
+                periods,
+                ticks_per_period: 3,
+                drives: &drives,
+                amplitude: 0.9,
+                observe: &IDS[0..3],
+                release: ActivityReleaseConfig::new(0.65, 1e-5, 0.5, false)?,
+                gate: SynapticWriteGate::new([-0.5, 12., -6., -12.])?,
+                write_scale: 0.65,
+            };
+            let seeds: Vec<_> = (0..drives.len() * 3)
+                .map(|i| {
+                    if i / 3 % periods < lengths[i / 3 / periods] {
+                        (i * 37 % 137) as f32 * 0.003 - 0.21
+                    } else {
+                        0.
+                    }
+                })
+                .collect();
+            let run = |gpu: &CudaCompute, packed: bool| -> Result<Vec<u32>> {
+                let (tape, oja) = gpu.record_activity_with_oja_prefixes(
+                    &lane,
+                    spec,
+                    LocalOja { learning_rate: 0.5 },
+                    &lengths,
+                )?;
+                assert_eq!(tape.interleaved_edges(), packed);
+                let mut params = ParameterBuffers::from_execution(
+                    lane.network(),
+                    lane.edges(),
+                    &lane.config().routing,
+                )?;
+                oja.apply(&mut params)?;
+                let mut result = tape.release_origins()?;
+                let mut push = |v: &[f32]| result.extend(v.iter().map(|x| x.to_bits()));
+                push(params.weights());
+                push(tape.observations());
+                push(&tape.states()?);
+                push(&tape.slow_states()?);
+                let traces = tape.terminal_traces()?;
+                assert!(traces.iter().any(|&v| v != 0.));
+                push(&traces);
+                for g in tape.backward_groups(&seeds, &[1, 3, batch - 5, 1])? {
+                    push(&g.weights);
+                    push(&g.biases);
+                    push(&g.memories);
+                    push(&g.update_gate);
+                    push(&g.slow);
+                }
+                Ok(result)
+            };
+            let reference = run(&device, false)?;
+            assert!(reference == run(&interleaved, batch == 32)?);
+            if batch == 32 {
+                assert!(reference == run(&forced, false)?);
+            }
+        }
+    }
+    Ok(())
+}
