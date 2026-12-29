@@ -9,6 +9,8 @@ pub(super) enum Reuse {
     Allow,
     Once,
     Clear,
+    All,
+    Repeat,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -23,6 +25,8 @@ impl Plan {
             Reuse::Allow => format!("h{}-{window}", self.horizon),
             Reuse::Once => "once".into(),
             Reuse::Clear => "clear".into(),
+            Reuse::All => format!("all{}-{window}", self.horizon),
+            Reuse::Repeat => "repeat".into(),
         }
     }
 }
@@ -52,20 +56,39 @@ impl<T: Copy> Eligibility<T> {
     }
 
     /// The caller sets force only for fixed-schedule and random controls.
-    /// No time can contribute two different pairs as the later observation.
-    pub(super) fn offer(
+    /// The latest sample is inserted after every requested lag is inspected.
+    pub(super) fn collect(
         &mut self,
         index: usize,
         side: [f32; 2],
         value: T,
         force: Option<bool>,
-    ) -> Option<(usize, T)> {
+        out: &mut Vec<(usize, T)>,
+    ) {
+        out.clear();
         let valid = |other: &Observation<T>| {
             index - other.index <= self.plan.horizon
                 && force.unwrap_or_else(|| Selection::Both.accept(other.side, side, index))
         };
-        let selection = self.past.iter().rposition(valid);
-        let hit = selection.map(|i| (index - self.past[i].index, self.past[i].value));
+        let mut selection = None;
+        for (i, prior) in self
+            .past
+            .iter()
+            .enumerate()
+            .rev()
+            .filter(|(_, past)| valid(past))
+        {
+            selection = Some(i);
+            let hit = (index - prior.index, prior.value);
+            match self.plan.reuse {
+                Reuse::All => out.push(hit),
+                Reuse::Repeat => out.push(out.first().copied().unwrap_or(hit)),
+                _ => {
+                    out.push(hit);
+                    break;
+                }
+            }
+        }
         if self.plan.reuse == Reuse::Once
             && let Some(i) = selection
         {
@@ -80,7 +103,20 @@ impl<T: Copy> Eligibility<T> {
             }
             self.past.push_back(Observation { index, side, value });
         }
-        hit
+    }
+
+    #[cfg(test)]
+    fn offer(
+        &mut self,
+        index: usize,
+        side: [f32; 2],
+        value: T,
+        force: Option<bool>,
+    ) -> Option<(usize, T)> {
+        let mut out = vec![];
+        self.collect(index, side, value, force, &mut out);
+        assert!(out.len() <= 1);
+        out.pop()
     }
 
     pub(super) fn update(&mut self) {
@@ -140,6 +176,66 @@ pub(crate) fn study(args: &[String]) -> Result<()> {
     )
 }
 
+pub(crate) fn lags(args: &[String]) -> Result<()> {
+    let make = |horizon, window, reuse| Schedule {
+        plan: Some(Plan { horizon, reuse }),
+        ..Schedule::frequency(true, window)
+    };
+    let grid: Vec<_> = [2, 4, 8]
+        .into_iter()
+        .flat_map(|h| [8, 16, 32].map(move |w| make(h, w, Reuse::All)))
+        .collect();
+    let (seeds, plans, report) = match args {
+        [] => (15891..=15900, grid, Report::Search),
+        [name] => {
+            let selected = grid
+                .iter()
+                .find(|p| p.name() == *name)
+                .copied()
+                .ok_or("unknown multi-lag schedule")?;
+            let h = selected.plan.unwrap().horizon;
+            let w = selected.window;
+            let mut plans = vec![
+                selected,
+                make(h, w, Reuse::Allow),
+                make(h, w, Reuse::Repeat),
+                make(1, 8, Reuse::Allow),
+            ];
+            if (h, w) != (4, 16) {
+                plans.push(make(4, 16, Reuse::Allow));
+            }
+            (15901..=15940, plans, Report::Confirmation)
+        }
+        _ => return Err("expected lags [SELECTED]".into()),
+    };
+    execute(
+        seeds,
+        &FREQ,
+        &plans,
+        Environment { warm: 128, bits: 4 },
+        report,
+    )
+}
+
+#[test]
+fn all_and_repeated_lags_match_number_but_only_repetition_duplicates_sources() {
+    for reuse in [Reuse::All, Reuse::Repeat] {
+        let mut h = Eligibility::new(Some(Plan { horizon: 4, reuse }));
+        let mut out = vec![];
+        for i in 0..5 {
+            h.collect(i, [0., 1.], i, None, &mut out);
+        }
+        h.collect(5, [1., 0.], 5, None, &mut out);
+        if reuse == Reuse::All {
+            assert_eq!(out, [(1, 4), (2, 3), (3, 2), (4, 1)]);
+        } else {
+            assert_eq!(out, [(1, 4); 4]);
+        }
+        h.collect(6, [1., 1.], 6, None, &mut out);
+        assert!(out.is_empty());
+    }
+}
+
 #[test]
 fn most_recent_opposite_and_time_expiration_are_local() {
     let mut trace = Eligibility::new(Some(Plan {
@@ -169,6 +265,7 @@ fn using_both_endpoints_once_and_clearing_on_update_are_distinct() {
             Reuse::Once => Some((3, 3)),
             Reuse::Clear => None,
             Reuse::Allow => Some((2, 4)),
+            _ => unreachable!(),
         };
         assert_eq!(h.offer(3, [1., 1.], 6, None), expected);
         if reuse == Reuse::Once {

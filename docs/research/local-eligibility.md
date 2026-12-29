@@ -81,3 +81,6 @@ verwenden nur das ausgebildete Netz. Die gemessenen Laufzeiten
 betrugen 186,78 und 280,57 s, die größten RSS-Werte 13.096
 und 32.692 KiB. Die vorherige Bestätigung zur Anpassungsfrequenz
 ist nach der Änderung bytegleich reproduziert.
+
+Der [Folgeversuch](local-lags.md) hält die Anzahl der Lernpaare
+fest und variiert, welcher frühere Messwert in sie eingeht.

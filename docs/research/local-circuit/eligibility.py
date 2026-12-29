@@ -73,20 +73,25 @@ def audit(path, best=None):
     return results
 
 
+def summarize(results,arm):
+    values = [results[f,arm] for f in FREQ]
+    scores = np.array([[s[0] for s in row] for row in values])
+    solved = (scores==TOTALS).all(axis=(2,3))
+    solved = solved.sum(axis=1)
+    macro = (scores/np.array(TOTALS)).mean(axis=(1,2,3))
+    n, extra, missed, gaps, singles, links, windows = np.array(
+        [[s[1:] for s in row] for row in values]).sum(axis=1).T
+    size = len(values[0])
+    print(arm, solved.tolist(), macro.round(5), "links", (links/size).round(2),
+          "windows", (windows/size).round(2), "accepted", n, "errors", extra.sum(), missed.sum(),
+          "gap", (gaps/n).round(3), "singles", (singles/n).round(4))
+    return solved,macro,singles/n
+
+
 def report(results, best=None):
     keys, full = {}, {}
     for arm in plans(best) + (BLOCK if best else []):
-        values = [results[f,arm] for f in FREQ]
-        scores = np.array([[s[0] for s in row] for row in values])
-        solved = (scores==TOTALS).all(axis=(2,3))
-        full[arm] = solved.sum(axis=1)
-        macro = (scores/np.array(TOTALS)).mean(axis=(1,2,3))
-        n, extra, missed, gaps, singles, links, windows = np.array(
-            [[s[1:] for s in row] for row in values]).sum(axis=1).T
-        size = len(values[0])
-        print(arm, full[arm].tolist(), macro.round(5), "links", (links/size).round(2),
-              "windows", (windows/size).round(2), "accepted", n, "errors", extra.sum(), missed.sum(),
-              "gap", (gaps/n).round(3), "singles", (singles/n).round(4))
+        full[arm],macro,_ = summarize(results,arm)
         if arm in GRID:
             h,win=arm.split("-")
             keys[arm] = (min(full[arm]),sum(full[arm]),macro.mean(),-int(h[1:]),int(win))

@@ -152,6 +152,10 @@ fn practice(
     let mut levels = policy.levels()?;
     let mut history: LocalResponse<2> = LocalResponse::default();
     let mut count = Counts::default();
+    let mut next = LocalResponse::default();
+    let mut evidence = [PairingEvidence::default(); N];
+    let mut hits = vec![];
+    let mut expected = vec![];
     let graph = grow_until_end(
         build_trial(s, [1.; 2])?,
         s,
@@ -159,8 +163,6 @@ fn practice(
         None,
         2 * schedule.window,
         |lane, _| {
-            let mut next = LocalResponse::default();
-            let mut evidence = [PairingEvidence::default(); N];
             for (index, bits) in events.by_ref() {
                 let n = index / 2;
                 let x = std::array::from_fn(|j| {
@@ -222,32 +224,46 @@ fn practice(
                         _ => None,
                     }
                 };
-                let hit = previous.offer(index, current.side, current, force);
+                previous.collect(index, current.side, current, force, &mut hits);
                 // The independent diagnostic trace of latent bits has no
                 // path into the choice or either form of adaptation.
-                let expected = audit.offer(index, bits, (), skip.then_some(false));
-                let gap = hit.as_ref().map(|(age, _)| *age);
-                let actual = expected.map(|(age, _)| age);
-                count.false_positive += usize::from(gap.is_some() && gap != actual);
-                count.missed += usize::from(actual.is_some() && gap != actual);
-                let Some((age, first)) = hit else {
-                    continue;
-                };
-                count.accepted += 1;
-                count.gaps += age;
-                count.singles += usize::from(current.side[0] != current.side[1]);
-                for x in [&first, &current] {
-                    let estimate = history.estimate(&x.input, 8., 0.01)?;
-                    for (e, v) in evidence.iter_mut().zip(x.event.source) {
-                        e.observe(v, estimate, 0.5)?;
-                    }
-                    next.observe(&x.input, x.event.response)?;
+                audit.collect(index, bits, (), skip.then_some(false), &mut expected);
+                let mut common = 0;
+                let mut reference = expected.iter().map(|(age, _)| *age).peekable();
+                for &(age, _) in &hits {
+                    while reference.next_if(|&n| n < age).is_some() {}
+                    common += usize::from(reference.next_if_eq(&age).is_some());
                 }
-                if next.samples() == 2 * schedule.window {
-                    previous.update();
-                    audit.update();
-                    history = next;
-                    return Ok(Some(evidence));
+                count.false_positive += hits.len() - common;
+                count.missed += expected.len() - common;
+                let mut update = None;
+                // At most one completed update per observation. If a batch
+                // boundary cuts the lag list, retain the partial statistics
+                // for the next update, using the original measured responses.
+                for (age, first) in &hits {
+                    count.accepted += 1;
+                    count.gaps += age;
+                    count.singles += usize::from(current.side[0] != current.side[1]);
+                    for x in [first, &current] {
+                        let estimate = history.estimate(&x.input, 8., 0.01)?;
+                        for (e, v) in evidence.iter_mut().zip(x.event.source) {
+                            e.observe(v, estimate, 0.5)?;
+                        }
+                        next.observe(&x.input, x.event.response)?;
+                    }
+                    if next.samples() == 2 * schedule.window {
+                        assert!(update.is_none());
+                        previous.update();
+                        audit.update();
+                        history = std::mem::take(&mut next);
+                        update = Some(std::mem::replace(
+                            &mut evidence,
+                            [PairingEvidence::default(); N],
+                        ));
+                    }
+                }
+                if update.is_some() {
+                    return Ok(update);
                 }
             }
             Ok(None)
