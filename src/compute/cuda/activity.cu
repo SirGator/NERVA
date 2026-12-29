@@ -44,8 +44,8 @@ __device__ unsigned row_id() { return blockIdx.x * blockDim.y + threadIdx.y; }
 // Specialize the serial reference and common group sizes at the kernel
 // boundary, so short serial rows do not pay for a branch at every edge.
 // In an interleaved tape each warp owns the same row of 32 different
-// samples. Their edge state is contiguous. Neuron history remains in
-// its original order, including for local Oja and streaming inference.
+// samples. Their edge states, h, release origins and adjoints are
+// contiguous. The live stream always uses the ordinary sample order.
 template <unsigned N, bool Interleave = false> struct Group {
     __device__ unsigned cell(unsigned r, unsigned n) const {
         return Interleave ? r >> 5 : r % n;
@@ -96,7 +96,7 @@ template <class G> __device__ float integrate(G g,
         float term = 0.f;
         if (q+g.lane < end) {
             const unsigned k = incoming[q+g.lane];
-            const float x = prev[src[k]];
+            const float x = prev[g.local(src[k])];
             const float w = delivery(p, x) * amp[k];
             term = w * (1.f + trace[g.local(k)]) * x;
         }
@@ -149,17 +149,17 @@ extern "C" __global__ void nerva_activity_cells(
     tape_rows(interleave, [&](auto g) {
         const unsigned j = g.cell(lane,d.n), b = g.sample(lane,d.n), r = b*d.n+j;
         const unsigned event = b * d.events + (t - 1) / d.period;
-        const float old = h[d.row(t-1, r)];
-        const float sum = integrate(g, d, p, offset, incoming, src, amp, h+d.row(t-1, b*d.n),
+        const float old = h[d.row(t-1, lane)];
+        const float sum = integrate(g, d, p, offset, incoming, src, amp, h+d.row(t-1, g.slot(b,d.n,0)),
             trace+d.edge(t-1, g.slot(b,d.m,0)), j, input[event]);
         if (g.lane) return;
         const float *slow_in = (flags & slow_state) ? slow+d.row(t-1,0) : nullptr;
         float *slow_out = (flags & slow_state) ? slow+d.row(t,0) : nullptr;
         const float y = activate(d,p,flags,j,old,sum,slow_in,slow_out,r);
         if (flags) currents[d.row(t,r)] = sum;
-        h[d.row(t,r)] = y;
+        h[d.row(t,lane)] = y;
         const bool release = detect(p, peak[r], armed[r], fabsf(y - old));
-        origin[d.row(t,r)] = release ? last[r] : none;
+        origin[d.row(t,lane)] = release ? last[r] : none;
         if (release) last[r] = t;
         if (!(t % d.period) && port[j] != none)
             readout[Index(event)*d.width + port[j]] = y;
@@ -177,8 +177,9 @@ extern "C" __global__ void nerva_activity_writes(
     const unsigned e = blockIdx.x * blockDim.x + threadIdx.x;
     if (e >= d.m*d.batch) return;
     const unsigned k = interleave ? e >> 5 : e % d.m;
-    const unsigned base = (interleave ? e & 31 : e / d.m) * d.n;
-    const unsigned i = base+src[k], j = base+dst[k];
+    const unsigned base = interleave ? e & 31 : (e / d.m)*d.n;
+    const unsigned stride = interleave ? 32 : 1;
+    const unsigned i = base+stride*src[k], j = base+stride*dst[k];
     float s = trace[d.edge(first-1, e)];
     for (unsigned t=first; t<end; ++t) {
         const unsigned from = origin[d.row(t,i)];
@@ -195,7 +196,7 @@ extern "C" __global__ void nerva_activity_writes(
 // Use the fixed magnitude and soft source gate, without the temporary trace.
 extern "C" __global__ void nerva_activity_oja(
     const unsigned *dims, const float *p, const unsigned *src, const unsigned *dst,
-    const float *amp, const float *sign, const float *h, const unsigned *periods, double *sums
+    const float *amp, const float *sign, const float *h, const unsigned *periods, double *sums, unsigned interleave
 ) {
     using namespace nv_activity;
     const Shape d(dims);
@@ -204,7 +205,8 @@ extern "C" __global__ void nerva_activity_oja(
     const double weight = fabsf(amp[k]), sensitivity = sign[k];
     double total = 0.0;
     for (unsigned b=0; b<d.batch; ++b) {
-        const unsigned i = b*d.n + src[k], j = b*d.n + dst[k];
+        const unsigned i = interleave ? 32*src[k]+b : b*d.n + src[k];
+        const unsigned j = interleave ? 32*dst[k]+b : b*d.n + dst[k];
         for (unsigned t=0; t<periods[b]*d.period; ++t) {
             const float x = h[d.row(t,i)];
             const double gate = delivery(p, x), y = h[d.row(t+1,j)];
@@ -217,14 +219,17 @@ extern "C" __global__ void nerva_activity_oja(
 // Seeds start in an otherwise empty adjoint tape. A release can point
 // to a much earlier port observation, whose seed must already be present.
 extern "C" __global__ void nerva_activity_seeds(
-    const unsigned *dims, const unsigned *port, const float *seeds, float *adj
+    const unsigned *dims, const unsigned *port, const float *seeds, float *adj, unsigned interleave
 ) {
     using namespace nv_activity;
     const Shape d(dims);
     const unsigned r = blockIdx.x * blockDim.x + threadIdx.x;
     if (r >= d.n*d.batch || port[r % d.n] == none) return;
+    // The adjoint stays private to the reverse pass. Its row is the
+    // owning thread index in both layouts, even at the initial seeds.
+    const unsigned lane = interleave ? (r % d.n)*32 + r / d.n : r;
     for (unsigned g=0; g<d.events; ++g)
-        adj[d.row((g+1)*d.period,r)] = seeds[(Index(r / d.n)*d.events+g)*d.width + port[r % d.n]];
+        adj[d.row((g+1)*d.period,lane)] = seeds[(Index(r / d.n)*d.events+g)*d.width + port[r % d.n]];
 }
 
 // Reverse the local trace write. Release decisions are held fixed.
@@ -238,8 +243,9 @@ extern "C" __global__ void nerva_activity_reverse_write(
     const unsigned e = blockIdx.x * blockDim.x + threadIdx.x;
     if (e >= d.m*d.batch) return;
     const unsigned k = interleave ? e >> 5 : e % d.m;
-    const unsigned base = (interleave ? e & 31 : e / d.m) * d.n;
-    const unsigned i = base+src[k], j = base+dst[k], from = origin[d.row(t,i)];
+    const unsigned base = interleave ? e & 31 : (e / d.m)*d.n;
+    const unsigned stride = interleave ? 32 : 1;
+    const unsigned i = base+stride*src[k], j = base+stride*dst[k], from = origin[d.row(t,i)];
     pair[e] = 0.f;
     if (from == none || ds[e] == 0.f) return;
     if (fabsf(trace[d.edge(t,e)]) >= 0.9f) {
@@ -267,7 +273,7 @@ extern "C" __global__ void nerva_activity_reverse_cell(
     if (lane >= d.n*d.batch) return;
     tape_rows(interleave, [&](auto g) {
         const unsigned j = g.cell(lane,d.n), b = g.sample(lane,d.n), r = b*d.n+j;
-        float dy = g.lane ? 0.f : adj[d.row(t,r)];
+        float dy = g.lane ? 0.f : adj[d.row(t,lane)];
         const unsigned end = offset[j+1];
         for (unsigned q=offset[j]; q<end; q+=g.width) {
             // Adding negative zero preserves the sign of a zero accumulator.
@@ -277,14 +283,14 @@ extern "C" __global__ void nerva_activity_reverse_cell(
                 const unsigned k = incoming[q+g.lane];
                 const float value = pair[g.slot(b,d.m,k)];
                 if (value != 0.f) {
-                    const unsigned i = b*d.n+src[k], from = origin[d.row(t,i)];
+                    const unsigned i = g.slot(b,d.n,src[k]), from = origin[d.row(t,i)];
                     term = value * h[d.row(from,i)];
                 }
             }
             dy = g.gather(dy, term, end-q);
         }
         if (g.lane) return;
-        const float prev = h[d.row(t-1,r)];
+        const float prev = h[d.row(t-1,lane)];
         if (flags) {
             const float *gate = p+cells+2*d.n;
             const float sum = currents[d.row(t,r)], memory = p[cells+d.n+j];
@@ -311,16 +317,16 @@ extern "C" __global__ void nerva_activity_reverse_cell(
                 dparams[3*Index(r)+1] += w*sum;
                 dparams[3*Index(r)+2] += dz*slow[d.row(t,r)];
             }
-            adj[d.row(t,r)] = input;
+            adj[d.row(t,lane)] = input;
             // Reuse the consumed current row for the recurrent derivative.
             // reverse_source adds it after deferred trace-release gradients.
             currents[d.row(t,r)] = carry;
             db[r] += dz;
             dm[r] += dz*prev;
         } else {
-            const float y = h[d.row(t,r)];
+            const float y = h[d.row(t,lane)];
             dy *= 1.f - y*y;
-            adj[d.row(t,r)] = dy;
+            adj[d.row(t,lane)] = dy;
             db[r] += dy;
             dm[r] += dy*prev;
         }
@@ -339,31 +345,31 @@ extern "C" __global__ void nerva_activity_reverse_source(
     if (lane >= d.n*d.batch) return;
     tape_rows(interleave, [&](auto g) {
         const unsigned i = g.cell(lane,d.n), b = g.sample(lane,d.n), r = b*d.n+i;
-        const unsigned from = origin[d.row(t,r)];
+        const unsigned from = origin[d.row(t,lane)];
         const unsigned end = offset[i+1];
         if (from != none) {
-            float prior = g.lane ? 0.f : adj[d.row(from,r)];
+            float prior = g.lane ? 0.f : adj[d.row(from,lane)];
             for (unsigned q=offset[i]; q<end; q+=g.width) {
                 float term = 0.f;
                 if (q+g.lane < end) {
                     const unsigned k = outgoing[q+g.lane];
-                    term = pair[g.slot(b,d.m,k)]*h[d.row(t,b*d.n+dst[k])];
+                    term = pair[g.slot(b,d.m,k)]*h[d.row(t,g.slot(b,d.n,dst[k]))];
                 }
                 prior = g.gather(prior, term, end-q);
             }
-            if (!g.lane) adj[d.row(from,r)] = prior;
+            if (!g.lane) adj[d.row(from,lane)] = prior;
         }
-        const float x = h[d.row(t-1,r)], gate = delivery(p, x);
+        const float x = h[d.row(t-1,lane)], gate = delivery(p, x);
         // The leader owns both reads and writes even when from equals t-1.
-        const float carry = flags ? currents[d.row(t,r)] : p[cells+d.n+i]*adj[d.row(t,r)];
-        float dx = g.lane ? 0.f : adj[d.row(t-1,r)] + carry;
+        const float carry = flags ? currents[d.row(t,r)] : p[cells+d.n+i]*adj[d.row(t,lane)];
+        float dx = g.lane ? 0.f : adj[d.row(t-1,lane)] + carry;
         for (unsigned q=offset[i]; q<end; q+=g.width) {
             float term = 0.f;
             if (q+g.lane < end) {
                 const unsigned k = outgoing[q+g.lane], e = g.slot(b,d.m,k);
                 // On an excluded branch the delivered signal and its
                 // derivatives are zero. Local trace updates stay independent.
-                const float delta = adj[d.row(t,b*d.n+dst[k])] * gate;
+                const float delta = adj[d.row(t,g.slot(b,d.n,dst[k]))] * gate;
                 const float z = 1.f + trace[d.edge(t-1,e)];
                 dw[e] += delta*sign[k]*z*x;
                 ds[e] += delta*amp[k]*x;
@@ -371,7 +377,7 @@ extern "C" __global__ void nerva_activity_reverse_source(
             }
             dx = g.gather(dx, term, end-q);
         }
-        if (!g.lane) adj[d.row(t-1,r)] = dx;
+        if (!g.lane) adj[d.row(t-1,lane)] = dx;
     });
 }
 

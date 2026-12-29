@@ -420,12 +420,19 @@ Zeitblocks, bei der Ableitung nach der Synapsenspur und für die
 Gewichtsgradienten. Der Speicherbedarf dieser Gerätefelder bleibt
 gleich. Je 32 Threads verarbeiten die gleiche Zeile der Adjazenzliste
 in unterschiedlichen Folgen. Jeder Thread summiert die Produkte
-seines Neurons in ursprünglicher Reihenfolge. Die Aufzeichnung der
-Neuronenzustände und der lokalen Oja-Beiträge behält ihr Layout.
+seines Neurons in ursprünglicher Reihenfolge.
 
-Bei der Abfrage der letzten Spuren erzeugt die CPU vorübergehend
-eine zweite Kopie in der öffentlichen Reihenfolge Folge, Kante.
-Die Gradienten summiert sie direkt aus den benachbarten Werten in
+Bei den Zellaktivitäten, Freigabezeitpunkten und den dazugehörigen
+Ableitungen gilt `32 * i + b` für Neuron `i` und Folge `b` im selben
+Zeitschritt. Lokale Oja-Beiträge werden weiterhin je Synapse in der
+Reihenfolge Folge, Zeit summiert. Der langsame Zellzustand und die
+Beobachtungen behalten ihre bisherige Anordnung.
+
+Für die Abfrage der letzten Spuren und der Zellverläufe stellt die
+CPU die öffentliche Reihenfolge jeder Zeitzeile wieder her. Der
+zusätzliche Speicher reicht für eine einzige Zeitzeile einschließlich
+aller Folgen. Die Gradienten summiert die CPU direkt aus den
+benachbarten Kantenwerten in
 der bisherigen Reihenfolge und an denselben Gruppengrenzen. Die
 Schnittstellen der Modelle brauchen keine Layoutkenntnis.
 

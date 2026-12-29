@@ -37,11 +37,31 @@ impl CudaActivityTape<'_> {
         self.shape.traces
     }
 
+    // One scratch row suffices. Formation and diagnostics observe the
+    // same order as the scalar backend even with a long recording.
+    fn sample_order<T: Copy>(&self, mut data: Vec<T>, width: usize) -> Vec<T> {
+        if self.interleaved_edges() {
+            let b = self.shape.batch;
+            let mut scratch = Vec::with_capacity(width * b);
+            for tick in data.chunks_exact_mut(width * b) {
+                scratch.clear();
+                scratch.extend_from_slice(tick);
+                for (i, column) in scratch.chunks_exact(b).enumerate() {
+                    for (j, &v) in column.iter().enumerate() {
+                        tick[j * width + i] = v;
+                    }
+                }
+            }
+        }
+        data
+    }
+
     /// Diagnostic copy in tick, sample, cell order including initial rest.
     pub fn states(&self) -> Result<Vec<f32>, ComputeError> {
         self.backend
             .stream
             .clone_dtoh(&self.states)
+            .map(|v| self.sample_order(v, self.shape.n))
             .map_err(|e| failure("activity states download", e))
     }
 
@@ -63,6 +83,7 @@ impl CudaActivityTape<'_> {
         self.backend
             .stream
             .clone_dtoh(&self.origins.slice(start..))
+            .map(|v| self.sample_order(v, self.shape.n))
             .map_err(|e| failure("activity origins download", e))
     }
 
@@ -76,16 +97,7 @@ impl CudaActivityTape<'_> {
             .stream
             .clone_dtoh(&self.traces.slice(offset..offset + width))
             .map_err(|e| failure("activity trace download", e))?;
-        if !self.interleaved_edges() {
-            return Ok(values);
-        }
-        let mut output = vec![0.; width];
-        for (k, edge) in values.chunks_exact(s.batch).enumerate() {
-            for (b, &trace) in edge.iter().enumerate() {
-                output[b * s.m + k] = trace;
-            }
-        }
-        Ok(output)
+        Ok(self.sample_order(values, s.m))
     }
 
     fn writes(&mut self, first: u32, end: u32) -> Result<(), ComputeError> {
@@ -165,6 +177,7 @@ impl CudaActivityTape<'_> {
         let staging = |e| failure("activity Oja buffers", e);
         let valid = stream.clone_htod(periods).map_err(staging)?;
         let mut sums = stream.alloc_zeros::<f64>(self.shape.m).map_err(staging)?;
+        let interleave = u32::from(self.interleaved_edges());
         let mut call = stream.launch_builder(&self.backend.activity.oja);
         call.arg(&self.graph.dims)
             .arg(&self.graph.params)
@@ -174,7 +187,8 @@ impl CudaActivityTape<'_> {
             .arg(&self.graph.layout.signs)
             .arg(&self.states)
             .arg(&valid)
-            .arg(&mut sums);
+            .arg(&mut sums)
+            .arg(&interleave);
         // SAFETY: One validated prefix length per sample, at most the recorded
         // period count. Each edge owns one f64 and reads only completed rows within
         // the validated sample and tick dimensions. The tape stays immutable.
@@ -245,7 +259,8 @@ impl CudaActivityTape<'_> {
         call.arg(&self.graph.dims)
             .arg(&self.graph.ports)
             .arg(&seed_input)
-            .arg(&mut adj);
+            .arg(&mut adj)
+            .arg(&interleave);
         // SAFETY: The validated port mapping is injective within each
         // sample. Only observation ticks are initialized in the zero tape.
         let seed_grid = LaunchConfig::for_num_elems((s.batch * s.n) as u32);
