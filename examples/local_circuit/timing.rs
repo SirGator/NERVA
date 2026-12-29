@@ -187,6 +187,14 @@ fn replacements_keep_sign_timing_and_identity_in_the_other_arm() {
     }
 }
 
+pub(super) fn online() -> Schedule {
+    Timing {
+        mode: Mode::Streaming,
+        divisor: 2,
+    }
+    .schedule()
+}
+
 pub(crate) fn statistics(args: &[String]) -> Result<()> {
     let make = |mode| Timing { mode, divisor: 2 }.schedule();
     let (seeds, plans, report) = match args {

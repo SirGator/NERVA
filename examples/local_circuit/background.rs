@@ -1,6 +1,8 @@
 //! Noisy afferent streams. Each local neuron compares its actual response
 //! with a reference from the immediately preceding observation window.
 use super::*;
+#[path = "consolidation.rs"]
+pub(crate) mod consolidation;
 #[path = "eligibility.rs"]
 pub(crate) mod eligibility;
 #[path = "timing.rs"]
@@ -139,6 +141,18 @@ fn practice(
     env: Environment,
     forced: Option<&[Contact]>,
 ) -> Result<(Learned, Counts)> {
+    monitored(stream, s, schedule, quota, env, forced, None)
+}
+
+fn monitored(
+    stream: Stream,
+    s: &[Source; N],
+    schedule: Schedule,
+    quota: usize,
+    env: Environment,
+    forced: Option<&[Contact]>,
+    mut averages: Option<&mut consolidation::Averages>,
+) -> Result<(Learned, Counts)> {
     let policy = schedule.policy;
     let d = scales(stream.seed);
     let mut noise = Rng(stream.seed ^ 0xb24b_3d14_7fd1);
@@ -171,7 +185,10 @@ fn practice(
         |n| timing.rate(n),
         forced,
         2 * schedule.window,
-        |lane, _| {
+        |lane, completed| {
+            if let Some(avg) = averages.as_mut() {
+                avg.observe(completed, lane.network())?;
+            }
             for (index, bits) in events.by_ref() {
                 let n = index / 2;
                 let x = std::array::from_fn(|j| {
@@ -363,6 +380,7 @@ enum Report {
     Search,
     Confirmation,
     Recruitment,
+    Consolidation(Option<u8>),
 }
 
 fn execute(
@@ -387,8 +405,19 @@ fn execute(
         for &(p, q) in frequencies {
             let mut quota = 0;
             for &plan in plans {
-                let (mut graph, counts) =
-                    practice(Stream { seed, p, q }, &cells, plan, quota, env, None)?;
+                let mut averages = match report {
+                    Report::Consolidation(selected) => Some(consolidation::Averages::new(selected)),
+                    _ => None,
+                };
+                let (mut graph, counts) = monitored(
+                    Stream { seed, p, q },
+                    &cells,
+                    plan,
+                    quota,
+                    env,
+                    None,
+                    averages.as_mut(),
+                )?;
                 if plan == plans[0] {
                     quota = counts.accepted;
                 }
@@ -425,6 +454,12 @@ fn execute(
                     plan.name()
                 };
                 log(&mut graph, &label)?;
+                if let Some(avg) = averages {
+                    avg.measure(&mut graph, trial.cycles, log)?;
+                    if matches!(report, Report::Consolidation(None)) {
+                        continue;
+                    }
+                }
                 if plan == plans[0] && !matches!(report, Report::Search) {
                     if matches!(report, Report::Recruitment) {
                         for (label, contacts) in timing::alternatives(seed, &cells, &graph.contacts)

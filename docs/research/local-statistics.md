@@ -73,3 +73,6 @@ Die [Messungen](local-circuit/statistics) der neuen Graphen
 benötigten 102,65 s, die Wiederholung der früheren 89,63 s.
 Der maximale RSS betrug je 15.620 KiB. Beide Läufe fanden
 parallel mit unterschiedlicher Zahl an Bedingungen statt.
+
+Die [Konsolidierung](local-consolidation.md) prüft, wie stark die
+letzten Gewichtsänderungen diese Fehler beeinflussen.
