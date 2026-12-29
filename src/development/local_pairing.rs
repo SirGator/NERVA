@@ -45,6 +45,17 @@ pub struct PairingEvidence {
 }
 
 impl PairingEvidence {
+    /// Used by the same-window predictor, which has already accumulated
+    /// activity products without rounding each predicted response to f32.
+    pub(super) fn from_totals(samples: usize, product: f64, energy: f64) -> Self {
+        debug_assert!(product.is_finite() && energy.is_finite() && energy >= 0.);
+        Self {
+            samples,
+            product,
+            energy,
+        }
+    }
+
     /// Record the actual source output, without multiplying by polarity.
     /// The two response values must be in the same units. Every presented
     /// case counts, including silence. Rejection leaves the window untouched.
@@ -109,8 +120,7 @@ impl CenteredPairing {
     /// response. This retains the source scale, unlike a correlation. Empty
     /// windows have no estimate. A constant endpoint gives zero.
     pub fn covariance(&self) -> Option<f64> {
-        (self.evidence.samples > 0)
-            .then(|| self.evidence.product / self.evidence.samples as f64)
+        (self.evidence.samples > 0).then(|| self.evidence.product / self.evidence.samples as f64)
     }
 
     /// Pearson correlation of the source with the change in response.

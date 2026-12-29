@@ -1,16 +1,27 @@
 //! Separate lag of the local estimate from the later weight update rate.
 use super::*;
 
+#[path = "window.rs"]
+mod window;
+pub(super) use window::Window;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Mode {
+    Last,
+    Current,
+    Streaming,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct Timing {
-    pub(super) current: bool,
+    pub(super) mode: Mode,
     divisor: u8,
 }
 
 impl Default for Timing {
     fn default() -> Self {
         Self {
-            current: false,
+            mode: Mode::Last,
             divisor: 1,
         }
     }
@@ -27,7 +38,11 @@ impl Timing {
     pub(super) fn name(self) -> String {
         format!(
             "{}-{}",
-            if self.current { "current" } else { "last" },
+            match self.mode {
+                Mode::Last => "last",
+                Mode::Current => "current",
+                Mode::Streaming => "online",
+            },
             self.divisor
         )
     }
@@ -57,9 +72,9 @@ pub(super) fn record(
 }
 
 pub(crate) fn study(args: &[String]) -> Result<()> {
-    let grid = [false, true]
+    let grid = [Mode::Last, Mode::Current]
         .into_iter()
-        .flat_map(|current| [1, 2, 4, 8].map(move |divisor| Timing { current, divisor }))
+        .flat_map(|mode| [1, 2, 4, 8].map(move |divisor| Timing { mode, divisor }))
         .collect::<Vec<_>>();
     let (seeds, plans, report) = match args {
         [] => (15941..=15950, grid, Report::Search),
@@ -91,7 +106,7 @@ pub(crate) fn study(args: &[String]) -> Result<()> {
 fn weight_schedule_only_changes_after_sixteen_completed_updates() {
     for divisor in [1, 2, 4, 8] {
         let t = Timing {
-            current: true,
+            mode: Mode::Current,
             divisor,
         };
         assert_eq!(t.rate(0), 0.1);
@@ -125,11 +140,15 @@ pub(super) fn alternatives(
 }
 
 pub(crate) fn recruitment() -> Result<()> {
-    let make = |current, divisor| Timing { current, divisor }.schedule();
+    let make = |mode, divisor| Timing { mode, divisor }.schedule();
     execute(
         15991..=16070,
         &FREQ,
-        &[make(true, 2), make(false, 2), make(true, 1)],
+        &[
+            make(Mode::Current, 2),
+            make(Mode::Last, 2),
+            make(Mode::Current, 1),
+        ],
         Environment { warm: 128, bits: 4 },
         Report::Recruitment,
     )
@@ -166,4 +185,28 @@ fn replacements_keep_sign_timing_and_identity_in_the_other_arm() {
         };
         assert_eq!(pair, (e[k], i[k]));
     }
+}
+
+pub(crate) fn statistics(args: &[String]) -> Result<()> {
+    let make = |mode| Timing { mode, divisor: 2 }.schedule();
+    let (seeds, plans, report) = match args {
+        [] => (
+            16071..=16110,
+            vec![make(Mode::Streaming), make(Mode::Current)],
+            Report::Confirmation,
+        ),
+        [a] if a == "replay" => (15991..=16070, vec![make(Mode::Streaming)], Report::Search),
+        [a] if a == "storage" => {
+            window::storage();
+            return Ok(());
+        }
+        _ => return Err("expected statistics [replay|storage]".into()),
+    };
+    execute(
+        seeds,
+        &FREQ,
+        &plans,
+        Environment { warm: 128, bits: 4 },
+        report,
+    )
 }

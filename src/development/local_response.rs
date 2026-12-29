@@ -6,6 +6,10 @@
 //! between all candidates is never constructed.
 use super::PairingError;
 
+#[path = "prediction_window.rs"]
+mod prediction_window;
+pub use prediction_window::PredictionWindow;
+
 /// A receiver's response statistics with K nearby comparison signals.
 /// Keep one completed window for prediction while collecting the next.
 /// Empty windows predict zero. A zero gain gives pure mean regulation.
@@ -78,6 +82,18 @@ impl<const K: usize> LocalResponse<K> {
         Ok(())
     }
 
+    fn check_rule(gain: f32, regularizer: f32) -> Result<(), PairingError> {
+        if !gain.is_finite() || gain < 0. || !regularizer.is_finite() || regularizer <= 0. {
+            return Err(PairingError::InvalidRule);
+        }
+        Ok(())
+    }
+
+    fn slope(&self, i: usize, regularizer: f32) -> f64 {
+        let penalty = f64::from(regularizer) * self.count as f64;
+        self.products[i] / (self.squares[i].max(0.) + penalty)
+    }
+
     /// Mean plus the scaled average of K centered univariate predictors.
     /// The positive regularizer has units of squared comparison activity.
     /// Can be used as the spontaneous estimate in [`super::PairingEvidence`]
@@ -88,19 +104,16 @@ impl<const K: usize> LocalResponse<K> {
         gain: f32,
         regularizer: f32,
     ) -> Result<f32, PairingError> {
-        if !gain.is_finite() || gain < 0. || !regularizer.is_finite() || regularizer <= 0. {
-            return Err(PairingError::InvalidRule);
-        }
+        Self::check_rule(gain, regularizer)?;
         if signals.iter().any(|u| !u.is_finite()) {
             return Err(PairingError::NonFiniteObservation);
         }
         if self.count == 0 || K == 0 || gain == 0. {
             return Ok(self.mean as f32);
         }
-        let penalty = f64::from(regularizer) * self.count as f64;
         let mut correction = 0.;
         for (i, &v) in signals.iter().enumerate() {
-            let slope = self.products[i] / (self.squares[i].max(0.) + penalty);
+            let slope = self.slope(i, regularizer);
             correction += slope * (f64::from(v) - self.signals[i]);
         }
         let predicted = (self.mean + f64::from(gain) * correction / K as f64) as f32;

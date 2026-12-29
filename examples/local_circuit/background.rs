@@ -159,14 +159,12 @@ fn practice(
     let mut previous = eligibility::Eligibility::new(schedule.plan);
     let mut audit = eligibility::Eligibility::new(schedule.plan);
     let mut levels = policy.levels()?;
-    let mut history: LocalResponse<2> = LocalResponse::default();
     let mut count = Counts::default();
-    let mut next = LocalResponse::default();
     let mut evidence = [PairingEvidence::default(); N];
     let mut hits = vec![];
     let mut expected = vec![];
-    let mut pending = Vec::new();
     let timing = schedule.timing.unwrap_or_default();
+    let mut window = timing::Window::new(timing.mode);
     let graph = develop(
         build_trial(s, [1.; 2])?,
         s,
@@ -256,21 +254,13 @@ fn practice(
                     count.gaps += age;
                     count.singles += usize::from(current.side[0] != current.side[1]);
                     for x in [first, &current] {
-                        if timing.current {
-                            pending.push(*x);
-                        } else {
-                            timing::record(&mut evidence, &history, x)?;
-                        }
-                        next.observe(&x.input, x.event.response)?;
+                        window.observe(x, &mut evidence)?;
                     }
-                    if next.samples() == 2 * schedule.window {
+                    if window.samples() == 2 * schedule.window {
                         assert!(update.is_none());
                         previous.update();
                         audit.update();
-                        history = std::mem::take(&mut next);
-                        for observed in pending.drain(..) {
-                            timing::record(&mut evidence, &history, &observed)?;
-                        }
+                        window.finish(&mut evidence)?;
                         update = Some(std::mem::replace(
                             &mut evidence,
                             [PairingEvidence::default(); N],

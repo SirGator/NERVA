@@ -90,3 +90,6 @@ gekreuzten Wahlen, die Paarungen und das Antwortgitter aus den
 [Messungen](local-circuit/recruitment). Der CPU-Lauf benötigte
 639,69 s und 13.088 KiB maximalen RSS ohne Übersetzung und
 getrennte Prüfung.
+
+Im [Vergleich mit laufenden Summen](local-statistics.md) bleiben
+alle Partnerwahlen auf diesen 560 und 280 neuen Verläufen erhalten.

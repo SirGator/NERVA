@@ -87,7 +87,7 @@ pub use afferent_mass::{AfferentMass, MassBasis};
 pub use local_pairing::{
     CenteredPairing, ContactSupport, PairingError, PairingEvidence, PairingRule,
 };
-pub use local_response::LocalResponse;
+pub use local_response::{LocalResponse, PredictionWindow};
 pub use plan::{DevelopmentPlan, DevelopmentPlanError, PlannedFormation, PlannedPruning};
 pub use pruning::{PruningConfig, PruningContext, PruningController, PruningError};
 pub use sensory::{
