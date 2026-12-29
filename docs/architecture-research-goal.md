@@ -139,6 +139,9 @@ Gruppen. Mindestens max(0, L−Σ nᵢ(nᵢ−1)) müssen die Grenze überschrei
 Bei genau d eingehenden Kernkontakten je Zelle ist bereits die Summe
 Σ nᵢ max(0, d−nᵢ+1) notwendig. Prüfe zusätzlich Quellgrade, Polaritäten,
 Portabdeckung, erreichbare Gruppenpaare und die geforderte Richtung.
+Die [in Lean geprüften Kontaktgrenzen][bridges] geben auch an, wann
+die geforderte Zahl äußerer Kontakte für eine einzelne Zielzelle
+realisierbar ist.
 
 | H | Möglichst gleiche Aufteilung von 32 Zellen | Mindestens externe Kernkontakte bei d = 12 | Gleiche Aufteilung von 240 Zellen |
 |---:|---|---:|---:|
@@ -238,6 +241,10 @@ Aufgabe und dieselben Testfälle betreffen.
   falsch. Gib den Erhalt bezogen auf frühere Treffer, den absoluten Anteil
   zweimal richtiger Fälle und den Vergleich auf gemeinsam gelösten
   Ausgangsfällen an. Leere Nenner bleiben unbestimmt.
+- Prüfe vollständige Gegenproben zusätzlich. Bei 840 von 896 richtigen
+  Antworten können [zwischen 0 und 52 von 56 Gruppen][groups] vollständig
+  sein. Berechne beim Gruppenerhalt die zugehörige Einzelquote über genau
+  jene Gruppen, die vor der Störung vollständig waren.
 - Verlange vorab definierte Mindestleistungen für A und B und eine Grenze
   für zulässige Einbußen an beiden Aufgaben. Berichte sämtliche Starts.
   Verlangsamtes Lernen, gesättigte oder stumme Zellen und ein wirkungsloses
@@ -612,3 +619,5 @@ Experiment sie widerlegen könnte.
 [loss]: https://github.com/SirGator/Nerva-Token/blob/7da60ed05549dc08a7a7e8c5595f5e9504a83289/docs/benchmarks/dialog-words-category-pairs.md
 [order]: https://github.com/SirGator/Nerva-Token/blob/7da60ed05549dc08a7a7e8c5595f5e9504a83289/docs/benchmarks/dialog-roles-order.md
 [interrupt]: https://github.com/SirGator/Nerva-Token/blob/7da60ed05549dc08a7a7e8c5595f5e9504a83289/docs/benchmarks/dialog-interruption.md
+[bridges]: https://github.com/SirGator/NERVA_Math/blob/ca119a7505f58518b9591f8225b7b42aa77f7a30/docs/bridge-budget.md
+[groups]: https://github.com/SirGator/NERVA_Math/blob/9c04a537991e4584fc0a02a3fff8c26fde3d68d8/Token/Research/GroupRetention.lean
