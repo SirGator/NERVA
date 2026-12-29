@@ -401,3 +401,6 @@ Gedächtnis- und Zellregelgradienten exakt mit den drei einzelnen
 Rückwärtsläufen überein. Das prüft eine konkrete Kombination aus
 Graph, Hardware und Reizen. Die in FP64 gebildeten lokalen Oja-Summen
 folgen einem eigenen Rechenweg.
+
+Die [Erweiterung um den langsamen Zustand](cuda-slow-cell.md)
+prüft das Zusammenspiel mit den bereits vorhandenen Zellfunktionen.

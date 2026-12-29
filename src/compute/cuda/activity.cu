@@ -21,6 +21,12 @@ struct Shape {
 __device__ float logistic(float x) { return 1.0f / (1.0f + expf(-x)); }
 // The cell biases and memory coefficients follow twelve shared values.
 constexpr unsigned cells = 12;
+// Following the two cell rows, each enabled branch adds three shared
+// parameters. No slow values are read or written on single-state graphs.
+constexpr unsigned gated = 1, slow_state = 2;
+__device__ const float *slow_params(const float *p, const Shape &d, unsigned flags) {
+    return p + cells + 2*d.n + ((flags & gated) ? 3 : 0);
+}
 __device__ float delivery(const float *p, float x) {
     const float gate = logistic(p[9] + p[10] * x);
     return gate < p[11] ? 0.f : gate;
@@ -62,12 +68,12 @@ template <class F> __device__ void by_width(F operation) {
 __device__ float update_fraction(const float *gate, float previous, float input) {
     return logistic(gate[0]*previous + gate[1]*input + gate[2]);
 }
-template <unsigned N> __device__ float transition(Group<N> g,
+template <unsigned N> __device__ float integrate(Group<N> g,
     Shape d, const float *p, const unsigned *offset, const unsigned *incoming,
     const unsigned *src, const float *amp, const float *prev, const float *trace,
-    unsigned j, unsigned input, unsigned gated, float &sum
+    unsigned j, unsigned input
 ) {
-    sum = -0.f;
+    float sum = -0.f;
     const unsigned end = offset[j+1];
     for (unsigned q=offset[j]; q<end; q+=g.width) {
         float term = 0.f;
@@ -80,10 +86,24 @@ template <unsigned N> __device__ float transition(Group<N> g,
         sum = g.gather(sum, term, end-q);
     }
     if (input == j) sum += p[0];
-    const float candidate = tanhf(p[cells+d.n+j] * prev[j] + sum + p[cells+j]);
-    if (!gated) return candidate;
-    const float u = update_fraction(p+cells+2*d.n, prev[j], sum);
-    return (1.f-u)*prev[j] + u*candidate;
+    return sum;
+}
+// Only the owning lane reads and updates its second state. This is safe
+// for an in-place stream update even with several lanes per target.
+__device__ float activate(Shape d, const float *p, unsigned flags, unsigned j,
+    float prev, float sum, const float *slow_in, float *slow_out, unsigned r
+) {
+    float z = p[cells+d.n+j] * prev + sum + p[cells+j];
+    if (flags & slow_state) {
+        const float *v = slow_params(p,d,flags);
+        const float s = v[0] * slow_in[r] + v[1] * sum;
+        slow_out[r] = s;
+        z += v[2] * s;
+    }
+    const float candidate = tanhf(z);
+    if (!(flags & gated)) return candidate;
+    const float u = update_fraction(p+cells+2*d.n, prev, sum);
+    return (1.f-u)*prev + u*candidate;
 }
 __device__ bool detect(const float *p, float &peak, unsigned &armed, float change) {
     peak = fmaxf(change, peak * p[1]);
@@ -103,7 +123,7 @@ extern "C" __global__ void nerva_activity_cells(
     const unsigned *dims, const float *p, const unsigned *offset, const unsigned *incoming,
     const unsigned *src, const float *amp, const unsigned *input, const unsigned *port,
     const float *trace, float *h, unsigned *origin, unsigned *last,
-    float *peak, unsigned *armed, float *readout, unsigned gated, float *currents, unsigned t
+    float *peak, unsigned *armed, float *readout, unsigned flags, float *currents, float *slow, unsigned t
 ) {
     using namespace nv_activity;
     const Shape d(dims);
@@ -113,11 +133,13 @@ extern "C" __global__ void nerva_activity_cells(
         const unsigned j = r % d.n, b = r / d.n;
         const unsigned event = b * d.events + (t - 1) / d.period;
         const float old = h[d.row(t-1, r)];
-        float sum;
-        const float y = transition(g, d, p, offset, incoming, src, amp, h+d.row(t-1, b*d.n),
-            trace+d.edge(t-1, b*d.m), j, input[event], gated, sum);
+        const float sum = integrate(g, d, p, offset, incoming, src, amp, h+d.row(t-1, b*d.n),
+            trace+d.edge(t-1, b*d.m), j, input[event]);
         if (g.lane) return;
-        if (gated) currents[d.row(t,r)] = sum;
+        const float *slow_in = (flags & slow_state) ? slow+d.row(t-1,0) : nullptr;
+        float *slow_out = (flags & slow_state) ? slow+d.row(t,0) : nullptr;
+        const float y = activate(d,p,flags,j,old,sum,slow_in,slow_out,r);
+        if (flags) currents[d.row(t,r)] = sum;
         h[d.row(t,r)] = y;
         const bool release = detect(p, peak[r], armed[r], fabsf(y - old));
         origin[d.row(t,r)] = release ? last[r] : none;
@@ -217,8 +239,8 @@ extern "C" __global__ void nerva_activity_reverse_write(
 extern "C" __global__ void nerva_activity_reverse_cell(
     const unsigned *dims, const unsigned *offset, const unsigned *incoming, const unsigned *src,
     const float *h, const unsigned *origin, const float *pair,
-    float *adj, float *db, float *dm, const float *p, unsigned gated,
-    float *currents, float *dg, unsigned t
+    float *adj, float *db, float *dm, const float *p, unsigned flags,
+    float *currents, float *dg, const float *slow, float *dslow, float *dparams, unsigned t
 ) {
     using namespace nv_activity;
     const Shape d(dims);
@@ -244,22 +266,38 @@ extern "C" __global__ void nerva_activity_reverse_cell(
         }
         if (g.lane) return;
         const float prev = h[d.row(t-1,r)];
-        if (gated) {
+        if (flags) {
             const float *gate = p+cells+2*d.n;
             const float sum = currents[d.row(t,r)], memory = p[cells+d.n+j];
-            const float y = tanhf(memory*prev + sum + p[cells+j]);
-            const float u = update_fraction(gate, prev, sum);
+            float z = memory*prev + sum + p[cells+j];
+            if (flags & slow_state) z += slow_params(p,d,flags)[2]*slow[d.row(t,r)];
+            const float y = tanhf(z);
+            const float u = (flags & gated) ? update_fraction(gate, prev, sum) : 1.f;
             const float dz = dy*u*(1.f-y*y);
-            const float score = dy*(y-prev)*u*(1.f-u);
-            adj[d.row(t,r)] = dz + score*gate[1];
+            float input = dz, carry = dz*memory + dy*(1.f-u);
+            if (flags & gated) {
+                const float score = dy*(y-prev)*u*(1.f-u);
+                input += score*gate[1];
+                carry += score*gate[0];
+                dg[3*Index(r)] += score*prev;
+                dg[3*Index(r)+1] += score*sum;
+                dg[3*Index(r)+2] += score;
+            }
+            if (flags & slow_state) {
+                const float *v = slow_params(p,d,flags);
+                const float w = dslow[r] + dz*v[2];
+                dslow[r] = w*v[0];
+                input += w*v[1];
+                dparams[3*Index(r)] += w*slow[d.row(t-1,r)];
+                dparams[3*Index(r)+1] += w*sum;
+                dparams[3*Index(r)+2] += dz*slow[d.row(t,r)];
+            }
+            adj[d.row(t,r)] = input;
             // Reuse the consumed current row for the recurrent derivative.
             // reverse_source adds it after deferred trace-release gradients.
-            currents[d.row(t,r)] = dz*memory + dy*(1.f-u) + score*gate[0];
+            currents[d.row(t,r)] = carry;
             db[r] += dz;
             dm[r] += dz*prev;
-            dg[3*Index(r)] += score*prev;
-            dg[3*Index(r)+1] += score*sum;
-            dg[3*Index(r)+2] += score;
         } else {
             const float y = h[d.row(t,r)];
             dy *= 1.f - y*y;
@@ -274,7 +312,7 @@ extern "C" __global__ void nerva_activity_reverse_source(
     const unsigned *dims, const float *p, const unsigned *offset, const unsigned *outgoing,
     const unsigned *dst, const float *amp, const float *sign, const float *h,
     const unsigned *origin, const float *trace, const float *pair,
-    float *adj, float *ds, float *dw, unsigned gated, const float *currents, unsigned t
+    float *adj, float *ds, float *dw, unsigned flags, const float *currents, unsigned t
 ) {
     using namespace nv_activity;
     const Shape d(dims);
@@ -297,7 +335,7 @@ extern "C" __global__ void nerva_activity_reverse_source(
         }
         const float x = h[d.row(t-1,r)], gate = delivery(p, x);
         // The leader owns both reads and writes even when from equals t-1.
-        const float carry = gated ? currents[d.row(t,r)] : p[cells+d.n+i]*adj[d.row(t,r)];
+        const float carry = flags ? currents[d.row(t,r)] : p[cells+d.n+i]*adj[d.row(t,r)];
         float dx = g.lane ? 0.f : adj[d.row(t-1,r)] + carry;
         for (unsigned q=offset[i]; q<end; q+=g.width) {
             float term = 0.f;
@@ -324,7 +362,7 @@ extern "C" __global__ void nerva_activity_stream_cells(
     const unsigned *src, const float *amp, const unsigned *port,
     const float *trace, const float *prev, float *next, float *held, float *released,
     float *peak, unsigned *armed, float *readout, unsigned input,
-    const unsigned *drives, unsigned gated, unsigned event
+    const unsigned *drives, unsigned flags, unsigned event
 ) {
     using namespace nv_activity;
     const Shape d(dims);
@@ -334,10 +372,11 @@ extern "C" __global__ void nerva_activity_stream_cells(
     const unsigned at = event == none ? 0u : b*d.events + event;
     if (event != none) input = drives[at];
     by_width([&](auto g) {
-        float sum;
-        const float y = transition(g, d, p, offset, incoming, src, amp,
-                                   prev+b*d.n, trace+b*d.m, j, input, gated, sum);
+        const float sum = integrate(g, d, p, offset, incoming, src, amp,
+                                    prev+b*d.n, trace+b*d.m, j, input);
         if (g.lane) return;
+        float *slow = (flags & slow_state) ? peak + d.batch*d.n : nullptr;
+        const float y = activate(d,p,flags,j,prev[r],sum,slow,slow,r);
         next[r] = y;
         const bool release = detect(p, peak[r], armed[r], fabsf(y - prev[r]));
         released[r] = release ? held[r] : 0.f;

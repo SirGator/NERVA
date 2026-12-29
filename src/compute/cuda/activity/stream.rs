@@ -1,6 +1,6 @@
 use super::{
     ActivityReleaseConfig, ComputeError, CudaActivityInput, CudaCompute, CudaSlice, DeviceGraph,
-    IterativeExecution, NeuronId, Shape, SynapticWriteGate, failure, invalid,
+    IterativeExecution, NeuronId, SLOW, Shape, SynapticWriteGate, failure, invalid,
 };
 use cudarc::driver::{LaunchConfig, PushKernelArg};
 use std::sync::Arc;
@@ -17,8 +17,8 @@ pub struct CudaActivityStreamConfig<'a> {
 
 /// Independent recurrent state on one CUDA stream. The host graph is
 /// borrowed immutably, so weights and stable identities cannot change.
-/// Two activity rows, one synaptic trace vector and source-local detectors
-/// suffice regardless of the number of stimuli. No training tape is kept.
+/// The optional slow state adds one float per cell. Neither the cell
+/// state nor the trace vector grows with the number of stimuli.
 pub struct CudaActivityStream<'a> {
     owner: Arc<()>,
     backend: &'a CudaCompute,
@@ -26,7 +26,9 @@ pub struct CudaActivityStream<'a> {
     graph: DeviceGraph,
     previous: CudaSlice<f32>,
     current: CudaSlice<f32>,
-    peak: CudaSlice<f32>,
+    // Detector peaks followed by one optional slow state per cell.
+    // These have the same lifetime, reset behavior and point ownership.
+    peak_and_slow: CudaSlice<f32>,
     armed: CudaSlice<u32>,
     held: CudaSlice<f32>,
     released: CudaSlice<f32>,
@@ -43,7 +45,9 @@ pub struct CudaActivityStream<'a> {
 pub struct CudaActivityPoint {
     owner: Arc<()>,
     current: CudaSlice<f32>,
-    peak: CudaSlice<f32>,
+    // Detector peaks followed by one optional slow state per cell.
+    // These have the same lifetime, reset behavior and point ownership.
+    peak_and_slow: CudaSlice<f32>,
     armed: CudaSlice<u32>,
     held: CudaSlice<f32>,
     trace: CudaSlice<f32>,
@@ -55,7 +59,7 @@ impl CudaActivityPoint {
     /// Array payload excluding the allocator and driver.
     pub fn device_bytes(&self) -> usize {
         4 * (self.current.len()
-            + self.peak.len()
+            + self.peak_and_slow.len()
             + self.armed.len()
             + self.held.len()
             + self.trace.len()
@@ -109,14 +113,16 @@ impl CudaCompute {
         let n = shape.batch * shape.n;
         let m = shape.batch * shape.m;
         let alloc = |e| failure("activity stream allocation", e);
+        let graph = self.activity_graph(lane, shape, config, false)?;
+        let state_rows = if graph.cell_flags & SLOW == 0 { 1 } else { 2 };
         Ok(CudaActivityStream {
             owner: Arc::new(()),
             backend: self,
             lane,
-            graph: self.activity_graph(lane, shape, config, false)?,
+            graph,
             previous: self.stream.alloc_zeros(n).map_err(alloc)?,
             current: self.stream.alloc_zeros(n).map_err(alloc)?,
-            peak: self.stream.alloc_zeros(n).map_err(alloc)?,
+            peak_and_slow: self.stream.alloc_zeros(n * state_rows).map_err(alloc)?,
             armed: self.stream.alloc_zeros(n).map_err(alloc)?,
             held: self.stream.alloc_zeros(n).map_err(alloc)?,
             released: self.stream.alloc_zeros(n).map_err(alloc)?,
@@ -144,7 +150,7 @@ impl CudaActivityStream<'_> {
         Ok(CudaActivityPoint {
             owner: Arc::clone(&self.owner),
             current: self.current.try_clone().map_err(copy)?,
-            peak: self.peak.try_clone().map_err(copy)?,
+            peak_and_slow: self.peak_and_slow.try_clone().map_err(copy)?,
             armed: self.armed.try_clone().map_err(copy)?,
             held: self.held.try_clone().map_err(copy)?,
             trace: self.trace.try_clone().map_err(copy)?,
@@ -166,7 +172,7 @@ impl CudaActivityStream<'_> {
         let stream = &self.backend.stream;
         for (src, dst) in [
             (&point.current, &mut self.current),
-            (&point.peak, &mut self.peak),
+            (&point.peak_and_slow, &mut self.peak_and_slow),
             (&point.held, &mut self.held),
             (&point.trace, &mut self.trace),
             (&point.observed, &mut self.observed),
@@ -193,7 +199,7 @@ impl CudaActivityStream<'_> {
                 + g.ports.len()
                 + self.previous.len()
                 + self.current.len()
-                + self.peak.len()
+                + self.peak_and_slow.len()
                 + self.armed.len()
                 + self.held.len()
                 + self.released.len()
@@ -270,7 +276,7 @@ impl CudaActivityStream<'_> {
             for slot in [
                 &mut self.previous,
                 &mut self.current,
-                &mut self.peak,
+                &mut self.peak_and_slow,
                 &mut self.held,
                 &mut self.released,
                 &mut self.observed,
@@ -347,12 +353,12 @@ impl CudaActivityStream<'_> {
             .arg(&mut self.previous)
             .arg(&mut self.held)
             .arg(&mut self.released)
-            .arg(&mut self.peak)
+            .arg(&mut self.peak_and_slow)
             .arg(&mut self.armed)
             .arg(&mut self.observed)
             .arg(&input)
             .arg(drives)
-            .arg(&g.gated)
+            .arg(&g.cell_flags)
             .arg(&event);
         // SAFETY: Each row reads only its sample and writes its own output,
         // detector and unique port. The scalar path has one sample and one

@@ -147,6 +147,9 @@ pub struct CudaActivityGradient {
     /// Sum over samples, ticks and cells, in recurrent / input / bias order.
     /// Zero for a graph without a cell update gate.
     pub update_gate: [f32; 3],
+    /// Sum over samples, ticks and cells, in retention / input gain /
+    /// coupling order. Zero for a graph without the second state.
+    pub slow: [f32; 3],
 }
 
 fn invalid(reason: &'static str) -> ComputeError {
@@ -238,14 +241,20 @@ pub struct CudaActivityTape<'a> {
     graph: DeviceGraph,
     states: CudaSlice<f32>,
     origins: CudaSlice<u32>,
-    // Only gated training needs the aggregate before the intrinsic bias.
+    // The gate and slow state need the current before intrinsic bias.
+    // Disabled buffers hold one dummy element, never read by the kernels.
     currents: CudaSlice<f32>,
+    slow: CudaSlice<f32>,
     traces: CudaSlice<f32>,
     observed: Vec<f32>,
 }
 
+// Keep in sync with the parameter layout and flags in activity.cu.
+const GATED: u32 = 1;
+const SLOW: u32 = 2;
+
 struct DeviceGraph {
-    gated: u32,
+    cell_flags: u32,
     dims: CudaSlice<u32>,
     params: CudaSlice<f32>,
     layout: Arc<Layout>,
@@ -324,12 +333,22 @@ impl CudaCompute {
         let (shape, drives) = spec.prepare(lane)?;
         let upload = |e| failure("activity tape allocation", e);
         let graph = self.activity_graph(lane, shape, spec.config(), true)?;
-        let currents = if graph.gated == 0 { 1 } else { shape.samples };
+        let currents = if graph.cell_flags == 0 {
+            1
+        } else {
+            shape.samples
+        };
+        let slow = if graph.cell_flags & SLOW == 0 {
+            1
+        } else {
+            shape.samples
+        };
         let mut tape = CudaActivityTape {
             backend: self,
             shape,
             graph,
             currents: self.stream.alloc_zeros(currents).map_err(upload)?,
+            slow: self.stream.alloc_zeros(slow).map_err(upload)?,
             states: self.stream.alloc_zeros(shape.samples).map_err(upload)?,
             origins: self.stream.alloc_zeros(shape.samples).map_err(upload)?,
             traces: self.stream.alloc_zeros(shape.traces).map_err(upload)?,
@@ -405,15 +424,13 @@ impl CudaCompute {
         let p = lane
             .continuous_params()
             .ok_or_else(|| invalid("activity recording requires continuous cells"))?;
-        let delivery = lane
-            .config()
-            .routing
-            .fixed_source_gate()
-            .ok_or_else(|| invalid("activity recording requires a fixed source sigmoid or cutoff"))?;
+        let delivery = lane.config().routing.fixed_source_gate().ok_or_else(|| {
+            invalid("activity recording requires a fixed source sigmoid or cutoff")
+        })?;
         if p.activation != Activation::Tanh
             || !p.is_valid()
             || p.noise.is_some()
-            || p.slow.is_some()
+            || !lane.continuous_slow_retention_offsets().is_empty()
             || lane.config().decay_length.is_some()
             || !lane.channel_overrides().is_empty()
             || lane.transmission_dynamics().is_some()
@@ -426,7 +443,7 @@ impl CudaCompute {
             || !(0.0..=1.0).contains(&spec.write_scale)
         {
             return Err(invalid(
-                "expected deterministic single-state tanh cells, FP32 amplitude edges, fixed source routing and immediate gated writes",
+                "expected deterministic tanh cells with shared slow parameters, FP32 amplitude edges, fixed source routing and immediate gated writes",
             ));
         }
         let [retention, threshold, fraction] = spec
@@ -457,6 +474,9 @@ impl CudaCompute {
         if let Some(gate) = p.gate {
             params.extend([gate.recurrent, gate.input, gate.bias]);
         }
+        if let Some(slow) = p.slow {
+            params.extend([slow.retention, slow.input_gain, slow.coupling]);
+        }
         let row = |id| {
             edges
                 .row_of(id)
@@ -473,7 +493,8 @@ impl CudaCompute {
         }
         let upload = |e| failure("activity graph upload", e);
         Ok(DeviceGraph {
-            gated: u32::from(p.gate.is_some()),
+            cell_flags: (u32::from(p.gate.is_some()) * GATED)
+                | (u32::from(p.slow.is_some()) * SLOW),
             dims: self.stream.clone_htod(&shape.dims).map_err(upload)?,
             params: self.stream.clone_htod(&params).map_err(upload)?,
             layout: self.activity_layout(edges, training)?,

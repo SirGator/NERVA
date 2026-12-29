@@ -1,4 +1,4 @@
-use super::{ComputeError, CudaActivityGradient, CudaActivityTape, failure, invalid};
+use super::{ComputeError, CudaActivityGradient, CudaActivityTape, GATED, SLOW, failure, invalid};
 use cudarc::driver::{LaunchConfig, PushKernelArg};
 
 impl CudaActivityTape<'_> {
@@ -29,6 +29,17 @@ impl CudaActivityTape<'_> {
             .stream
             .clone_dtoh(&self.states)
             .map_err(|e| failure("activity states download", e))
+    }
+
+    /// Same layout as [Self::states]. Empty if the second state is off.
+    pub fn slow_states(&self) -> Result<Vec<f32>, ComputeError> {
+        if self.graph.cell_flags & SLOW == 0 {
+            return Ok(Vec::new());
+        }
+        self.backend
+            .stream
+            .clone_dtoh(&self.slow)
+            .map_err(|e| failure("activity slow states download", e))
     }
 
     /// Previous release tick for each firing source, or u32::MAX. Excludes
@@ -102,8 +113,9 @@ impl CudaActivityTape<'_> {
                 .arg(&mut peak)
                 .arg(&mut armed)
                 .arg(&mut output)
-                .arg(&self.graph.gated)
+                .arg(&self.graph.cell_flags)
                 .arg(&mut self.currents)
+                .arg(&mut self.slow)
                 .arg(&tick);
             // SAFETY: Each row reads the preceding time slice and owns the
             // next one. Ports are distinct, and input and graph indices were
@@ -189,9 +201,15 @@ impl CudaActivityTape<'_> {
         let mut pair = stream.alloc_zeros::<f32>(s.batch * s.m).map_err(staging)?;
         let mut db = stream.alloc_zeros::<f32>(s.batch * s.n).map_err(staging)?;
         let mut dm = stream.alloc_zeros::<f32>(s.batch * s.n).map_err(staging)?;
-        let gated = self.graph.gated != 0;
-        let gate_values = if gated { 3 * s.batch * s.n } else { 1 };
-        let mut dg = stream.alloc_zeros::<f32>(gate_values).map_err(staging)?;
+        let gated = self.graph.cell_flags & GATED != 0;
+        let slow = self.graph.cell_flags & SLOW != 0;
+        let count = |enabled, width| if enabled { width * s.batch * s.n } else { 1 };
+        let mut dg = stream
+            .alloc_zeros::<f32>(count(gated, 3))
+            .map_err(staging)?;
+        // One running adjoint per row, independent of tape length.
+        let mut dslow = stream.alloc_zeros::<f32>(count(slow, 1)).map_err(staging)?;
+        let mut dparams = stream.alloc_zeros::<f32>(count(slow, 3)).map_err(staging)?;
         let seed_input = stream.clone_htod(seeds).map_err(staging)?;
         let mut call = stream.launch_builder(&kernels.seeds);
         call.arg(&self.graph.dims)
@@ -236,9 +254,12 @@ impl CudaActivityTape<'_> {
                 .arg(&mut db)
                 .arg(&mut dm)
                 .arg(&self.graph.params)
-                .arg(&self.graph.gated)
+                .arg(&self.graph.cell_flags)
                 .arg(&mut self.currents)
                 .arg(&mut dg)
+                .arg(&self.slow)
+                .arg(&mut dslow)
+                .arg(&mut dparams)
                 .arg(&tick);
             // SAFETY: The receiver owns its row and gathers incident pairs.
             // Nonzero pairs only refer to releases with an earlier origin.
@@ -260,7 +281,7 @@ impl CudaActivityTape<'_> {
                 .arg(&mut adj)
                 .arg(&mut ds)
                 .arg(&mut dw)
-                .arg(&self.graph.gated)
+                .arg(&self.graph.cell_flags)
                 .arg(&self.currents)
                 .arg(&tick);
             // SAFETY: Every source owns its outgoing edges and all earlier
@@ -291,26 +312,32 @@ impl CudaActivityTape<'_> {
         let weights = reduce(&dw, s.m, 1usize)?;
         let biases = reduce(&db, s.n, 1)?;
         let memories = reduce(&dm, s.n, 1)?;
-        let gates = if gated {
-            reduce(&dg, 3, s.n)?
-                .into_iter()
-                .map(|v| [v[0], v[1], v[2]])
-                .collect()
-        } else {
-            vec![[0.; 3]; groups.len()]
+        let shared = |active, gradient| -> Result<Vec<[f32; 3]>, ComputeError> {
+            if active {
+                Ok(reduce(gradient, 3, s.n)?
+                    .into_iter()
+                    .map(|v| [v[0], v[1], v[2]])
+                    .collect())
+            } else {
+                Ok(vec![[0.; 3]; groups.len()])
+            }
         };
+        let gates = shared(gated, &dg)?;
+        let slows = shared(slow, &dparams)?;
         stream.synchronize().map_err(staging)?;
         Ok(weights
             .into_iter()
             .zip(biases)
             .zip(memories)
             .zip(gates)
+            .zip(slows)
             .map(
-                |(((weights, biases), memories), update_gate)| CudaActivityGradient {
+                |((((weights, biases), memories), update_gate), slow)| CudaActivityGradient {
                     weights,
                     biases,
                     memories,
                     update_gate,
+                    slow,
                 },
             )
             .collect())
