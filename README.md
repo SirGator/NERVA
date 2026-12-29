@@ -12,6 +12,8 @@ simulation tick, backpropagation, global loss, or reward signal.
 
 [Gemeinsame Mechanismen, Port-Schnittstelle und Forschungsstand](docs/research/shared-foundation.md)
 
+[Forschungsauftrag zu Regelverständnis, Zugriff und Wiedererlernen](docs/understanding-recovery-goal.md)
+
 [Intrinsic Motivation](docs/intrinsic-motivation.md) tracks experiments on novelty,
 habituation and the choice of what to explore.
 

@@ -226,6 +226,15 @@ Aktivierungen und Optimizer-Zustände kommen hinzu. Zu prüfen ist, ob
 Neuronenwiederverwendung bei vergleichbarer Modellqualität Parameter und
 Rechenaufwand spart.
 
+### Regelverständnis, Zugriff und Wiedererlernen
+
+Der [Forschungsauftrag](understanding-recovery-goal.md) untersucht, wann
+übertragbare Regeln stabiler bleiben als einzelne gelernte Zuordnungen.
+Im selben Graphen werden beide Fähigkeiten vor und nach weiterem Lernen
+geprüft. Der Vergleich verfolgt einzelne Antworten und trennt Abrufhilfen,
+technische Eingriffe und erneutes Lernen. Die erste Versuchsreihe nutzt
+die vorhandenen Zellfunktionen von NERVA Token.
+
 ### Baby-1 Handlungsregulation
 
 Der Sensory-Langlauf kombiniert lokale Lernregeln mit dynamischer
