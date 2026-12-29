@@ -147,8 +147,28 @@ impl CudaActivityTape<'_> {
     /// Reverse through the recurrent trajectory and trace reads and writes.
     /// The discrete release pattern is fixed. The seed shape and order are
     /// those of [Self::observations]. This consumes the replay scratch.
-    pub fn backward(mut self, seeds: &[f32]) -> Result<CudaActivityGradient, ComputeError> {
+    pub fn backward(self, seeds: &[f32]) -> Result<CudaActivityGradient, ComputeError> {
+        let batch = self.shape.batch;
+        let mut results = self.backward_groups(seeds, &[batch])?;
+        Ok(results.pop().unwrap())
+    }
+
+    /// Run one reverse pass and sum each contiguous group independently.
+    /// This keeps the original FP32 reduction boundaries when packing
+    /// several independent mini-batches into a larger recording. Each
+    /// positive entry counts samples, not ticks. The counts must partition
+    /// the complete recording in order.
+    pub fn backward_groups(
+        mut self,
+        seeds: &[f32],
+        groups: &[usize],
+    ) -> Result<Vec<CudaActivityGradient>, ComputeError> {
         let s = self.shape;
+        if groups.contains(&0)
+            || groups.iter().try_fold(0usize, |n, &v| n.checked_add(v)) != Some(s.batch)
+        {
+            return Err(invalid("invalid activity gradient groups"));
+        }
         if seeds.len() != s.signals || seeds.iter().any(|v| !v.is_finite()) {
             return Err(invalid(
                 "expected one finite gradient per CUDA activity observation",
@@ -247,31 +267,52 @@ impl CudaActivityTape<'_> {
             // adjoints of that cell. Adjoints at this tick are read-only.
             unsafe { source.launch(cells) }.map_err(|e| failure("activity source gradient", e))?;
         }
-        let reduce = |device, count| -> Result<Vec<f32>, ComputeError> {
+        let reduce = |device, count, rows| -> Result<Vec<Vec<f32>>, ComputeError> {
             let values: Vec<f32> = stream.clone_dtoh(device).map_err(staging)?;
-            let mut total = vec![0.0f32; count];
-            for sample in values.chunks_exact(count) {
-                for (sum, &v) in total.iter_mut().zip(sample) {
-                    *sum += v;
-                }
-            }
-            if total.iter().any(|v| !v.is_finite()) {
-                return Err(invalid("non-finite CUDA activity gradient"));
-            }
-            Ok(total)
+            let mut rest = &values[..];
+            groups
+                .iter()
+                .map(|&n| {
+                    let (group, tail) = rest.split_at(n * rows * count);
+                    rest = tail;
+                    let mut total = vec![0.0f32; count];
+                    for sample in group.chunks_exact(count) {
+                        for (sum, &v) in total.iter_mut().zip(sample) {
+                            *sum += v;
+                        }
+                    }
+                    if total.iter().any(|v| !v.is_finite()) {
+                        return Err(invalid("non-finite CUDA activity gradient"));
+                    }
+                    Ok(total)
+                })
+                .collect()
         };
-        let gradients = CudaActivityGradient {
-            weights: reduce(&dw, s.m)?,
-            biases: reduce(&db, s.n)?,
-            memories: reduce(&dm, s.n)?,
-            update_gate: if gated {
-                let v = reduce(&dg, 3)?;
-                [v[0], v[1], v[2]]
-            } else {
-                [0.; 3]
-            },
+        let weights = reduce(&dw, s.m, 1usize)?;
+        let biases = reduce(&db, s.n, 1)?;
+        let memories = reduce(&dm, s.n, 1)?;
+        let gates = if gated {
+            reduce(&dg, 3, s.n)?
+                .into_iter()
+                .map(|v| [v[0], v[1], v[2]])
+                .collect()
+        } else {
+            vec![[0.; 3]; groups.len()]
         };
         stream.synchronize().map_err(staging)?;
-        Ok(gradients)
+        Ok(weights
+            .into_iter()
+            .zip(biases)
+            .zip(memories)
+            .zip(gates)
+            .map(
+                |(((weights, biases), memories), update_gate)| CudaActivityGradient {
+                    weights,
+                    biases,
+                    memories,
+                    update_gate,
+                },
+            )
+            .collect())
     }
 }

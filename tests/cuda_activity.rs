@@ -1270,3 +1270,78 @@ fn cuda_activity_uses_only_real_periods_for_local_learning() -> Result<()> {
     assert!(error(a.weights(), c.weights()) > 1e-6);
     Ok(())
 }
+
+#[test]
+#[ignore = "requires NVIDIA GPU and NVRTC"]
+fn cuda_activity_backward_groups_preserve_the_original_fp32_reductions() -> Result<()> {
+    let device = CudaCompute::new(0)?;
+    let mut lane = graph(&VALUES)?;
+    lane.set_continuous_params(ContinuousParams {
+        gate: Some(UpdateGate {
+            recurrent: -1.,
+            input: 4.,
+            bias: -0.5,
+        }),
+        ..lane.continuous_params().unwrap()
+    })?;
+    let lengths = [3usize, 3, 7, 5];
+    let mut drives = Vec::new();
+    let mut seeds = Vec::new();
+    for (b, &n) in lengths.iter().enumerate() {
+        for t in 0..7 {
+            // Different end stimuli, zero derivatives beyond the true end.
+            drives.push(Some(IDS[(b + 2 * t) % 4]));
+            let x = if t < n {
+                0.019 * (2 + b + t) as f32
+            } else {
+                0.
+            };
+            seeds.extend([x, -x]);
+        }
+    }
+    let spec = CudaActivityInput {
+        periods: 7,
+        ticks_per_period: 3,
+        drives: &drives,
+        amplitude: 0.9,
+        observe: &[IDS[2], IDS[0]],
+        release: ActivityReleaseConfig::new(0.65, 1e-5, 0.5, false)?,
+        gate: SynapticWriteGate::new([-0.5, 12., 9., 8.])?,
+        write_scale: 0.65,
+    };
+    for bad in [&[][..], &[3], &[4, 0], &[usize::MAX, 5], &[1, 2, 2]] {
+        assert!(
+            device
+                .record_activity(&lane, spec)?
+                .backward_groups(&seeds, bad)
+                .is_err()
+        );
+    }
+    let got = device
+        .record_activity(&lane, spec)?
+        .backward_groups(&seeds, &[2, 1, 1])?;
+    assert_eq!(got.len(), 3);
+    for (g, (start, end, n)) in got.iter().zip([(0, 2, 3), (2, 3, 7), (3, 4, 5)]) {
+        let compact: Vec<_> = (start..end)
+            .flat_map(|i| drives[i * 7..i * 7 + n].iter().copied())
+            .collect();
+        let delta: Vec<_> = (start..end)
+            .flat_map(|i| seeds[i * 14..i * 14 + 2 * n].iter().copied())
+            .collect();
+        let reference = device
+            .record_activity(
+                &lane,
+                CudaActivityInput {
+                    periods: n,
+                    drives: &compact,
+                    ..spec
+                },
+            )?
+            .backward(&delta)?;
+        assert_eq!(reference.weights, g.weights);
+        assert_eq!(reference.memories, g.memories);
+        assert_eq!(reference.biases, g.biases);
+        assert_eq!(reference.update_gate, g.update_gate);
+    }
+    Ok(())
+}

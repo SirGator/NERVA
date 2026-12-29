@@ -384,3 +384,20 @@ Aufnahme verändert den Zähler nicht.
 cargo test --release --locked --features cuda,training,tensor,development \
   --test cuda_activity --test continuous_formation -- --include-ignored
 ~~~
+
+### Reihenfolge der Rückwärtsrechnung
+
+`CudaActivityTape::backward_groups` berechnet mehrere Teilsummen in
+einem einzigen Rückwärtslauf. Eine Liste positiver Gruppengrößen muss
+die Aufnahmen lückenlos und in ihrer bisherigen Reihenfolge abdecken.
+Die Einträge zählen Aufnahmen. Die Reduktion der drei gemeinsamen
+Zellkoeffizienten läuft zusätzlich über alle Zellen jeder Gruppe.
+`backward` verwendet eine einzige Gruppe für die gesamte Aufnahme.
+
+Im CUDA-Test erhalten vier Aufnahmen von 3, 3, 7 und 5 Perioden nach
+ihrem wirklichen Ende beliebige weitere Reize mit Ableitung null.
+Bei Aufteilung in die Gruppen 2, 1, 1 stimmen Gewichts-, Bias-,
+Gedächtnis- und Zellregelgradienten exakt mit den drei einzelnen
+Rückwärtsläufen überein. Das prüft eine konkrete Kombination aus
+Graph, Hardware und Reizen. Die in FP64 gebildeten lokalen Oja-Summen
+folgen einem eigenen Rechenweg.
