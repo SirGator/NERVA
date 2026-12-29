@@ -33,12 +33,12 @@ def switched(states, index, arm):
     return out
 
 
-def history(side, bits):
+def history(side, bits, arms=ARMS):
     singles = side[WARM:, 0] != side[WARM:, 1]
     count = matches(side, 4, "all").sum(axis=0).cumsum()
     start = int(np.searchsorted(count, 16*16))
     assert start < len(count)
-    for arm in ARMS:
+    for arm in arms:
         actual = switched(side, start, arm)
         true = switched(bits, start, arm)
         common = int(np.minimum(actual, true).sum())
@@ -58,27 +58,36 @@ def label(arm):
     return "practice-" + ("repeat" if arm == "repeat" else f"all{arm}-16")
 
 
-def verify(root):
-    shape = len(SEEDS), len(FREQ)
-    scores = {(a, v): np.zeros((*shape, 3, 4), int) for a in ARMS
-              for v in [label(a), MEAN] + (BLOCK if a == "16" else [])}
-    totals = {a: np.zeros((*shape, 3), int) for a in ARMS}
+# Previous comparison plan, post-growth width and expected active label.
+PRACTICE = {a: (a, 16, label(a)) for a in ARMS}
+
+
+def verify(root, *, plans=PRACTICE, seeds=SEEDS, lesions="16", name="practice"):
+    shape = len(seeds), len(FREQ)
+    scores = {(a, v): np.zeros((*shape, 3, 4), int) for a in plans
+              for v in [plans[a][2], MEAN] + (BLOCK if a == lesions else [])}
+    totals = {a: np.zeros((*shape, 3), int) for a in plans}
     mismatched = []
     with ExitStack() as stack:
-        rows = {a: csv.DictReader(stack.enter_context(read("practice", root/a)), delimiter="\t") for a in ARMS}
-        for (u,s), (j,f) in product(enumerate(SEEDS), enumerate(FREQ)):
+        rows = {a: csv.DictReader(stack.enter_context(read(name, root/a)), delimiter="\t") for a in plans}
+        for (u,s), (j,f) in product(enumerate(seeds), enumerate(FREQ)):
             graph = population(s)
             d, bits, inputs = signals(s, *f)
             side = above(inputs, 256)
             weights, _ = adapt(inputs, enabled=side)
             partners, receptors = None, None
-            for arm, selection, extra in history(side, bits):
+            required = tuple(dict.fromkeys(v[0] for v in plans.values()))
+            matched = {a:(n,e) for a,n,e in history(side,bits,required)}
+            for arm,(lag,width,active) in plans.items():
+                selection, extra = matched[lag]
+                assert selection[0] >= 256
+                cycles = 16 + (selection[0]-256)//width
                 totals[arm][u,j] = selection
                 intact = None
-                for a in [label(arm), MEAN] + (BLOCK if arm == "16" else []):
+                for a in [active, MEAN] + (BLOCK if arm == lesions else []):
                     cases = [next(rows[arm]) for _ in range(3)]
                     grid, links = check_case(iter(cases), graph, s, f, a, d, weights, selection,
-                                             intact, 16, extra)
+                                             intact, 16, extra, cycles=cycles)
                     if a == MEAN:
                         intact = links
                     if receptors is None:
@@ -93,11 +102,11 @@ def verify(root):
         assert all(next(r, None) is None for r in rows.values())
     if mismatched:
         raise ValueError(f"{len(mismatched)} unmatched recruitment schedules, first {mismatched[0]}")
-    for a in ARMS:
-        with read("practice-resources", root/a) as file:
+    for a in plans:
+        with read(name+"-resources", root/a) as file:
             [info] = csv.DictReader(file, delimiter="\t")
         assert 0 < float(info["elapsed_s"]) < np.inf and int(info["peak_KiB"]) > 0
-        print(a, info, "mean windows", (totals[a][:,:,0]//16).mean(axis=0),
+        print(a, info, "mean windows", (16+(totals[a][:,:,0]-256)//plans[a][1]).mean(axis=0),
               "pairs extra missed", totals[a].sum(axis=(0,1)))
     return scores
 

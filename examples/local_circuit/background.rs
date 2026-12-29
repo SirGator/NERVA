@@ -66,7 +66,7 @@ const FREQ: [(u64, u64); 7] = [(8, 8), (2, 2), (14, 14), (2, 14), (1, 1), (15, 1
 struct Schedule {
     timing: Option<timing::Timing>,
     plan: Option<eligibility::Plan>,
-    after_growth: Option<eligibility::Plan>,
+    after_growth: Option<(eligibility::Plan, usize)>,
     policy: Policy,
     sliding: bool,
     window: usize,
@@ -95,9 +95,26 @@ impl Schedule {
         }
     }
 
+    fn completed(self, accepted: usize) -> usize {
+        let initial = self.window * CAPACITY;
+        if let Some((_, width)) = self.after_growth
+            && accepted >= initial
+        {
+            CAPACITY + (accepted - initial) / width
+        } else {
+            accepted / self.window
+        }
+    }
+
     fn name(self) -> String {
-        if let Some(late) = self.after_growth {
-            return format!("practice-{}", late.label(self.window));
+        if let Some((late, width)) = self.after_growth {
+            let rule = self.timing.unwrap().name();
+            let prefix = if rule == "online-2" {
+                "practice"
+            } else {
+                &rule
+            };
+            return format!("{prefix}-{}", late.label(width));
         }
         if let Some(t) = self.timing {
             return t.name();
@@ -185,6 +202,7 @@ fn monitored(
     let mut expected = vec![];
     let timing = schedule.timing.unwrap_or_default();
     let mut window = timing::Window::new(timing.mode);
+    let mut width = schedule.window;
     let graph = develop(
         build_trial(s, [1.; 2])?,
         s,
@@ -196,9 +214,12 @@ fn monitored(
                 avg.observe(completed, lane.network())?;
             }
             if completed == CAPACITY
-                && let Some(late) = schedule.after_growth
+                && let Some((late, next)) = schedule.after_growth
             {
-                assert!(late.horizon <= schedule.window);
+                // Keep the remaining observations of the previous update.
+                // The rule requires at least the initial sample count.
+                assert!(next >= schedule.window && next >= late.horizon);
+                width = next;
                 previous.lengthen(late);
                 audit.lengthen(late);
             }
@@ -286,7 +307,7 @@ fn monitored(
                     for x in [first, &current] {
                         window.observe(x, &mut evidence)?;
                     }
-                    if window.samples() == 2 * schedule.window {
+                    if window.samples() == 2 * width {
                         assert!(update.is_none());
                         previous.update();
                         audit.update();
@@ -439,7 +460,7 @@ fn execute(
                 let trial = Trial {
                     seed,
                     rate: 0.1,
-                    cycles: counts.accepted / plan.window,
+                    cycles: plan.completed(counts.accepted),
                 };
                 let log = |g: &mut Learned, name: &str| -> Result<()> {
                     let [w1, w2] = weights(&g.lane);

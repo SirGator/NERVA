@@ -142,7 +142,7 @@ pub(crate) fn practice_after_growth(arm: &str) -> Result<()> {
         _ => return Err("expected practice 4|8|16|repeat".into()),
     };
     let schedule = Schedule {
-        after_growth: Some(Plan { horizon, reuse }),
+        after_growth: Some((Plan { horizon, reuse }, 16)),
         ..timing::online()
     };
     execute(

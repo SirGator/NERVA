@@ -195,6 +195,61 @@ pub(super) fn online() -> Schedule {
     .schedule()
 }
 
+fn grouped(arm: &str) -> Result<Schedule> {
+    let (horizon, width, divisor) = match arm {
+        "short" => (4, 16, 2),
+        "long" => (16, 16, 2),
+        "small" => (16, 16, 8),
+        "wide" => (16, 64, 2),
+        "middle" => (16, 32, 4),
+        _ => return Err("expected grouping short|long|small|wide|middle".into()),
+    };
+    Ok(Schedule {
+        after_growth: Some((
+            eligibility::Plan {
+                horizon,
+                reuse: eligibility::Reuse::All,
+            },
+            width,
+        )),
+        ..Timing {
+            mode: Mode::Streaming,
+            divisor,
+        }
+        .schedule()
+    })
+}
+
+pub(crate) fn grouping(arm: &str) -> Result<()> {
+    execute(
+        16331..=16430,
+        &FREQ,
+        &[grouped(arm)?],
+        Environment { warm: 128, bits: 4 },
+        Report::Practice {
+            lesions: arm == "wide",
+        },
+    )
+}
+
+#[test]
+fn post_growth_grouping_keeps_partial_pairs_and_controls_the_rate_per_pair() -> Result<()> {
+    let start = 16 * CAPACITY;
+    for name in ["small", "wide", "middle"] {
+        let schedule = grouped(name)?;
+        let (_, width) = schedule.after_growth.unwrap();
+        let timing = schedule.timing.unwrap();
+        assert_eq!(timing.rate(CAPACITY - 1), 0.1);
+        assert_eq!(timing.rate(CAPACITY) / width as f32, 0.05 / 64.);
+        assert_eq!(schedule.completed(start - 1), 15);
+        assert_eq!(schedule.completed(start + 3), 16);
+        assert_eq!(schedule.completed(start + width - 1), 16);
+        assert_eq!(schedule.completed(start + width), 17);
+    }
+    assert!(grouped("unknown").is_err());
+    Ok(())
+}
+
 pub(crate) fn statistics(args: &[String]) -> Result<()> {
     let make = |mode| Timing { mode, divisor: 2 }.schedule();
     let (seeds, plans, report) = match args {

@@ -194,6 +194,9 @@ fn first_window(seed: u64) -> Result<()> {
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     match args.as_slice() {
+        [cmd, arm] if cmd == "grouping" => {
+            learning::change::sensitivity::background::timing::grouping(arm)?
+        }
         [cmd, arm] if cmd == "practice" => {
             learning::change::sensitivity::background::eligibility::practice_after_growth(arm)?
         }
@@ -240,7 +243,7 @@ fn main() -> Result<()> {
         [cmd] if cmd == "receptors" || cmd == "neighbors" => learning::regulation::search(cmd)?,
         _ => {
             return Err(
-                "usage: local_circuit covariance|development|confirmation|receptors|neighbors|regulation|change|windows|symmetric|amplitude|sensitivity|recovery|background|scarcity|frequency [SELECTED]|eligibility [SELECTED]|lags [SELECTED]|timing [SELECTED]|recruitment|statistics [replay|storage]|consolidation [DIVISOR]|practice 4|8|16|repeat"
+                "usage: local_circuit covariance|development|confirmation|receptors|neighbors|regulation|change|windows|symmetric|amplitude|sensitivity|recovery|background|scarcity|frequency [SELECTED]|eligibility [SELECTED]|lags [SELECTED]|timing [SELECTED]|recruitment|statistics [replay|storage]|consolidation [DIVISOR]|practice 4|8|16|repeat|grouping short|long|small|wide|middle"
                     .into(),
             );
         }

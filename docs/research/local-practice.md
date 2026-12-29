@@ -76,3 +76,6 @@ Die vier [Messungen](local-circuit/practice/) liefen parallel für
 Der 16er-Lauf umfasst zwei zusätzliche Auswertungen nach Sperre.
 Die Lernspur endet vor der Prüfung. Frühere Reize oder
 die Mittelungsbeträge werden für die fertige Schaltung nicht benötigt.
+
+Der [Gruppierungsversuch](local-grouping.md) prüft diese Erklärung
+mit identischer Paarfolge und unterschiedlichen Lernschritten.

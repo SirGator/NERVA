@@ -86,7 +86,8 @@ def verify_grid(r, graph, bg, d, w):
     u = (w[0]*sigmoid(s1))*s1
     y = (w[1]*sigmoid(s2))*s2
     z = (left[:,None]/2*sigmoid(u))*u + (right[:,None]/2*sigmoid(y))*y
-    check_graph(r, signs, release(np.maximum(0,z-t[:,None])))
+    x = np.maximum(0,z-t[:,None])
+    check_graph(r, signs, x, gates=sigmoid(x))
 
 
 def audit(directory):

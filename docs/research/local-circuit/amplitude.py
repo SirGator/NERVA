@@ -47,7 +47,7 @@ def audit(r):
     return seed, (p, q)
 
 
-def check_graph(r, signs, x):
+def check_graph(r, signs, x, *, gates=None):
     c = contacts(r)
     assert len({i for _, _, i, _ in c}) == len(c) <= 16
     births = [b for b, *_ in c]
@@ -55,13 +55,19 @@ def check_graph(r, signs, x):
     y = np.zeros_like(A)
     for _, sign, i, w in sorted(c, key=lambda a: a[2]):
         assert 0 <= i < 64 and signs[i] == sign and 0 <= w <= 4
-        y += (w if sign == "E" else -w)*x[i]
+        # runtime/iterative/execution.rs applies the source gate to the
+        # coefficient before multiplying by activity. FP32 is not associative.
+        coefficient = np.float32(w if sign == "E" else -w)
+        gated = coefficient if gates is None else coefficient*gates[i]
+        y += gated*x[i]
     for sign in ("E", "I"):
         assert int(r[sign.lower()]) == sum(w > 0 and s == sign for _, s, _, w in c)
     y = np.maximum(0, y)
     margin = TARGET*(y-.5)
     assert abs(margin.min() - float(r["margin"])) < 2e-5
-    assert tuple(np.sum((GROUP == k) & (margin > 0)) for k in range(4)) == counts(r), (r["seed"], r["p4"], r["q4"], r["arm"])
+    actual = tuple(int(np.sum((GROUP == k) & (margin > 0))) for k in range(4))
+    assert actual == counts(r), (r["seed"], r.get("p4",r.get("p16")), r.get("q4",r.get("q16")),
+                                 r.get("background"), r["arm"], actual, counts(r))
     for (a, b), k in zip(NOMINAL, ("y0", "ya", "yb", "yab")):
         v, = y[(A == a) & (B == b)]
         assert abs(float(v) - float(r[k])) < 2e-5
