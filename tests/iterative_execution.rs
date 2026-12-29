@@ -2128,6 +2128,82 @@ fn paired_trace_exchange_is_involutive_and_does_not_transfer_detector_state()
 }
 
 #[test]
+fn saved_cell_transfer_preserves_edges_and_checks_time_before_mutation()
+-> Result<(), IterativeError> {
+    use nerva::core::continuous::SlowState;
+    for slow in [
+        None,
+        Some(SlowState {
+            retention: 0.9,
+            input_gain: 0.1,
+            coupling: 0.3,
+        }),
+    ] {
+        let params = ContinuousParams {
+            slow,
+            ..Default::default()
+        };
+        let build = || IterativeExecution::new_continuous(cyclic_network(), config(3), params);
+        let mut lane = build()?;
+        lane.set_synaptic_trace_read(true);
+        let start = lane.continuous_tick_point()?;
+        lane.set_synaptic_trace(vec![0.1, 0.2])?;
+        for _ in 0..3 {
+            lane.tick_inference(&[(NeuronId(1), 0.9)])?;
+        }
+        let a = lane.state().clone();
+        let slow_a = lane.slow_states().to_vec();
+        let mut mixed = lane.continuous_tick_point()?;
+        lane.restore_continuous_tick_point(&start)?;
+        lane.set_synaptic_trace(vec![-0.3, -0.4])?;
+        let mut foreign = build()?;
+        for _ in 0..3 {
+            lane.tick_inference(&[(NeuronId(2), -0.5)])?;
+            foreign.tick_inference(&[])?;
+        }
+        let b = lane.state().clone();
+        let slow_b = lane.slow_states().to_vec();
+        let donor = lane.continuous_tick_point()?;
+        for mask in [&[][..], &[true], &[true, true, true]] {
+            assert!(mixed.copy_cells_from(&donor, mask).is_err());
+        }
+        assert!(mixed.copy_cells_from(&start, &[true; 2]).is_err());
+        assert!(
+            mixed
+                .copy_cells_from(&foreign.continuous_tick_point()?, &[true; 2])
+                .is_err()
+        );
+        mixed.copy_cells_from(&donor, &[false; 2])?;
+        lane.restore_continuous_tick_point(&mixed)?;
+        assert_eq!(lane.state(), &a);
+        assert_eq!(lane.slow_states(), slow_a);
+        mixed.copy_cells_from(&donor, &[true, false])?;
+        lane.restore_continuous_tick_point(&mixed)?;
+        assert_eq!(lane.state().time(), a.time());
+        assert_eq!(lane.state().step(), a.step());
+        assert_eq!(lane.outputs(), &[b.outputs()[0], a.outputs()[1]]);
+        assert_eq!(
+            lane.state().previous_outputs(),
+            &[b.previous_outputs()[0], a.previous_outputs()[1]]
+        );
+        if slow.is_some() {
+            assert_ne!(slow_a, slow_b);
+            assert_eq!(lane.slow_states(), &[slow_b[0], slow_a[1]]);
+        }
+        assert_eq!(lane.synaptic_trace(), &[0.1, 0.2]);
+        mixed.copy_cells_from(&donor, &[true; 2])?;
+        lane.restore_continuous_tick_point(&mixed)?;
+        assert_eq!(lane.state(), &b);
+        assert_eq!(lane.slow_states(), slow_b);
+        assert_eq!(lane.synaptic_trace(), &[0.1, 0.2]);
+        lane.restore_continuous_tick_point(&donor)?;
+        assert_eq!(lane.state(), &b);
+        assert_eq!(lane.synaptic_trace(), &[-0.3, -0.4]);
+    }
+    Ok(())
+}
+
+#[test]
 fn tick_points_preserve_history_time_and_the_next_transition() -> Result<(), IterativeError> {
     let mut cfg = config(5);
     cfg.persistent_state = true;

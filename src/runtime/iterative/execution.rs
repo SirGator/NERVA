@@ -473,6 +473,49 @@ pub struct ContinuousTickPoint {
     previous: Vec<f32>,
 }
 
+impl ContinuousTickPoint {
+    /// Diagnostic intervention on a saved branch. Copy both adjacent
+    /// activity rows and the optional slow state for each selected cell.
+    /// The mask follows `IterativeExecution::neuron_ids`. Both points must
+    /// come from the same immutable graph at the same clock and step.
+    ///
+    /// The recipient retains all edge state, transmission and random stream.
+    /// Restoring the point reconstructs routing from the mixed outputs.
+    /// Pulse buffers and release detectors managed by callers are untouched.
+    /// A failed check leaves both points unchanged.
+    pub fn copy_cells_from(
+        &mut self,
+        donor: &Self,
+        selected: &[bool],
+    ) -> Result<(), IterativeError> {
+        let dst = &mut self.point;
+        let src = &donor.point;
+        src.validate_for(
+            &dst.edges,
+            &dst.config,
+            Some(dst.params),
+            &dst.bias_offsets,
+            &dst.memory_offsets,
+            &dst.slow_retention_offsets,
+        )?;
+        if dst.time != src.time || self.step != donor.step || selected.len() != dst.outputs.len() {
+            return Err(IterativeError::Config(
+                "cell transfer needs aligned continuous points and one selection per neuron",
+            ));
+        }
+        for (i, &copy) in selected.iter().enumerate() {
+            if copy {
+                dst.outputs[i] = src.outputs[i];
+                self.previous[i] = donor.previous[i];
+                if !dst.slow.is_empty() {
+                    dst.slow[i] = src.slow[i];
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 impl ContinuousReplayPoint {
     fn validate_for(
         &self,
