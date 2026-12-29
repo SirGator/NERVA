@@ -100,3 +100,70 @@ fn weight_schedule_only_changes_after_sixteen_completed_updates() {
         assert_eq!(t.rate(1000), t.rate(16));
     }
 }
+
+/// A planned control sees only the chosen edges and dates of birth.
+/// Matched choices are identical across the two uses of each sign.
+pub(super) fn alternatives(
+    seed: u64,
+    s: &[Source; N],
+    local: &[Contact],
+) -> [(&'static str, Vec<Contact>); 4] {
+    let random = matched(seed, s, local);
+    let mix = |keep: Polarity| {
+        local
+            .iter()
+            .zip(&random)
+            .map(|(&l, &r)| if s[l.index].p == keep { l } else { r })
+            .collect()
+    };
+    [
+        ("replay", local.to_vec()),
+        ("only-e", mix(Polarity::Excitatory)),
+        ("only-i", mix(Polarity::Inhibitory)),
+        ("neither", random),
+    ]
+}
+
+pub(crate) fn recruitment() -> Result<()> {
+    let make = |current, divisor| Timing { current, divisor }.schedule();
+    execute(
+        15991..=16070,
+        &FREQ,
+        &[make(true, 2), make(false, 2), make(true, 1)],
+        Environment { warm: 128, bits: 4 },
+        Report::Recruitment,
+    )
+}
+
+#[test]
+fn replacements_keep_sign_timing_and_identity_in_the_other_arm() {
+    let seed = 15991;
+    let s = sources(seed);
+    let contacts: Vec<_> = (0..16)
+        .map(|index| Contact {
+            index,
+            born: index + 1,
+        })
+        .collect();
+    let [(_, replay), (_, e), (_, i), (_, random)] = alternatives(seed, &s, &contacts);
+    assert_eq!(contacts, replay);
+    assert_ne!(random, replay);
+    for arm in [&random, &e, &i] {
+        let ids = arm
+            .iter()
+            .map(|c| c.index)
+            .collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(ids.len(), contacts.len());
+    }
+    for k in 0..16 {
+        let sign = s[contacts[k].index].p;
+        assert_eq!(sign, s[random[k].index].p);
+        assert_eq!(contacts[k].born, random[k].born);
+        let pair = if sign == Polarity::Excitatory {
+            (contacts[k], random[k])
+        } else {
+            (random[k], contacts[k])
+        };
+        assert_eq!(pair, (e[k], i[k]));
+    }
+}

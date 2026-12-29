@@ -122,7 +122,7 @@ struct Sample {
     input: [f32; 2],
 }
 
-#[derive(Default)]
+#[derive(Debug, PartialEq, Eq, Default)]
 struct Counts {
     accepted: usize,
     false_positive: usize,
@@ -137,6 +137,7 @@ fn practice(
     schedule: Schedule,
     quota: usize,
     env: Environment,
+    forced: Option<&[Contact]>,
 ) -> Result<(Learned, Counts)> {
     let policy = schedule.policy;
     let d = scales(stream.seed);
@@ -170,7 +171,7 @@ fn practice(
         build_trial(s, [1.; 2])?,
         s,
         |n| timing.rate(n),
-        None,
+        forced,
         2 * schedule.window,
         |lane, _| {
             for (index, bits) in events.by_ref() {
@@ -371,6 +372,7 @@ enum Report {
     Original,
     Search,
     Confirmation,
+    Recruitment,
 }
 
 fn execute(
@@ -396,7 +398,7 @@ fn execute(
             let mut quota = 0;
             for &plan in plans {
                 let (mut graph, counts) =
-                    practice(Stream { seed, p, q }, &cells, plan, quota, env)?;
+                    practice(Stream { seed, p, q }, &cells, plan, quota, env, None)?;
                 if plan == plans[0] {
                     quota = counts.accepted;
                 }
@@ -434,6 +436,22 @@ fn execute(
                 };
                 log(&mut graph, &label)?;
                 if plan == plans[0] && !matches!(report, Report::Search) {
+                    if matches!(report, Report::Recruitment) {
+                        for (label, contacts) in timing::alternatives(seed, &cells, &graph.contacts)
+                        {
+                            let (mut counterfactual, matched_counts) = practice(
+                                Stream { seed, p, q },
+                                &cells,
+                                plan,
+                                0,
+                                env,
+                                Some(&contacts),
+                            )?;
+                            assert_eq!(matched_counts, counts);
+                            assert_eq!(counterfactual.contacts, contacts);
+                            log(&mut counterfactual, label)?;
+                        }
+                    }
                     let full = graph.lane.network().clone();
                     for (polarity, name) in [
                         (Polarity::Excitatory, "block-e"),
@@ -507,7 +525,14 @@ fn sliding_reuses_only_the_previous_observation_and_never_a_warmup_pair() -> Res
             .step_by(if sliding { 1 } else { 2 })
             .filter(|pair| pair[0][0] != pair[1][0] && pair[0][1] != pair[1][1])
             .count();
-        let (graph, counts) = practice(stream, &cells, Schedule::frequency(sliding, 8), 0, env)?;
+        let (graph, counts) = practice(
+            stream,
+            &cells,
+            Schedule::frequency(sliding, 8),
+            0,
+            env,
+            None,
+        )?;
         assert_eq!(
             (counts.accepted, counts.missed, counts.false_positive),
             (expected, 0, 0)

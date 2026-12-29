@@ -78,3 +78,6 @@ und 12.776 KiB maximalen RSS, die
 [Bestätigung](local-circuit/timing-confirmation) 193,37 s und
 32.728 KiB. Der frühere Durchlauf `lags all4-16` wurde nach
 der Umstellung zusätzlich gegen sein Archiv geprüft.
+
+Der [Anschlussversuch mit 80 Graphen](local-recruitment.md)
+ersetzt erregende und hemmende Partner getrennt vor dem Lernen.
