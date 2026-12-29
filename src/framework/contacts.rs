@@ -127,10 +127,114 @@ pub fn sample_contacts(
     .fuse())
 }
 
+/// Sample a sparse projection between **disjoint** populations, balancing
+/// both ends. Degrees on each side differ by at most one. A neuron present
+/// in both populations yields `ContactError::Duplicate`. Use [`sample_contacts`]
+/// for recurrent projections. This is a reproducible construction, not a
+/// uniform draw from all graphs having the requested degrees.
+///
+/// Each source takes a row from successive permutations of the targets.
+/// If a row crosses a permutation boundary, finish it from the previous
+/// permutation's used prefix, then shuffle the remaining entries together.
+/// Thus the row never repeats a target and each complete pass over the
+/// targets increments all incoming degrees by exactly one. Storage is
+/// linear in population sizes and does not include an adjacency matrix.
+pub fn sample_even_contacts(
+    sources: &[NeuronId],
+    targets: &[NeuronId],
+    count: usize,
+    seed: u64,
+) -> Result<impl std::iter::FusedIterator<Item = (NeuronId, NeuronId)> + use<>, ContactError> {
+    let mut sources = sorted(sources)?;
+    let mut targets = sorted(targets)?;
+    if let Some(&both) = sources.iter().find(|id| targets.binary_search(id).is_ok()) {
+        return Err(ContactError::Duplicate(both));
+    }
+    if count > sources.len().saturating_mul(targets.len()) {
+        return Err(ContactError::Capacity);
+    }
+    let base = count / sources.len();
+    let extra = count % sources.len();
+    let mut rng = DeterministicRng::new(seed);
+    rng.shuffle(&mut sources);
+    rng.shuffle(&mut targets);
+    let mut used = 0;
+    let mut sources = sources.into_iter().enumerate();
+    let mut row = Vec::new();
+    Ok(std::iter::from_fn(move || {
+        loop {
+            if let Some(pair) = row.pop() {
+                return Some(pair);
+            }
+            let (i, source) = sources.next()?;
+            let degree = base + usize::from(i < extra);
+            if degree == 0 {
+                return None;
+            }
+            let take = degree.min(targets.len() - used);
+            row.extend(targets[used..used + take].iter().map(|&id| (source, id)));
+            if degree == take {
+                used += take;
+            } else {
+                rng.shuffle(&mut targets[..used]);
+                used = degree - take;
+                row.extend(targets[..used].iter().map(|&id| (source, id)));
+                rng.shuffle(&mut targets[used..]);
+            }
+        }
+    })
+    .fuse())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::BTreeSet;
+
+    #[test]
+    fn both_ends_balanced_even_across_partial_rows() {
+        for a in 1..=8 {
+            for b in 1..=11 {
+                let mut src: Vec<_> = (0..a).map(|i| NeuronId(i as u64)).collect();
+                let mut dst: Vec<_> = (0..b).map(|i| NeuronId(50 + i as u64)).collect();
+                for n in 0..=a * b {
+                    let edges: Vec<_> =
+                        sample_even_contacts(&src, &dst, n, 1337).unwrap().collect();
+                    assert_eq!(edges.len(), n);
+                    assert_eq!(edges.iter().collect::<BTreeSet<_>>().len(), n);
+                    assert!(
+                        edges
+                            .iter()
+                            .all(|(s, t)| src.contains(s) && dst.contains(t))
+                    );
+                    for &s in &src {
+                        let degree = edges.iter().filter(|(x, _)| *x == s).count();
+                        assert!((n / a..=n.div_ceil(a)).contains(&degree));
+                    }
+                    for &t in &dst {
+                        let degree = edges.iter().filter(|(_, y)| *y == t).count();
+                        assert!((n / b..=n.div_ceil(b)).contains(&degree));
+                    }
+                    src.reverse();
+                    dst.reverse();
+                    assert!(sample_even_contacts(&src, &dst, n, 1337).unwrap().eq(edges));
+                }
+                assert_eq!(
+                    sample_even_contacts(&src, &dst, a * b + 1, 0).err(),
+                    Some(ContactError::Capacity)
+                );
+            }
+        }
+        let one = [NeuronId(42)];
+        assert_eq!(
+            sample_even_contacts(&one, &one, 0, 0).err(),
+            Some(ContactError::Duplicate(one[0]))
+        );
+        assert_eq!(
+            sample_even_contacts(&[], &one, 0, 0).err(),
+            Some(ContactError::Empty)
+        );
+    }
 
     #[test]
     fn exact_budgets_for_overlapping_and_recurrent_populations() {
