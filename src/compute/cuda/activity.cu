@@ -155,7 +155,7 @@ extern "C" __global__ void nerva_activity_writes(
 // Use the fixed magnitude and soft source gate, without the temporary trace.
 extern "C" __global__ void nerva_activity_oja(
     const unsigned *dims, const float *p, const unsigned *src, const unsigned *dst,
-    const float *amp, const float *sign, const float *h, double *sums
+    const float *amp, const float *sign, const float *h, const unsigned *periods, double *sums
 ) {
     using namespace nv_activity;
     const Shape d(dims);
@@ -165,7 +165,7 @@ extern "C" __global__ void nerva_activity_oja(
     double total = 0.0;
     for (unsigned b=0; b<d.batch; ++b) {
         const unsigned i = b*d.n + src[k], j = b*d.n + dst[k];
-        for (unsigned t=0; t<d.events*d.period; ++t) {
+        for (unsigned t=0; t<periods[b]*d.period; ++t) {
             const float x = h[d.row(t,i)];
             const double gate = delivery(p, x), y = h[d.row(t+1,j)];
             total += gate*y*(sensitivity*x - weight*y);

@@ -348,11 +348,37 @@ impl CudaCompute {
         spec: CudaActivityInput<'_>,
         rule: crate::training::LocalOja,
     ) -> Result<(CudaActivityTape<'_>, crate::training::LocalUpdates), ComputeError> {
+        if spec.periods == 0 {
+            return Err(invalid("invalid activity trajectory shape"));
+        }
+        let lengths = vec![spec.periods; spec.drives.len() / spec.periods];
+        self.record_activity_with_oja_prefixes(lane, spec, rule, &lengths)
+    }
+
+    /// Keep a rectangular tape for differentiation but apply local Oja
+    /// learning only to each sample's real periods. Lengths count complete
+    /// periods, including meaningful silence. The caller must seed unused
+    /// observations with zero and apply the same limits to other observers.
+    pub fn record_activity_with_oja_prefixes(
+        &self,
+        lane: &IterativeExecution,
+        spec: CudaActivityInput<'_>,
+        rule: crate::training::LocalOja,
+        periods: &[usize],
+    ) -> Result<(CudaActivityTape<'_>, crate::training::LocalUpdates), ComputeError> {
+        if spec.periods == 0
+            || periods.len().checked_mul(spec.periods) != Some(spec.drives.len())
+            || periods.iter().any(|&v| v == 0 || v > spec.periods)
+        {
+            return Err(invalid("expected a positive recorded prefix per sample"));
+        }
         let local = crate::training::LocalUpdates::new(rule, lane)
             .map_err(|_| invalid("invalid local learning rate or edge layout"))?;
         let tape = self.record_activity(lane, spec)?;
-        let sums = tape.oja_sums()?;
-        let steps = tape.shape.tick as usize * tape.shape.batch;
+        // Shape::new checked period * ticks and the full batch tape bounds.
+        let lengths = periods.iter().map(|&v| v as u32).collect::<Vec<_>>();
+        let sums = tape.oja_sums(&lengths)?;
+        let steps = periods.iter().sum::<usize>() * spec.ticks_per_period;
         let local = local
             .with_recorded_sums(sums, steps)
             .map_err(|_| invalid("invalid CUDA activity learning signals"))?;

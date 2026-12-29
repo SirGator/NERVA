@@ -405,7 +405,7 @@ impl ActivityFormation {
         if states.iter().any(|row| row.len() != width) {
             return Err(ActivityFormationError::InvalidActivity);
         }
-        self.observe_rows(execution, states.len(), 1, |tick, _| &states[tick])
+        self.observe_rows(execution, states.len(), 1, None, |tick, _| &states[tick])
     }
 
     /// Independent, equal-length recordings laid out by tick, sample and
@@ -419,15 +419,43 @@ impl ActivityFormation {
         states: &[f32],
         batch: usize,
     ) -> Result<(), ActivityFormationError> {
+        self.observe_packed(execution, states, batch, None)
+    }
+
+    /// As in [Self::observe_batch], but record only the indicated number of
+    /// transitions per sample, excluding the initial row. Suffixes introduced
+    /// for rectangular device execution never count as structural evidence.
+    pub fn observe_batch_prefixes(
+        &mut self,
+        execution: &IterativeExecution,
+        states: &[f32],
+        transitions: &[usize],
+    ) -> Result<(), ActivityFormationError> {
+        self.observe_packed(execution, states, transitions.len(), Some(transitions))
+    }
+
+    fn observe_packed(
+        &mut self,
+        execution: &IterativeExecution,
+        states: &[f32],
+        batch: usize,
+        lengths: Option<&[usize]>,
+    ) -> Result<(), ActivityFormationError> {
         let n = execution.edges().rows();
         let stride = n
             .checked_mul(batch)
             .filter(|&v| v > 0 && states.len().is_multiple_of(v))
             .ok_or(ActivityFormationError::InvalidActivity)?;
-        self.observe_rows(execution, states.len() / stride, batch, |tick, sample| {
-            let at = tick * stride + sample * n;
-            &states[at..at + n]
-        })
+        self.observe_rows(
+            execution,
+            states.len() / stride,
+            batch,
+            lengths,
+            |tick, sample| {
+                let at = tick * stride + sample * n;
+                &states[at..at + n]
+            },
+        )
     }
 
     fn observe_rows<'a>(
@@ -435,23 +463,29 @@ impl ActivityFormation {
         execution: &IterativeExecution,
         steps: usize,
         batch: usize,
+        lengths: Option<&[usize]>,
         row: impl Fn(usize, usize) -> &'a [f32],
     ) -> Result<(), ActivityFormationError> {
         self.check_layout(execution)?;
+        let count = |b: usize| lengths.map_or_else(|| steps - 1, |lens| lens[b]);
         if steps < 2
-            || (0..batch).any(|b| (1..steps).any(|t| !self.valid_sample(row(t - 1, b), row(t, b))))
+            || (0..batch).any(|b| {
+                count(b) == 0
+                    || count(b) >= steps
+                    || (1..=count(b)).any(|t| !self.valid_sample(row(t - 1, b), row(t, b)))
+            })
         {
             return Err(ActivityFormationError::InvalidActivity);
         }
         // batch * steps is bounded by the backing slice in both callers.
         self.samples
-            .checked_add(batch * (steps - 1))
+            .checked_add((0..batch).map(count).sum::<usize>())
             .ok_or(ActivityFormationError::SampleCountExhausted)?;
         for b in 0..batch {
             if self.center_recordings {
                 self.segment_start = self.samples;
             }
-            for t in 1..steps {
+            for t in 1..=count(b) {
                 self.accumulate(row(t - 1, b), row(t, b));
             }
         }

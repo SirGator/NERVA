@@ -336,6 +336,30 @@ fn separate_centering_removes_between_recording_offsets_and_controls_keep_budget
     batched.observe_batch(&lane, &states, 2)?;
     assert_eq!(batched.samples(), within.samples());
     assert_eq!(batched.plan(&lane, floor, 10)?, plan);
+
+    // Independent recordings of two and one transitions. A non-finite
+    // placeholder in the unused last row cannot affect either window.
+    let mut prefixes = batched.clone();
+    prefixes.clear_window();
+    let mut truncated = prefixes.clone();
+    truncated.observe_recording(&lane, &series)?;
+    truncated.observe_recording(&lane, &series[..2])?;
+    let mut padded = states.clone();
+    *padded.last_mut().unwrap() = f32::NAN;
+    for lengths in [&[][..], &[1, 0], &[3, 1], &[2, 2]] {
+        assert!(
+            prefixes
+                .observe_batch_prefixes(&lane, &padded, lengths)
+                .is_err()
+        );
+        assert_eq!(prefixes.samples(), 0);
+    }
+    prefixes.observe_batch_prefixes(&lane, &padded, &[2, 1])?;
+    assert_eq!(prefixes.samples(), 3);
+    assert_eq!(
+        prefixes.plan(&lane, floor, 10)?,
+        truncated.plan(&lane, floor, 10)?
+    );
     assert_eq!(
         plan.synapses
             .iter()

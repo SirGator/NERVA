@@ -1203,3 +1203,70 @@ fn cuda_activity_mixes_the_prior_and_candidate_and_trains_all_three_coefficients
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "requires NVIDIA GPU and NVRTC"]
+fn cuda_activity_uses_only_real_periods_for_local_learning() -> Result<()> {
+    use nerva::training::{LocalOja, ParameterBuffers};
+    let lane = graph(&VALUES)?;
+    let device = CudaCompute::new(0)?;
+    let rule = LocalOja { learning_rate: 0.9 };
+    // An unused strong pulse is deliberately not silent. The valid None in
+    // the second sequence still contributes four real learning transitions.
+    let drives = [
+        Some(IDS[0]),
+        Some(IDS[0]),
+        Some(IDS[0]),
+        Some(IDS[3]),
+        None,
+        Some(IDS[2]),
+    ];
+    let spec = CudaActivityInput {
+        periods: 3,
+        ticks_per_period: 4,
+        drives: &drives,
+        amplitude: 0.9,
+        observe: &[IDS[2], IDS[1]],
+        release: ActivityReleaseConfig::new(0.5, 1e-5, 0.5, false)?,
+        gate: SynapticWriteGate::new([-0.5, 12., 9., 8.])?,
+        write_scale: 0.65,
+    };
+    for bad in [&[][..], &[1], &[0, 2], &[3, 4], &[usize::MAX, 1]] {
+        assert!(
+            device
+                .record_activity_with_oja_prefixes(&lane, spec, rule, bad)
+                .is_err()
+        );
+    }
+    let (_, actual) = device.record_activity_with_oja_prefixes(&lane, spec, rule, &[1, 3])?;
+    let (_, full) = device.record_activity_with_oja(&lane, spec, rule)?;
+    let (_, mut expected) = device.record_activity_with_oja(
+        &lane,
+        CudaActivityInput {
+            periods: 1,
+            drives: &drives[..1],
+            ..spec
+        },
+        rule,
+    )?;
+    let (_, second) = device.record_activity_with_oja(
+        &lane,
+        CudaActivityInput {
+            drives: &drives[3..],
+            ..spec
+        },
+        rule,
+    )?;
+    expected.merge(second)?;
+    let mut a =
+        ParameterBuffers::from_execution(lane.network(), lane.edges(), &lane.config().routing)?;
+    a.weights_mut().fill(0.45);
+    let mut b = a.clone();
+    let mut c = a.clone();
+    expected.apply(&mut a)?;
+    actual.apply(&mut b)?;
+    full.apply(&mut c)?;
+    assert!(error(a.weights(), b.weights()) < 2e-7);
+    assert!(error(a.weights(), c.weights()) > 1e-6);
+    Ok(())
+}

@@ -348,3 +348,39 @@ bleibt mit kombinierter absoluter und relativer Grenze von jeweils
 alle ursprünglichen weichen Varianten behalten die absolute Grenze
 0,00001. Eine abweichende Wahl am Umschaltpunkt kann in anderen
 Netzen größere Abweichungen erzeugen.
+
+## Aufnahmen mit unterschiedlichen Nutzlängen
+
+Bei gemeinsamer GPU-Ausführung können kürzere Aufnahmen rechts
+zusätzliche Zeitschritte bekommen. Selbst ohne äußeren Reiz können
+dort Aktivität und synaptische Änderungen auftreten. Deshalb
+unterscheidet die lokale Lernregel zwischen einer echten Pause
+und dem ungenutzten Ende einer Aufnahme.
+
+* `record_activity_with_oja_prefixes` erhält pro Aufnahme die Zahl
+  der echten **Perioden**. Die lokale Summe und ihre Normierung
+  berücksichtigen ausschließlich die zugehörigen neuronalen Takte.
+* `ActivityFormation::observe_batch_prefixes` erhält pro Aufnahme die
+  Zahl echter **Taktübergänge**. Der Anfangszustand belegt eine
+  zusätzliche Zeile. Weder Mittelwerte noch Kovarianzen erhalten
+  Beobachtungen außerhalb dieser Grenzen.
+* Der Aufrufer muss auch die Ableitungen an zusätzlichen
+  Beobachtungszeitpunkten auf null setzen. Die rechte Erweiterung
+  ist nur für voneinander unabhängige Aufnahmen mit kausaler Dynamik
+  geeignet. Der letzte Zustand einer verlängerten Aufnahme darf
+  nicht als aktueller Zustand des kürzeren Stroms verwendet werden.
+
+Der [CUDA-Test](../../tests/cuda_activity.rs) vergleicht eine und
+drei Perioden, jeweils vier Takte, mit zwei separaten Aufnahmen.
+Eine Pause in der zweiten Aufnahme zählt mit. Zusätzliche starke
+Reize am Ende der ersten Aufnahme verändern bei voller Auswertung
+die Gewichte, bleiben bei der begrenzten Auswertung innerhalb von
+2 · 10⁻⁷ der getrennten Läufe. Der [Strukturtest](../../tests/continuous_formation.rs)
+prüft getrennte Zentrierung, ungültige Längen und eine ungültige
+Zahl ausschließlich im verworfenen Bereich. Eine abgewiesene
+Aufnahme verändert den Zähler nicht.
+
+~~~sh
+cargo test --release --locked --features cuda,training,tensor,development \
+  --test cuda_activity --test continuous_formation -- --include-ignored
+~~~
