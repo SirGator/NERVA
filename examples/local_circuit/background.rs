@@ -66,6 +66,7 @@ const FREQ: [(u64, u64); 7] = [(8, 8), (2, 2), (14, 14), (2, 14), (1, 1), (15, 1
 struct Schedule {
     timing: Option<timing::Timing>,
     plan: Option<eligibility::Plan>,
+    after_growth: Option<eligibility::Plan>,
     policy: Policy,
     sliding: bool,
     window: usize,
@@ -76,6 +77,7 @@ impl Schedule {
         Self {
             timing: None,
             plan: None,
+            after_growth: None,
             policy,
             sliding: false,
             window: WINDOW,
@@ -86,6 +88,7 @@ impl Schedule {
         Self {
             timing: None,
             plan: None,
+            after_growth: None,
             policy: Policy::Selective,
             sliding,
             window,
@@ -93,6 +96,9 @@ impl Schedule {
     }
 
     fn name(self) -> String {
+        if let Some(late) = self.after_growth {
+            return format!("practice-{}", late.label(self.window));
+        }
         if let Some(t) = self.timing {
             return t.name();
         }
@@ -188,6 +194,13 @@ fn monitored(
         |lane, completed| {
             if let Some(avg) = averages.as_mut() {
                 avg.observe(completed, lane.network())?;
+            }
+            if completed == CAPACITY
+                && let Some(late) = schedule.after_growth
+            {
+                assert!(late.horizon <= schedule.window);
+                previous.lengthen(late);
+                audit.lengthen(late);
             }
             for (index, bits) in events.by_ref() {
                 let n = index / 2;
@@ -381,6 +394,7 @@ enum Report {
     Confirmation,
     Recruitment,
     Consolidation(Option<u8>),
+    Practice { lesions: bool },
 }
 
 fn execute(
@@ -406,6 +420,7 @@ fn execute(
             let mut quota = 0;
             for &plan in plans {
                 let mut averages = match report {
+                    Report::Practice { .. } => Some(consolidation::Averages::new(Some(2))),
                     Report::Consolidation(selected) => Some(consolidation::Averages::new(selected)),
                     _ => None,
                 };
@@ -455,8 +470,16 @@ fn execute(
                 };
                 log(&mut graph, &label)?;
                 if let Some(avg) = averages {
-                    avg.measure(&mut graph, trial.cycles, log)?;
-                    if matches!(report, Report::Consolidation(None)) {
+                    avg.measure(
+                        &mut graph,
+                        trial.cycles,
+                        matches!(report, Report::Consolidation(Some(_))),
+                        log,
+                    )?;
+                    if matches!(
+                        report,
+                        Report::Consolidation(None) | Report::Practice { lesions: false }
+                    ) {
                         continue;
                     }
                 }

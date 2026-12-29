@@ -74,3 +74,6 @@ Die laufende Mittelung benötigt bei zwei Varianten zwei Felder mit
 je 64 FP64-Werten im Versuchsprogramm. Zur Inferenz bleiben die
 16 Kontakte. Die Simulationen benötigten 39,76 und 184,06 Sekunden
 bei 13.072 und 35.492 KiB maximalem RSS.
+
+Der [Folgeversuch](local-practice.md) hält die Partner fest und
+verändert die Zahl der zugelassenen früheren Beobachtungen.

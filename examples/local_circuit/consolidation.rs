@@ -49,6 +49,7 @@ impl Averages {
         &self,
         graph: &mut Learned,
         windows: usize,
+        separate: bool,
         log: impl Fn(&mut Learned, &str) -> Result<()>,
     ) -> Result<()> {
         assert!(windows >= CAPACITY && windows == self.completed);
@@ -68,7 +69,8 @@ impl Averages {
             graph.lane.replace_network(net)?;
             log(graph, label)
         };
-        if self.divisors.len() == 2 {
+        if separate {
+            assert_eq!(self.divisors.len(), 2);
             let v = &self.values[1];
             apply(v, Some(Polarity::Excitatory), "average-e")?;
             apply(v, Some(Polarity::Inhibitory), "average-i")?;

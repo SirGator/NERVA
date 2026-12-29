@@ -55,6 +55,13 @@ impl<T: Copy> Eligibility<T> {
         }
     }
 
+    /// Old measurements that have already expired stay unavailable.
+    pub(super) fn lengthen(&mut self, next: Plan) {
+        assert!((self.plan.horizon..=16).contains(&next.horizon));
+        self.past.reserve_exact(next.horizon - self.past.len());
+        self.plan = next;
+    }
+
     /// The caller sets force only for fixed-schedule and random controls.
     /// The latest sample is inserted after every requested lag is inspected.
     pub(super) fn collect(
@@ -124,6 +131,29 @@ impl<T: Copy> Eligibility<T> {
             self.past.clear();
         }
     }
+}
+
+pub(crate) fn practice_after_growth(arm: &str) -> Result<()> {
+    let (horizon, reuse) = match arm {
+        "4" => (4, Reuse::All),
+        "8" => (8, Reuse::All),
+        "16" => (16, Reuse::All),
+        "repeat" => (16, Reuse::Repeat),
+        _ => return Err("expected practice 4|8|16|repeat".into()),
+    };
+    let schedule = Schedule {
+        after_growth: Some(Plan { horizon, reuse }),
+        ..timing::online()
+    };
+    execute(
+        16231..=16330,
+        &FREQ,
+        &[schedule],
+        Environment { warm: 128, bits: 4 },
+        Report::Practice {
+            lesions: arm == "16",
+        },
+    )
 }
 
 pub(crate) fn study(args: &[String]) -> Result<()> {
@@ -271,5 +301,36 @@ fn using_both_endpoints_once_and_clearing_on_update_are_distinct() {
         if reuse == Reuse::Once {
             assert!(h.past.is_empty());
         }
+    }
+}
+
+#[test]
+fn lengthening_after_growth_never_recovers_expired_observations() {
+    for reuse in [Reuse::All, Reuse::Repeat] {
+        let mut h = Eligibility::new(Some(Plan {
+            horizon: 4,
+            reuse: Reuse::All,
+        }));
+        let mut out = vec![];
+        for i in 0..10 {
+            h.collect(i, [0., 1.], i, None, &mut out);
+        }
+        h.lengthen(Plan { horizon: 16, reuse });
+        h.collect(10, [1., 0.], 10, None, &mut out);
+        assert_eq!(out.len(), 4);
+        assert_eq!(out[3], if reuse == Reuse::All { (4, 6) } else { (1, 9) });
+        for i in 11..27 {
+            h.collect(i, [0., 1.], i, None, &mut out);
+        }
+        h.collect(27, [1., 0.], 27, None, &mut out);
+        assert_eq!(out.len(), 16);
+        assert_eq!(
+            out[15],
+            if reuse == Reuse::All {
+                (16, 11)
+            } else {
+                (1, 26)
+            }
+        );
     }
 }
