@@ -189,7 +189,7 @@ NERVA/
 | F12 | Strukturplastizität und Pruning | Gemeinsamer Batch-Strukturplan für Wachstum und Pruning im Token-Pfad geprüft |
 | F13 | Integration der Trainingsphasen | Entwicklung, Konsolidierung, Fine-Tuning und Inferenz im Token-Pfad geprüft |
 | F14 | Mathematische Stabilitätsbedingungen | Lean-Schranken und CPU-Diagnose für kontinuierliche Tanh-Dynamik |
-| F15 | Skalierungsfunktionen und Parameterkalibrierung | Backbone-Kosten und stabilitätsbasierte Tanh-Kalibrierung im Token-Pfad geprüft |
+| F15 | Skalierungsfunktionen und Parameterkalibrierung | Parameter- und Kantenbudgets für zwei Token-Architekturen sowie stabilitätsbasierte Tanh-Kalibrierung geprüft |
 | F16 | GPU-Tensor-Kernels | CUDA-Zellübergänge, dichte cuBLAS-Projektionen, Normalisierung und Attention mit Rückwärtsrechnung geprüft |
 | F17 | Batching und parallele Ausführung | Parallele Token-Sequenzbatches mit geordneter Gradientenreduktion geprüft |
 | F18 | Checkpoints und Modellexport | Versionierte Trainingsdateien und Inferenzexport mit Vokabular geprüft |
@@ -387,6 +387,30 @@ Für F15 bietet NERVA Token den theoretischen Kostenrechner
 Beide berechnen Gewichtsspeicher sowie Kantenbesuche und Neuronen-Updates
 für die konfigurierte Iterationstiefe. Kontextverarbeitung, Eingabe- und
 Ausgabeschichten außerhalb des Backbones sowie Routing-Verwaltung kommen hinzu.
+
+Der [Größenrechner in NERVA Token](https://github.com/SirGator/Nerva-Token/blob/c6ef8935487c0ab22594efa89fbc3dfd71ba2db5/src/size_cli.rs)
+bestimmt vor dem Aufbau die größte passende Neuronenzahl unter zwei
+Obergrenzen. Gezählt werden trainierbare Parameter und Kantenbesuche
+pro Token. Die beiden Konstruktoren unterscheiden sich bei Ein- und Ausgabe.
+
+- `size N L d K C V` berücksichtigt Embedding, Readout und die beiden
+  gemeinsamen Zellparameter des zyklischen Modells. Die
+  [binäre Suche](https://github.com/SirGator/NERVA_Math/blob/c1d035ac3ec0478c19d3d3ab5082bbb0d865e1cc/Token/Scaling/NeuronBudget.lean)
+  nutzt die Monotonie der Schichtbreiten bei wachsendem `N`.
+- `size direct N V d` reserviert zwei Portzellen pro Token und genügend
+  erregende Kontakte zu den Ausgängen. Mit gemeinsamem Bias hat der
+  Startgraph $Nd+2$ trainierbare Parameter. Mit individuellem Zellbias
+  sind es $Nd+N+1$. Beide Varianten besuchen anfänglich $4Nd$ Kanten
+  pro Token. Die optionalen Budgetwerte folgen jeweils den Größenangaben.
+
+Beim [direkten Texttraining](https://github.com/SirGator/Nerva-Token/blob/c6ef8935487c0ab22594efa89fbc3dfd71ba2db5/examples/train_neural.rs)
+verwendet `plan` die tatsächliche Vokabulargröße nach dem BPE-Training.
+Mit `--budget` berechnet der Trainer vor jeder möglichen Relaisgeburt den
+Aufwand für zwei neue Synapsen und gegebenenfalls einen Zellbias.
+Die [Lean-Sätze](https://github.com/SirGator/NERVA_Math/blob/c1d035ac3ec0478c19d3d3ab5082bbb0d865e1cc/Token/Scaling/DirectBudget.lean)
+beschreiben Mindestgröße und Budgeterhalt unter diesen Strukturregeln.
+Die Grenzen gelten für den jeweiligen Graphen. Optimiererspeicher,
+Aktivierungen und die Rückwärtsrechnung sind separat zu messen.
 
 `calibrate_continuous_backbone` leitet die Eingabeskala aus der gewünschten
 externen Maximalamplitude ab. Die Methode skaliert die Gewichte anhand der
