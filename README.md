@@ -14,6 +14,8 @@ simulation tick, backpropagation, global loss, or reward signal.
 
 [Forschungsauftrag zu Regelverständnis, Zugriff und Wiedererlernen](docs/understanding-recovery-goal.md)
 
+[Architektur-Forschungsauftrag zu Hemisphären und lernfähigen Regulationsregionen](docs/architecture-research-goal.md)
+
 [Intrinsic Motivation](docs/intrinsic-motivation.md) tracks experiments on novelty,
 habituation and the choice of what to explore.
 

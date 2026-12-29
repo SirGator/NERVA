@@ -235,6 +235,16 @@ geprüft. Der Vergleich verfolgt einzelne Antworten und trennt Abrufhilfen,
 technische Eingriffe und erneutes Lernen. Die erste Versuchsreihe nutzt
 die vorhandenen Zellfunktionen von NERVA Token.
 
+### Hemisphären und lernfähige Regulationsregionen
+
+Der [Architektur-Forschungsauftrag](architecture-research-goal.md) untersucht
+zunächst, wie die Aufteilung eines Kerns in 1, 2, 3, 4, 6, 8 oder 16
+Bereiche den Erwerb neuer Fähigkeiten und den Erhalt früherer Regeln
+beeinflusst. Ein zweiter Schwerpunkt ist die Frage, ob eine gelernte
+Rückkopplung die Auswahl zwischen mehreren Positionen im richtigen
+Moment verbessert. Für jede vorgeschlagene Region sind ein Vergleich
+bei gleichem Budget und gezielte Eingriffe vorgesehen.
+
 ### Baby-1 Handlungsregulation
 
 Der Sensory-Langlauf kombiniert lokale Lernregeln mit dynamischer
