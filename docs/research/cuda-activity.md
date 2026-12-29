@@ -10,7 +10,8 @@ Zellen. Auf dem Host bleiben der ursprüngliche Graph und sein laufender
 Zustand unverändert.
 
 Unterstützt werden FP32-Kanten mit erregendem oder hemmendem Vorzeichen,
-Tanh, Routing mit festem Bias b und Faktor g sowie unmittelbare
+Tanh mit optionaler `UpdateGate`-Regel, Routing mit festem Bias b und
+Faktor g sowie unmittelbare
 aktivitätsabhängige Freigaben ohne zusätzliche Schreibdämpfung.
 Die Übertragung einer Quelle ist x · sigmoid(b + g x). Im Rückwärtslauf
 ist ihre Ableitung σ · (1 + g x (1 − σ)) mit σ = sigmoid(b + g x).
@@ -31,6 +32,48 @@ aufrufenden Modell. Das Verfahren ist auf unabhängige Trainingsfolgen
 ausgerichtet. Für fortgesetzte Inferenz mit laufendem
 Zustand stehen die iterative Laufzeit und der unten beschriebene
 CUDA-Strom zur Verfügung.
+
+## Zustandsabhängiger Zellübergang
+
+Bei aktivierter [Zellregel](../../src/core/continuous.rs) entscheidet
+jede Zelle lokal, wie stark die vorherige Aktivität x erhalten bleibt.
+Mit dem summierten synaptischen und externen Strom z, Eigenrückkopplung
+m und intrinsischem Bias b gilt
+
+~~~text
+u = sigmoid(r x + a z + c)
+v = tanh(m x + z + b)
+y = (1 − u) x + u v
+~~~
+
+Die drei Koeffizienten r, a und c sind gemeinsam trainierbar. Der
+synaptische Schreibvorgang folgt weiterhin seinem eigenen Detektor.
+Für den ankommenden Gradienten d nach Einbezug der Spuränderungen
+setzt der Rückwärtslauf
+
+~~~text
+q  = d u (1 − v²)
+s  = d (v − x) u (1 − u)
+dx = d (1 − u) + q m + s r
+dz = q + s a
+(db, dm)     = (q, q x)
+(dr, da, dc) = (s x, s z, s)
+~~~
+
+`CudaActivityGradient.update_gate` summiert diese drei Beiträge über
+alle Zellen, Schritte und Folgen. Dafür fallen je Zelle und Folge
+T+1 zusätzliche FP32-Stromwerte und drei Summen an. Beim Rücklauf
+wird der jeweils konsumierte Stromplatz für dx wiederverwendet.
+Die CPU-Methode `IterativeExecution::tick_with_currents` gibt dieselben
+Eingangsgrößen in Zeilenreihenfolge aus. Die Aufzeichnung bleibt beim
+Aufrufer. Der laufende Inferenzstrom speichert keine Historie.
+
+Die [numerische Prüfung](../../tests/cuda_activity.rs) verwendet drei
+unabhängige Folgen zu 32 Schritten mit aktiven synaptischen Spuren und
+einer hemmenden Zelle. Gegen zentrale Differenzen in FP64 bei gleichen
+Freigabeentscheidungen lagen alle 18 Ableitungen auf der RTX 3060
+höchstens 1,05 · 10⁻⁷ auseinander. Geprüft wurden Gruppenbreiten
+1, 8 und 32. Das ist eine Funktionsprüfung für diese Konfiguration.
 
 ## Ablauf
 
@@ -103,7 +146,8 @@ entfällt der Rückgriff auf frühere Zeilen der Trainingsaufzeichnung.
 
 Der [Stream](../../src/compute/cuda/activity/stream.rs) belegt für
 N Neuronen, E Kanten und V beobachtete Zellen dauerhaft
-4 · (10 N + 6 E + V + 20) Bytes in Gerätearrays. Darin enthalten sind
+4 · (10 N + 6 E + V + 20) Bytes in Gerätearrays zuzüglich 12 Bytes
+bei aktivierter `UpdateGate`-Regel. Darin enthalten sind
 auch die Graphindizes, Parameter und Arbeitsfelder. Treiberkontext,
 Programmcode, reservierte Allokatorblöcke und CPU-Speicher sind
 ausgenommen. Die Laufzeit behält keine Liste der Eingaben oder Ausgaben.

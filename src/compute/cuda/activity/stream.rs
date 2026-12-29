@@ -352,6 +352,7 @@ impl CudaActivityStream<'_> {
             .arg(&mut self.observed)
             .arg(&input)
             .arg(drives)
+            .arg(&g.gated)
             .arg(&event);
         // SAFETY: Each row reads only its sample and writes its own output,
         // detector and unique port. The scalar path has one sample and one

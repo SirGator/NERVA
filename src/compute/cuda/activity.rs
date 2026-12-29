@@ -144,6 +144,9 @@ pub struct CudaActivityGradient {
     pub weights: Vec<f32>,
     pub biases: Vec<f32>,
     pub memories: Vec<f32>,
+    /// Sum over samples, ticks and cells, in recurrent / input / bias order.
+    /// Zero for a graph without a cell update gate.
+    pub update_gate: [f32; 3],
 }
 
 fn invalid(reason: &'static str) -> ComputeError {
@@ -235,11 +238,14 @@ pub struct CudaActivityTape<'a> {
     graph: DeviceGraph,
     states: CudaSlice<f32>,
     origins: CudaSlice<u32>,
+    // Only gated training needs the aggregate before the intrinsic bias.
+    currents: CudaSlice<f32>,
     traces: CudaSlice<f32>,
     observed: Vec<f32>,
 }
 
 struct DeviceGraph {
+    gated: u32,
     dims: CudaSlice<u32>,
     params: CudaSlice<f32>,
     layout: Arc<Layout>,
@@ -317,10 +323,13 @@ impl CudaCompute {
     ) -> Result<CudaActivityTape<'_>, ComputeError> {
         let (shape, drives) = spec.prepare(lane)?;
         let upload = |e| failure("activity tape allocation", e);
+        let graph = self.activity_graph(lane, shape, spec.config(), true)?;
+        let currents = if graph.gated == 0 { 1 } else { shape.samples };
         let mut tape = CudaActivityTape {
             backend: self,
             shape,
-            graph: self.activity_graph(lane, shape, spec.config(), true)?,
+            graph,
+            currents: self.stream.alloc_zeros(currents).map_err(upload)?,
             states: self.stream.alloc_zeros(shape.samples).map_err(upload)?,
             origins: self.stream.alloc_zeros(shape.samples).map_err(upload)?,
             traces: self.stream.alloc_zeros(shape.traces).map_err(upload)?,
@@ -376,7 +385,7 @@ impl CudaCompute {
             .fixed_source_gate()
             .ok_or_else(|| invalid("activity recording requires a fixed source sigmoid or cutoff"))?;
         if p.activation != Activation::Tanh
-            || p.gate.is_some()
+            || !p.is_valid()
             || p.noise.is_some()
             || p.slow.is_some()
             || lane.config().decay_length.is_some()
@@ -391,7 +400,7 @@ impl CudaCompute {
             || !(0.0..=1.0).contains(&spec.write_scale)
         {
             return Err(invalid(
-                "expected plain tanh cells, FP32 amplitude edges, fixed source routing and immediate gated writes",
+                "expected deterministic single-state tanh cells, FP32 amplitude edges, fixed source routing and immediate gated writes",
             ));
         }
         let [retention, threshold, fraction] = spec
@@ -419,6 +428,9 @@ impl CudaCompute {
                     .map(|id| base + offsets.get(id).copied().unwrap_or_default()),
             );
         }
+        if let Some(gate) = p.gate {
+            params.extend([gate.recurrent, gate.input, gate.bias]);
+        }
         let row = |id| {
             edges
                 .row_of(id)
@@ -435,6 +447,7 @@ impl CudaCompute {
         }
         let upload = |e| failure("activity graph upload", e);
         Ok(DeviceGraph {
+            gated: u32::from(p.gate.is_some()),
             dims: self.stream.clone_htod(&shape.dims).map_err(upload)?,
             params: self.stream.clone_htod(&params).map_err(upload)?,
             layout: self.activity_layout(edges, training)?,

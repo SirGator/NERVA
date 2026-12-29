@@ -102,6 +102,8 @@ impl CudaActivityTape<'_> {
                 .arg(&mut peak)
                 .arg(&mut armed)
                 .arg(&mut output)
+                .arg(&self.graph.gated)
+                .arg(&mut self.currents)
                 .arg(&tick);
             // SAFETY: Each row reads the preceding time slice and owns the
             // next one. Ports are distinct, and input and graph indices were
@@ -164,6 +166,9 @@ impl CudaActivityTape<'_> {
         let mut pair = stream.alloc_zeros::<f32>(s.batch * s.m).map_err(staging)?;
         let mut db = stream.alloc_zeros::<f32>(s.batch * s.n).map_err(staging)?;
         let mut dm = stream.alloc_zeros::<f32>(s.batch * s.n).map_err(staging)?;
+        let gated = self.graph.gated != 0;
+        let gate_values = if gated { 3 * s.batch * s.n } else { 1 };
+        let mut dg = stream.alloc_zeros::<f32>(gate_values).map_err(staging)?;
         let seed_input = stream.clone_htod(seeds).map_err(staging)?;
         let mut call = stream.launch_builder(&kernels.seeds);
         call.arg(&self.graph.dims)
@@ -207,6 +212,10 @@ impl CudaActivityTape<'_> {
                 .arg(&mut adj)
                 .arg(&mut db)
                 .arg(&mut dm)
+                .arg(&self.graph.params)
+                .arg(&self.graph.gated)
+                .arg(&mut self.currents)
+                .arg(&mut dg)
                 .arg(&tick);
             // SAFETY: The receiver owns its row and gathers incident pairs.
             // Nonzero pairs only refer to releases with an earlier origin.
@@ -228,6 +237,8 @@ impl CudaActivityTape<'_> {
                 .arg(&mut adj)
                 .arg(&mut ds)
                 .arg(&mut dw)
+                .arg(&self.graph.gated)
+                .arg(&self.currents)
                 .arg(&tick);
             // SAFETY: Every source owns its outgoing edges and all earlier
             // adjoints of that cell. Adjoints at this tick are read-only.
@@ -250,6 +261,12 @@ impl CudaActivityTape<'_> {
             weights: reduce(&dw, s.m)?,
             biases: reduce(&db, s.n)?,
             memories: reduce(&dm, s.n)?,
+            update_gate: if gated {
+                let v = reduce(&dg, 3)?;
+                [v[0], v[1], v[2]]
+            } else {
+                [0.; 3]
+            },
         };
         stream.synchronize().map_err(staging)?;
         Ok(gradients)

@@ -2161,3 +2161,32 @@ fn tick_points_preserve_history_time_and_the_next_transition() -> Result<(), Ite
     }
     Ok(())
 }
+
+#[test]
+fn continuous_current_capture_matches_the_live_lane_before_memory_and_bias()
+-> Result<(), IterativeError> {
+    let params = ContinuousParams {
+        bias: -0.07,
+        memory: 0.6,
+        gate: Some(nerva::core::gated::UpdateGate {
+            recurrent: -1.2,
+            input: 1.5,
+            bias: -0.2,
+        }),
+        ..Default::default()
+    };
+    let mut live = IterativeExecution::new_continuous(cyclic_network(), config(1), params)?;
+    let mut captured = IterativeExecution::new_continuous(cyclic_network(), config(1), params)?;
+    let drive = [(NeuronId(1), 0.8), (NeuronId(2), -0.4)];
+    for input in [&drive[..], &[], &drive, &[], &[]] {
+        let currents = captured.tick_with_currents(input)?;
+        live.tick_inference(input)?;
+        assert_eq!(live.state(), captured.state());
+        assert_eq!(currents.len(), 2);
+        for (j, z) in currents.into_iter().enumerate() {
+            let previous = live.state().previous_outputs()[j];
+            assert_eq!(params.forward(previous, z).output, live.outputs()[j]);
+        }
+    }
+    Ok(())
+}

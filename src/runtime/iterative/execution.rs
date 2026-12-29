@@ -1426,6 +1426,22 @@ impl IterativeExecution {
         self.tick_inference_with_channel_scales(external, 1.0, 1.0)
     }
 
+    /// Advance like [`Self::tick_inference`] and return the input to each
+    /// continuous cell in row order, including the external drive, before
+    /// bias, intrinsic memory or activation. This skips the per-edge tape.
+    /// The caller owns the row. No such history is kept during generation.
+    pub fn tick_with_currents(
+        &mut self,
+        external: &[(NeuronId, f32)],
+    ) -> Result<Vec<f32>, IterativeError> {
+        if self.continuous.is_none() || !self.config.persistent_state {
+            return Err(IterativeError::Config("tick requires persistent continuous dynamics"));
+        }
+        let mut currents = Vec::new();
+        self.step_capturing_currents(external, StepOptions::default(), Some(&mut currents))?;
+        Ok(currents)
+    }
+
     /// Like [`Self::tick_inference`], scaling incoming synaptic amplitudes for
     /// this tick only. Factors in [0, 1] apply by channel, even when a negative
     /// source output reverses the sign of a contribution. External inputs,
@@ -1462,6 +1478,15 @@ impl IterativeExecution {
         external: &[(NeuronId, f32)],
         options: StepOptions,
     ) -> Result<StepReport, IterativeError> {
+        self.step_capturing_currents(external, options, None)
+    }
+
+    fn step_capturing_currents(
+        &mut self,
+        external: &[(NeuronId, f32)],
+        options: StepOptions,
+        currents: Option<&mut Vec<f32>>,
+    ) -> Result<StepReport, IterativeError> {
         let record = options.record;
         let time = self
             .state
@@ -1484,7 +1509,7 @@ impl IterativeExecution {
                 self.append_offsets(&self.slow_retention_offsets, &mut retentions);
             }
             #[cfg(all(feature = "cuda", feature = "tensor"))]
-            let fused = if !record && options.channel_scales.is_none() && self.transmission.is_none()
+            let fused = if !record && currents.is_none() && options.channel_scales.is_none() && self.transmission.is_none()
                 && !(self.trace_read && !self.synaptic_trace.is_empty())
                 && self.backend.supports_compact_continuous_inference()
                 && self.edges.compact_amplitude_layout().is_some()
@@ -1512,7 +1537,10 @@ impl IterativeExecution {
             } else {
                 let (sums, observations) = self.aggregate_continuous(external, options)?;
                 let mut inputs = Vec::with_capacity(self.edges.rows());
-                noise_rng = self.append_continuous_inputs(params, sums, &mut inputs);
+                noise_rng = self.append_continuous_inputs(params, sums.iter().copied(), &mut inputs);
+                if let Some(row) = currents {
+                    *row = sums;
+                }
                 let transitions = self.backend.continuous_step_with_slow_offsets(
                     params, &inputs, &offsets, &memories, &retentions,
                 )?;

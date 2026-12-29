@@ -4,7 +4,7 @@ use nerva::{
     config::NeuronConfig,
     core::{
         Network, Neuron, NeuronId, Polarity, SimTime, Synapse, SynapseId,
-        continuous::ContinuousParams,
+        continuous::ContinuousParams, gated::UpdateGate,
     },
     learning::{ActivityReleaseConfig, ActivityReleaseDetector},
     math::Position3D,
@@ -140,6 +140,7 @@ fn cuda_activity_uses_sparse_ids_and_checks_shapes() -> Result<()> {
     let tape = device.record_activity(&lane, spec)?;
     let g = tape.backward(&[1., 2., 3., 4.])?;
     assert_eq!(g.weights.len(), EDGES.len());
+    assert_eq!(g.update_gate, [0.; 3]);
     assert!(g.weights.iter().any(|&v| v.abs() > 0.001));
     Ok(())
 }
@@ -156,6 +157,15 @@ fn reference(
     spec: CudaActivityInput<'_>,
     routing: RoutingConfig,
 ) -> Result<Reference> {
+    gated_reference(parameters, spec, routing, None)
+}
+
+fn gated_reference(
+    parameters: &[f32; 15],
+    spec: CudaActivityInput<'_>,
+    routing: RoutingConfig,
+    gate: Option<UpdateGate>,
+) -> Result<Reference> {
     let count = spec.drives.len() / spec.periods;
     let ticks = spec.periods * spec.ticks_per_period;
     let mut record = Reference {
@@ -166,6 +176,10 @@ fn reference(
     };
     for (b, sequence) in spec.drives.chunks_exact(spec.periods).enumerate() {
         let mut lane = routed(parameters, None, EDGES, routing)?;
+        lane.set_continuous_params(ContinuousParams {
+            gate,
+            ..lane.continuous_params().unwrap()
+        })?;
         lane.set_synaptic_trace_read(true);
         let mut last = [0; 4];
         let mut held = [0.; 4];
@@ -240,6 +254,7 @@ fn cuda_activity_uses_the_graphs_fixed_source_gain_and_offset() -> Result<()> {
 /// can otherwise run out of precision before both sides take the same branch.
 fn branch_loss(
     weights: [f64; 15],
+    cell: Option<[f64; 3]>,
     spec: CudaActivityInput<'_>,
     routing: RoutingConfig,
     origins: &[u32],
@@ -270,10 +285,15 @@ fn branch_loss(
                 if seq[t / spec.ticks_per_period] == Some(IDS[j]) {
                     next[j] += f64::from(spec.amplitude);
                 }
-                next[j] =
-                    (next[j] + weights[7 + j] + (f64::from(0.3f32) + weights[11 + j]) * prev[j])
+                let input = next[j];
+                let candidate =
+                    (input + weights[7 + j] + (f64::from(0.3f32) + weights[11 + j]) * prev[j])
                         .tanh();
-                next[j] = correct(((t + 1) * count + b) * 4 + j, next[j]);
+                let mixed = cell.map_or(candidate, |[r, a, b]| {
+                    let u = logistic(r * prev[j] + a * input + b);
+                    (1. - u) * prev[j] + u * candidate
+                });
+                next[j] = correct(((t + 1) * count + b) * 4 + j, mixed);
             }
             for (k, (i, j)) in EDGES.into_iter().enumerate() {
                 let from = origins[(t * count + b) * 4 + i];
@@ -351,7 +371,7 @@ fn check_adjoint(routing: RoutingConfig) -> Result<()> {
         let mut max_error = None;
         let mut branch_error = 0f64;
         let base = VALUES.map(f64::from);
-        let raw = |w| branch_loss(w, spec, routing, &cpu.origins, &seeds, |_, v| v);
+        let raw = |w| branch_loss(w, None, spec, routing, &cpu.origins, &seeds, |_, v| v);
         assert!((raw(base) - loss(&cpu)).abs() < 2e-6);
         // Long trajectories with a cutoff can magnify the difference between
         // a real-valued rollout and the states actually differentiated. Record
@@ -359,7 +379,7 @@ fn check_adjoint(routing: RoutingConfig) -> Result<()> {
         // Adding the SAME constants on both sides preserves the derivatives.
         let mut correction = vec![0.; states.len()];
         if routing.sparsity_threshold > 0. {
-            branch_loss(base, spec, routing, &cpu.origins, &seeds, |i, v| {
+            branch_loss(base, None, spec, routing, &cpu.origins, &seeds, |i, v| {
                 let recorded = f64::from(states[i]);
                 correction[i] = recorded - v;
                 recorded
@@ -367,7 +387,7 @@ fn check_adjoint(routing: RoutingConfig) -> Result<()> {
             assert!(correction.iter().all(|v| v.abs() < 2e-6));
         }
         let evaluate = |w| {
-            branch_loss(w, spec, routing, &cpu.origins, &seeds, |i, v| {
+            branch_loss(w, None, spec, routing, &cpu.origins, &seeds, |i, v| {
                 v + correction[i]
             })
         };
@@ -1107,6 +1127,79 @@ fn resident_point_restores_echoes_and_observations_without_replaying_the_prefix(
         a.tick(Some(IDS[i % 4]))?;
         b.tick(Some(IDS[i % 4]))?;
         assert_eq!(a.observe()?, b.observe()?);
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires NVIDIA driver and NVRTC"]
+fn cuda_activity_mixes_the_prior_and_candidate_and_trains_all_three_coefficients() -> Result<()> {
+    let device = CudaCompute::new(0)?;
+    let gate = UpdateGate {
+        recurrent: -0.75,
+        input: 1.4,
+        bias: -0.45,
+    };
+    let routing = RoutingConfig::soft(-0.2, 1.);
+    let mut lane = routed(&VALUES, None, EDGES, routing)?;
+    lane.set_continuous_params(ContinuousParams {
+        gate: Some(gate),
+        ..lane.continuous_params().unwrap()
+    })?;
+    let stimuli: Vec<_> = (0..24)
+        .map(|i| (i % 5 != 3).then_some(IDS[i % 4]))
+        .collect();
+    let spec = CudaActivityInput {
+        periods: 8,
+        ticks_per_period: 4,
+        drives: &stimuli,
+        amplitude: 0.9,
+        observe: &[IDS[2], IDS[0], IDS[3]],
+        release: ActivityReleaseConfig::new(0.65, 1e-5, 0.5, false)?,
+        gate: SynapticWriteGate::new([-0.5, 12., 9., 8.])?,
+        write_scale: 0.65,
+    };
+    let cpu = gated_reference(&VALUES, spec, routing, Some(gate))?;
+    assert!(cpu.terminal.iter().any(|a| a.abs() > 0.001));
+    let seeds: Vec<_> = (0..cpu.output.len())
+        .map(|i| 0.07 * ((i * 13 % 9) as f32 - 4.))
+        .collect();
+    for lanes in [1, 8, 32] {
+        let backend = device.clone().with_activity_row_lanes(lanes)?;
+        let tape = backend.record_activity(&lane, spec)?;
+        assert!(error(&tape.states()?, &cpu.states) < 2e-6);
+        assert!(error(&tape.terminal_traces()?, &cpu.terminal) < 2e-6);
+        assert_eq!(tape.release_origins()?, cpu.origins);
+        assert!(error(tape.observations(), &cpu.output) < 2e-6);
+        assert_eq!(tape.observations(), backend.observe_activity(&lane, spec)?);
+        let g = tape.backward(&seeds)?;
+        assert!(g.update_gate.iter().all(|v| v.abs() > 1e-5));
+        let gradient = [g.weights, g.biases, g.memories, g.update_gate.to_vec()].concat();
+        let base = [VALUES.to_vec(), vec![gate.recurrent, gate.input, gate.bias]].concat();
+        let loss = |i, delta| {
+            let mut p: Vec<_> = base.iter().copied().map(f64::from).collect();
+            p[i] += delta;
+            branch_loss(
+                p[..15].try_into().unwrap(),
+                Some(p[15..].try_into().unwrap()),
+                spec,
+                routing,
+                &cpu.origins,
+                &seeds,
+                |_, v| v,
+            )
+        };
+        let mut max_error = 0f64;
+        for (i, &derivative) in gradient.iter().enumerate() {
+            let numerical = (loss(i, 1e-6) - loss(i, -1e-6)) / 2e-6;
+            let difference = (numerical - f64::from(derivative)).abs();
+            assert!(
+                difference < 1e-5,
+                "derivative {i} {derivative} vs {numerical}"
+            );
+            max_error = max_error.max(difference);
+        }
+        println!("cell gate lanes={lanes} branch_fd={max_error:.9}");
     }
     Ok(())
 }
