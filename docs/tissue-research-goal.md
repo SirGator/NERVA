@@ -118,6 +118,14 @@ Verschiebungen wie gefordert. Lasse auf der Diagonalen die Verschiebung
 null weg. Jede Verschiebung liefert eine bijektive Zuordnung. So
 entstehen genau 1.440 innere Kontakte mit beiden geforderten Graden.
 
+Die [in Lean geprüfte Richtungsbilanz][balance] hat eine Konsequenz
+für die Versuchsplanung. Sind der innere Ein- und Ausgangsgrad jeder
+Zelle gleich, besitzt jeder innere Kontakt einen gerichteten Rückweg.
+Er kann durch alle übrigen Zellen der Region führen. Prüfe
+seine Länge, Zeit und tatsächliche Wirksamkeit. Eine strikt einseitige
+Kette verbundener Schichten erfordert einen gesonderten Vergleich mit
+veränderter Gradverteilung.
+
 | Beispiel | Quellen je Ziel | Welche Frage ist damit erreichbar? |
 |---|---|---|
 | Verteilt | Zwei aus jedem der sechs Felder | Wirkung räumlicher Trennung bei breitem Austausch |
@@ -393,3 +401,4 @@ gestützte Variante. Bei ungenauer Messung bleibt die Wahl offen.
 [morphogenesis]: https://github.com/SirGator/NERVA_Modell/blob/ab08876b7db139b17a61bdb62ac83ca183ced304/research/morphogenesis/README.md
 [regionalization]: https://github.com/SirGator/NERVA_Modell/blob/ab08876b7db139b17a61bdb62ac83ca183ced304/research/regionalization/README.md
 [paths]: https://github.com/SirGator/Nerva-Token/blob/7514813471f878745f1de2c2e8e56c566e1501be/docs/benchmarks/hemispheres/README.md
+[balance]: https://github.com/SirGator/NERVA_Math/blob/7f69a7e4d6145f6a58ff2e3f12524d683343ab53/docs/tissue-balance.md
