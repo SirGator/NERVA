@@ -245,6 +245,15 @@ Rückkopplung die Auswahl zwischen mehreren Positionen im richtigen
 Moment verbessert. Für jede vorgeschlagene Region sind ein Vergleich
 bei gleichem Budget und gezielte Eingriffe vorgesehen.
 
+### Gewebearchitektur und selbständige Entwicklung
+
+Der [Forschungsauftrag zum neuronalen Gewebe](tissue-research-goal.md)
+trennt die innere Verschaltung einer Region von ihren Anschlüssen.
+Schichten, dichte Zellgruppen, gemeinsame Verbindungswege und
+Auffächerung mit anschließender Zusammenführung werden mit verteilten
+Graphen verglichen. Eine zweite Reihe prüft, welche Gliederung sich aus
+lokaler Erfahrung ergibt und ob sie zu einer bestimmten Leistung beiträgt.
+
 ### Baby-1 Handlungsregulation
 
 Der Sensory-Langlauf kombiniert lokale Lernregeln mit dynamischer

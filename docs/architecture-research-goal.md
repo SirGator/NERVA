@@ -29,6 +29,12 @@ angeborene Aufgaben oder eine bevorzugte Zahl von Hemisphären ab. Prüfe
 jede Behauptung am Verhalten von NERVA. Beschränke die Folgerungen auf die
 untersuchten Graphen und Lernbedingungen.
 
+Der [ergänzende Forschungsauftrag zur Gewebearchitektur](tissue-research-goal.md)
+geht eine Ebene tiefer. Halte die Außengrenzen einer Region fest und
+prüfe, welche inneren Schaltungen ihre mögliche Funktion unterstützen.
+Untersuche anschließend, ob eine ähnliche Gliederung unter lokaler
+Plastizität aus einer anfangs einheitlichen Verteilung entsteht.
+
 ## 1. Verbindlicher Rahmen
 
 - Verwende durchgehend das vorhandene NERVA-Framework. **Die adaptive API
@@ -209,6 +215,13 @@ zeitlich entfalteten Graphen, wie Information vor der Entscheidung von
 einer Seite auf die andere gelangen kann. Prüfe bei Bedarf separat eine
 von Rückwegen getrennte Kontrolle samt Gegenstück mit gleichem Budget.
 Eine gemeinsame lineare Ausgabe kann bereits Informationen kombinieren.
+
+Der [erste Signalversuch][paths] prüft alle 25 Ringbedingungen auf
+untrainierten Token-Graphen derselben Startfamilie. Bei H = 16 und
+b = 0 veränderte ein Impuls nach zwei Takten 238 von 240 gerichteten
+Gruppenpaaren, nach Sperren der Rückkontakte keines. Der Bericht
+verfolgt auch einen vorhandenen, aber stummen Weg über zwei Synapsen.
+Eine entsprechende Prüfung gehört vor den Vergleich der Lernergebnisse.
 
 ### 3.3 Was eine Aufteilung leisten muss
 
@@ -621,3 +634,4 @@ Experiment sie widerlegen könnte.
 [interrupt]: https://github.com/SirGator/Nerva-Token/blob/7da60ed05549dc08a7a7e8c5595f5e9504a83289/docs/benchmarks/dialog-interruption.md
 [bridges]: https://github.com/SirGator/NERVA_Math/blob/ca119a7505f58518b9591f8225b7b42aa77f7a30/docs/bridge-budget.md
 [groups]: https://github.com/SirGator/NERVA_Math/blob/9c04a537991e4584fc0a02a3fff8c26fde3d68d8/Token/Research/GroupRetention.lean
+[paths]: https://github.com/SirGator/Nerva-Token/blob/7514813471f878745f1de2c2e8e56c566e1501be/docs/benchmarks/hemispheres/README.md
