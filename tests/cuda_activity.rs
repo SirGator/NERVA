@@ -1637,3 +1637,94 @@ fn cuda_activity_edge_interleaving_preserves_sample_order_and_group_boundaries()
     }
     Ok(())
 }
+#[test]
+#[ignore = "requires NVIDIA driver and NVRTC"]
+fn cuda_activity_cell_transfer_keeps_recipient_edges_and_refreshes_ports() -> Result<()> {
+    use nerva::compute::cuda::CudaActivityStreamConfig;
+    let device = CudaCompute::new(0)?;
+    let observed = [IDS[3], IDS[0], IDS[2]];
+    let config = CudaActivityStreamConfig {
+        amplitude: 0.9,
+        observe: &observed,
+        release: ActivityReleaseConfig::new(0.65, 1e-5, 0.5, false)?,
+        gate: SynapticWriteGate::new([-0.5, 12., 9., 8.])?,
+        write_scale: 0.65,
+    };
+    for slow in [false, true] {
+        let mut lane = graph(&VALUES)?;
+        if slow {
+            lane.set_continuous_params(ContinuousParams {
+                slow: Some(SlowState {
+                    retention: 0.97,
+                    input_gain: 0.03,
+                    coupling: 0.8,
+                }),
+                ..lane.continuous_params().unwrap()
+            })?;
+        }
+        let mut stream = device.activity_stream(&lane, config)?;
+        let other = device.activity_stream(&lane, config)?.point()?;
+        let initial = stream.point()?;
+        let all = [true; 4];
+        assert!(stream.copy_cells_from(&other, &all).is_err());
+        let mut starts = Vec::new();
+        for j in [0, 2] {
+            stream.reset()?;
+            for t in 0..55 {
+                stream.tick((t % 7 < 3).then_some(IDS[j]))?;
+            }
+            starts.push((stream.point()?, stream.observe()?));
+        }
+        let [(a, x), (b, y)] = starts.as_slice() else {
+            unreachable!()
+        };
+        assert_ne!(x, y);
+        assert!(stream.copy_cells_from(&initial, &all).is_err());
+        assert!(stream.copy_cells_from(a, &all[..3]).is_err());
+        assert_eq!(&stream.observe()?, y);
+
+        for mask in 0..16 {
+            stream.restore_point(a)?;
+            let selected: [bool; 4] = std::array::from_fn(|i| (mask & (1 << i)) != 0);
+            stream.copy_cells_from(b, &selected)?;
+            assert_eq!(stream.ticks(), 55);
+            let mixed = stream.observe()?;
+            for (p, j) in [3, 0, 2].into_iter().enumerate() {
+                assert_eq!(mixed[p], if selected[j] { y[p] } else { x[p] });
+            }
+        }
+
+        // Without any edges carrying traces or new releases written back,
+        // two complementary transfers must also reproduce the slow dynamics.
+        let mut expected = Vec::new();
+        for (i, start) in [b, a].into_iter().enumerate() {
+            stream.restore_point(start)?;
+            stream.clear_synaptic_trace()?;
+            if i == 1 {
+                stream.copy_cells_from(b, &[true, false, false, true])?;
+                stream.copy_cells_from(b, &[false, true, true, false])?;
+            }
+            for t in 0..24 {
+                stream.tick_without_trace_writes(None)?;
+                if i == 0 {
+                    expected.push(stream.observe()?);
+                } else {
+                    assert_eq!(stream.observe()?, expected[t]);
+                }
+            }
+        }
+
+        // With the same cells but a different recipient trace, the next
+        // signal must be different. The donor point is never consumed.
+        stream.restore_point(a)?;
+        stream.copy_cells_from(b, &all)?;
+        assert_eq!(&stream.observe()?, y);
+        stream.tick_without_trace_writes(None)?;
+        let mixed = stream.observe()?;
+        stream.restore_point(b)?;
+        assert_eq!(&stream.observe()?, y);
+        stream.tick_without_trace_writes(None)?;
+        assert_ne!(stream.observe()?, mixed);
+    }
+    Ok(())
+}

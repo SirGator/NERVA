@@ -411,6 +411,20 @@ extern "C" __global__ void nerva_activity_stream_cells(
     });
 }
 
+// A diagnostic intervention at a tick boundary of one live trajectory.
+// The release detector and held presynaptic sample belong to the recipient.
+// Readout is a view of current cells and must change without another tick.
+extern "C" __global__ void nerva_activity_stream_transfer(
+    unsigned n, unsigned flags, const unsigned *port, const unsigned char *take,
+    const float *source, const float *source_peak, float *current, float *peak, float *readout
+) {
+    const unsigned j = blockIdx.x * blockDim.x + threadIdx.x;
+    if (j >= n || !take[j]) return;
+    current[j] = source[j];
+    if (flags & nv_activity::slow_state) peak[n+j] = source_peak[n+j];
+    if (port[j] != nv_activity::none) readout[port[j]] = source[j];
+}
+
 extern "C" __global__ void nerva_activity_stream_writes(
     const unsigned *dims, const float *p, const unsigned *src, const unsigned *dst,
     const float *sign, const float *next, const float *released, float *trace

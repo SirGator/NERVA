@@ -41,3 +41,31 @@ regulären Betrieb gibt es keine zusätzlichen Punkte oder Kopiervorgänge.
 ~~~sh
 cargo test --release --locked --test iterative_execution saved_cell_transfer
 ~~~
+
+## Auf der GPU
+
+`CudaActivityStream::copy_cells_from` übernimmt die ausgewählten
+Zellzustände aus einem Punkt derselben laufenden Ausführung bei
+gleichem Zählerstand. Die Auswahl folgt ebenfalls `neuron_ids()`.
+Für die GPU stellt man zuerst den Empfänger mit `restore_point`
+wieder her und überträgt dann die ausgewählten Zellen in die laufende
+Trajektorie. Die beiden gespeicherten Punkte bleiben unverändert.
+
+Der Kernel aktualisiert die momentane Aktivität, den optionalen
+langsamen Zustand und die davon betroffenen Beobachtungsausgänge.
+Er lässt die detektierten Spitzen, Bereitschaftsflags, gehaltenen
+Signale und Spurwerte beim Empfänger. Die vorherige Aktivität ist im
+GPU-Lauf ein Arbeitspuffer, der vor dem nächsten Lesen überschrieben
+wird. Die Intervention verbraucht keinen Schritt. Nur die Maske
+wird übertragen, die neuronalen Zustände bleiben auf dem Gerät.
+
+Der Test kontrolliert alle 16 Teilmengen eines Graphen mit vier Zellen,
+abweichender Portreihenfolge und einer unbeobachteten Zelle jeweils mit
+und ohne langsamen Zustand. Er prüft auch die Wirkung der Spuren bei
+gleicher Aktivität und die Ablehnung fremder Punkte, ungleicher
+Zeitstände und falscher Maskenlängen.
+
+~~~sh
+cargo test --release --locked --test cuda_activity --features cuda,training,tensor \
+  cuda_activity_cell_transfer -- --ignored
+~~~

@@ -187,6 +187,56 @@ impl CudaActivityStream<'_> {
         Ok(())
     }
 
+    /// Substitute selected fast and optional slow cells from an aligned
+    /// branch of this stream. The mask follows `lane.neuron_ids()`. Keep
+    /// every release detector, held sample, synaptic trace and clock value.
+    /// The donor stays reusable. This operation is for diagnostics only.
+    pub fn copy_cells_from(
+        &mut self,
+        donor: &CudaActivityPoint,
+        selected: &[bool],
+    ) -> Result<(), ComputeError> {
+        let n = self.lane.edges().rows();
+        if self.failed
+            || !Arc::ptr_eq(&self.owner, &donor.owner)
+            || donor.ticks != self.ticks
+            || selected.len() != n
+            || self.current.len() != n
+        {
+            return Err(invalid(
+                "cell transfer needs aligned points of one healthy stream and one selection per neuron",
+            ));
+        }
+        if !selected.iter().any(|&v| v) {
+            return Ok(());
+        }
+        let stream = &self.backend.stream;
+        let mask: Vec<u8> = selected.iter().copied().map(u8::from).collect();
+        let take = stream
+            .clone_htod(&mask)
+            .map_err(|e| failure("activity selection", e))?;
+        let n = n as u32;
+        let mut transfer = stream.launch_builder(&self.backend.activity.stream_transfer);
+        transfer
+            .arg(&n)
+            .arg(&self.graph.cell_flags)
+            .arg(&self.graph.ports)
+            .arg(&take)
+            .arg(&donor.current)
+            .arg(&donor.peak_and_slow)
+            .arg(&mut self.current)
+            .arg(&mut self.peak_and_slow)
+            .arg(&mut self.observed);
+        self.failed = true;
+        // SAFETY: Both points belong to the same immutable single-sample
+        // graph. Shape bounds n, and the optional slow row has n elements.
+        // Each thread writes one cell and at most one unique observed port.
+        unsafe { transfer.launch(LaunchConfig::for_num_elems(n)) }
+            .map_err(|e| failure("activity cell transfer", e))?;
+        self.failed = false;
+        Ok(())
+    }
+
     /// Array payload bytes on the device, including graph indices and
     /// coefficients. Driver, compilation, allocation padding and host
     /// memory are excluded.
