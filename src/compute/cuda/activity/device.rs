@@ -378,23 +378,36 @@ impl CudaActivityTape<'_> {
                 .collect()
         };
         let weights = if self.interleaved_edges() {
-            let values: Vec<f32> = stream.clone_dtoh(&dw).map_err(staging)?;
-            let mut first = 0;
-            let mut result = Vec::with_capacity(groups.len());
-            for &n in groups {
-                let mut sums = Vec::with_capacity(s.m);
-                for edge in values.chunks_exact(s.batch) {
-                    // Same first +0.0 and sample order as the reference.
-                    let sum = edge[first..first + n].iter().fold(0.0f32, |s, &x| s + x);
-                    if !sum.is_finite() {
-                        return Err(invalid("non-finite CUDA activity gradient"));
-                    }
-                    sums.push(sum);
-                }
-                result.push(sums);
-                first += n;
+            // The final source kernel consumed all trace adjoints. Reuse
+            // that storage for one ordered gradient per group and edge.
+            let ends = groups
+                .iter()
+                .scan(0u32, |end, &n| {
+                    *end += n as u32;
+                    Some(*end)
+                })
+                .collect::<Vec<_>>();
+            let ends = stream.clone_htod(&ends).map_err(staging)?;
+            let group_count = groups.len() as u32;
+            let mut reduce_edges = stream.launch_builder(&kernels.weight_sums);
+            reduce_edges
+                .arg(&self.graph.dims)
+                .arg(&ends)
+                .arg(&group_count)
+                .arg(&dw)
+                .arg(&mut ds);
+            // SAFETY: Group sizes are positive and partition the batch.
+            // Both the interleaved inputs and the group-major outputs fit
+            // batch * m. Each of the m threads owns one edge in every group.
+            unsafe { reduce_edges.launch(LaunchConfig::for_num_elems(s.m as u32)) }
+                .map_err(|e| failure("activity weight reduction", e))?;
+            let values = stream
+                .clone_dtoh(&ds.slice(..groups.len() * s.m))
+                .map_err(staging)?;
+            if values.iter().any(|v| !v.is_finite()) {
+                return Err(invalid("non-finite CUDA activity gradient"));
             }
-            result
+            values.chunks_exact(s.m).map(<[_]>::to_vec).collect()
         } else {
             reduce(&dw, s.m, 1usize)?
         };

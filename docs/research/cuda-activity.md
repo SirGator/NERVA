@@ -444,16 +444,29 @@ Beobachtungen behalten ihre bisherige Anordnung.
 Für die Abfrage der letzten Spuren und der Zellverläufe stellt die
 CPU die öffentliche Reihenfolge jeder Zeitzeile wieder her. Der
 zusätzliche Speicher reicht für eine einzige Zeitzeile einschließlich
-aller Folgen. Die Gradienten summiert die CPU direkt aus den
-benachbarten Kantenwerten in
-der bisherigen Reihenfolge und an denselben Gruppengrenzen. Die
-Schnittstellen der Modelle brauchen keine Layoutkenntnis.
+aller Folgen.
+
+Für die Gewichtsgradienten summiert ein GPU-Thread die Folgen einer
+Synapse in ursprünglicher Reihenfolge, je Gruppe ab positivem Nullwert
+in FP32. Eine Baumreduktion könnte durch andere Rundungen den späteren
+Trainingsverlauf verändern. Nach dem letzten Rückwärtsschritt ist der
+Puffer der Spurengradienten frei. In ihm haben alle Gruppensummen Platz,
+weil jede Gruppe mindestens eine Folge enthält. Bei `m` Synapsen,
+`B` Folgen und `G` Gruppen werden dafür `G` Endpositionen zu je vier
+Bytes zur GPU und `4 · m · G` Bytes zur CPU übertragen. Zuvor waren es
+`4 · m · B` Bytes zur CPU. Für 47.620 Synapsen, 64 Folgen und eine Gruppe
+sinkt diese Rückübertragung von 12.190.720 auf 190.480 Bytes. Bei einer
+Gruppe je Folge bleibt sie gleich. Andere Puffer und Übertragungen
+sind in diesen Zahlen nicht enthalten. Die Schnittstellen der Modelle
+brauchen keine Layoutkenntnis.
 
 Der Test `cuda_activity_edge_interleaving_preserves_sample_order_and_group_boundaries`
 vergleicht die vier unterstützten Breiten und jeweils eine Folge
 weniger bzw. mehr, mit vier Kombinationen der beiden optionalen
-Zellmechanismen und gesondert mit expliziter Wahl der Zeilenbreite. Für gemischte Präfixlängen und getrennte
-Gradientengruppen stimmen die Bits der Zellzustände, Freigaben,
+Zellmechanismen und gesondert mit expliziter Wahl der Zeilenbreite.
+Wir prüfen eine Gruppe, eine Gruppe je Folge, zwei ungleiche Gruppen
+und vier Gruppen mit den Größen `1, 3, B − 5, 1`. Für gemischte
+Präfixlängen stimmen die Bits der Zellzustände, Freigaben,
 Endspuren, Ausgaben, lokal aktualisierten Gewichte und sämtlicher
 Ableitungen mit der Referenz überein. Das prüft die gewählten
 Beispielgraphen auf einer RTX 3060. Der

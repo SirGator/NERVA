@@ -219,6 +219,25 @@ extern "C" __global__ void nerva_activity_oja(
     sums[k] = total;
 }
 
+// Each edge has its samples in one contiguous run on interleaved tapes.
+// Reduce from positive zero in the original sample order. In particular,
+// a warp tree or an atomic accumulation could change the training history.
+extern "C" __global__ void nerva_activity_weight_sums(
+    const unsigned *dims, const unsigned *ends, unsigned groups,
+    const float *dw, float *sums
+) {
+    using namespace nv_activity;
+    const Shape d(dims);
+    const unsigned k = blockIdx.x * blockDim.x + threadIdx.x;
+    if (k >= d.m) return;
+    unsigned sample = 0;
+    for (unsigned g=0; g<groups; ++g) {
+        float total = 0.f;
+        for (; sample<ends[g]; ++sample) total += dw[k*d.batch + sample];
+        sums[g*d.m+k] = total;
+    }
+}
+
 // Seeds start in an otherwise empty adjoint tape. A release can point
 // to a much earlier port observation, whose seed must already be present.
 extern "C" __global__ void nerva_activity_seeds(

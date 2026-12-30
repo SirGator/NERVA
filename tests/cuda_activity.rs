@@ -1619,7 +1619,13 @@ fn cuda_activity_edge_interleaving_preserves_sample_order_and_group_boundaries()
                 let traces = tape.terminal_traces()?;
                 assert!(traces.iter().any(|&v| v != 0.));
                 push(&traces);
-                for g in tape.backward_groups(&seeds, &[1, 3, batch - 5, 1])? {
+                let groups = match flags {
+                    0 => vec![batch],
+                    1 => vec![1; batch],
+                    2 => vec![batch - 1, 1],
+                    _ => vec![1, 3, batch - 5, 1],
+                };
+                for g in tape.backward_groups(&seeds, &groups)? {
                     push(&g.weights);
                     push(&g.biases);
                     push(&g.memories);

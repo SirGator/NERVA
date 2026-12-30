@@ -33,6 +33,7 @@ pub(super) struct Kernels {
     reverse_write: CudaFunction,
     reverse_cell: CudaFunction,
     reverse_source: CudaFunction,
+    weight_sums: CudaFunction,
 }
 
 impl CudaCompute {
@@ -129,6 +130,7 @@ impl Kernels {
             reverse_write: kernel("nerva_activity_reverse_write")?,
             reverse_cell: kernel("nerva_activity_reverse_cell")?,
             reverse_source: kernel("nerva_activity_reverse_source")?,
+            weight_sums: kernel("nerva_activity_weight_sums")?,
         })
     }
 }
