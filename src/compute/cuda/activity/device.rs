@@ -2,25 +2,45 @@ use super::{ComputeError, CudaActivityGradient, CudaActivityTape, GATED, SLOW, f
 use cudarc::driver::{LaunchConfig, PushKernelArg};
 
 impl CudaActivityTape<'_> {
-    /// One warp per neuron for a complete group of independent samples.
+    /// Independent samples of each neuron occupy adjacent slots.
     /// No padding, no changes to any public sample order.
     pub fn interleaved_edges(&self) -> bool {
         let k = &self.backend.activity;
-        self.shape.batch == 32 && k.interleave && k.row_threads.is_none() && k.row_lanes.is_none()
+        matches!(self.shape.batch, 8 | 16 | 32 | 64)
+            && k.interleave
+            && k.row_threads.is_none()
+            && k.row_lanes.is_none()
+    }
+
+    // Zero retains the original recording order in every CUDA kernel.
+    fn sample_shift(&self) -> u32 {
+        if self.interleaved_edges() {
+            self.shape.batch.trailing_zeros()
+        } else {
+            0
+        }
     }
 
     fn cells(&self) -> LaunchConfig {
+        let count = (self.shape.batch * self.shape.n) as u32;
         if self.interleaved_edges() {
+            // Share a row between threads only for batches smaller than a warp.
+            // Keep these widths in sync with tape_rows() in activity.cu.
+            let lanes = match self.shape.batch {
+                8 => 8,
+                16 => 4,
+                _ => 1,
+            };
+            let rows = 128 / lanes;
             return LaunchConfig {
-                block_dim: (1, 128, 1),
-                grid_dim: ((self.shape.n as u32).div_ceil(4), 1, 1),
+                block_dim: (lanes, rows, 1),
+                grid_dim: (count.div_ceil(rows), 1, 1),
                 shared_mem_bytes: 0,
             };
         }
-        self.backend.activity.rows(
-            (self.shape.batch * self.shape.n) as u32,
-            (self.shape.batch * self.shape.m) as u32,
-        )
+        self.backend
+            .activity
+            .rows(count, (self.shape.batch * self.shape.m) as u32)
     }
 
     fn edges(&self) -> LaunchConfig {
@@ -102,7 +122,7 @@ impl CudaActivityTape<'_> {
 
     fn writes(&mut self, first: u32, end: u32) -> Result<(), ComputeError> {
         let grid = self.edges();
-        let interleave = u32::from(self.interleaved_edges());
+        let shift = self.sample_shift();
         let mut call = self
             .backend
             .stream
@@ -117,7 +137,7 @@ impl CudaActivityTape<'_> {
             .arg(&mut self.traces)
             .arg(&first)
             .arg(&end)
-            .arg(&interleave);
+            .arg(&shift);
         // SAFETY: Each edge of a sample has a unique slot at each tick
         // inside this block. Only completed cell rows and origins are read.
         unsafe { call.launch(grid) }.map_err(|e| failure("activity writes", e))?;
@@ -128,7 +148,7 @@ impl CudaActivityTape<'_> {
         let stream = &self.backend.stream;
         let s = self.shape;
         let grid = self.cells();
-        let interleave = u32::from(self.interleaved_edges());
+        let shift = self.sample_shift();
         let n = s.batch * s.n;
         let staging = |e| failure("activity recording buffers", e);
         let inputs = stream.clone_htod(drives).map_err(staging)?;
@@ -157,7 +177,7 @@ impl CudaActivityTape<'_> {
                 .arg(&mut self.currents)
                 .arg(&mut self.slow)
                 .arg(&tick)
-                .arg(&interleave);
+                .arg(&shift);
             // SAFETY: Each row reads the preceding time slice and owns the
             // next one. Ports are distinct, and input and graph indices were
             // checked before upload. All launches use the same stream.
@@ -177,7 +197,7 @@ impl CudaActivityTape<'_> {
         let staging = |e| failure("activity Oja buffers", e);
         let valid = stream.clone_htod(periods).map_err(staging)?;
         let mut sums = stream.alloc_zeros::<f64>(self.shape.m).map_err(staging)?;
-        let interleave = u32::from(self.interleaved_edges());
+        let shift = self.sample_shift();
         let mut call = stream.launch_builder(&self.backend.activity.oja);
         call.arg(&self.graph.dims)
             .arg(&self.graph.params)
@@ -188,7 +208,7 @@ impl CudaActivityTape<'_> {
             .arg(&self.states)
             .arg(&valid)
             .arg(&mut sums)
-            .arg(&interleave);
+            .arg(&shift);
         // SAFETY: One validated prefix length per sample, at most the recorded
         // period count. Each edge owns one f64 and reads only completed rows within
         // the validated sample and tick dimensions. The tape stays immutable.
@@ -237,7 +257,7 @@ impl CudaActivityTape<'_> {
             .as_ref()
             .ok_or_else(|| invalid("missing CUDA outgoing training index"))?;
         let (cells, edges) = (self.cells(), self.edges());
-        let interleave = u32::from(self.interleaved_edges());
+        let shift = self.sample_shift();
         let staging = |e| failure("activity backward buffers", e);
         let mut adj = stream.alloc_zeros::<f32>(s.samples).map_err(staging)?;
         let mut ds = stream.alloc_zeros::<f32>(s.batch * s.m).map_err(staging)?;
@@ -260,7 +280,7 @@ impl CudaActivityTape<'_> {
             .arg(&self.graph.ports)
             .arg(&seed_input)
             .arg(&mut adj)
-            .arg(&interleave);
+            .arg(&shift);
         // SAFETY: The validated port mapping is injective within each
         // sample. Only observation ticks are initialized in the zero tape.
         let seed_grid = LaunchConfig::for_num_elems((s.batch * s.n) as u32);
@@ -283,7 +303,7 @@ impl CudaActivityTape<'_> {
                 .arg(&mut ds)
                 .arg(&mut pair)
                 .arg(&tick)
-                .arg(&interleave);
+                .arg(&shift);
             // SAFETY: Each thread writes its own edge contribution, reading
             // either two checkpoints or the just reconstructed interior.
             unsafe { write.launch(edges) }.map_err(|e| failure("activity write gradient", e))?;
@@ -307,7 +327,7 @@ impl CudaActivityTape<'_> {
                 .arg(&mut dslow)
                 .arg(&mut dparams)
                 .arg(&tick)
-                .arg(&interleave);
+                .arg(&shift);
             // SAFETY: The receiver owns its row and gathers incident pairs.
             // Nonzero pairs only refer to releases with an earlier origin.
             unsafe { cell.launch(cells) }.map_err(|e| failure("activity cell gradient", e))?;
@@ -331,7 +351,7 @@ impl CudaActivityTape<'_> {
                 .arg(&self.graph.cell_flags)
                 .arg(&self.currents)
                 .arg(&tick)
-                .arg(&interleave);
+                .arg(&shift);
             // SAFETY: Every source owns its outgoing edges and all earlier
             // adjoints of that cell. Adjoints at this tick are read-only.
             unsafe { source.launch(cells) }.map_err(|e| failure("activity source gradient", e))?;

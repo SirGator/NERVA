@@ -36,8 +36,8 @@ pub(super) struct Kernels {
 }
 
 impl CudaCompute {
-    /// Store the independent edge states of 32 recordings next to each other.
-    /// One warp walks a single CSR row across its samples in the same order.
+    /// Store the independent states of 8, 16, 32 or 64 recordings side by side.
+    /// Cooperative row products are accumulated in their original order.
     /// Other batch sizes, explicit row launch overrides and streaming keep
     /// their original implementation. This only changes tape execution.
     pub fn with_activity_interleaved_edges(mut self) -> Self {

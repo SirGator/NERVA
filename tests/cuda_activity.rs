@@ -1555,7 +1555,7 @@ fn cuda_activity_edge_interleaving_preserves_sample_order_and_group_boundaries()
     let device = CudaCompute::new(0)?.with_activity_index_reuse();
     let interleaved = device.clone().with_activity_interleaved_edges();
     let forced = interleaved.clone().with_activity_row_lanes(8)?;
-    for batch in [31usize, 32, 33] {
+    for batch in [7usize, 8, 9, 15, 16, 17, 31, 32, 33, 63, 64, 65] {
         let mut lane = graph(&VALUES)?;
         for flags in 0..4 {
             let extended = flags & 2 != 0;
@@ -1629,8 +1629,9 @@ fn cuda_activity_edge_interleaving_preserves_sample_order_and_group_boundaries()
                 Ok(result)
             };
             let reference = run(&device, false)?;
-            assert!(reference == run(&interleaved, batch == 32)?);
-            if batch == 32 {
+            let packed = matches!(batch, 8 | 16 | 32 | 64);
+            assert!(reference == run(&interleaved, packed)?);
+            if packed {
                 assert!(reference == run(&forced, false)?);
             }
         }

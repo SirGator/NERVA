@@ -405,25 +405,38 @@ folgen einem eigenen Rechenweg.
 Die [Erweiterung um den langsamen Zustand](cuda-slow-cell.md)
 prüft das Zusammenspiel mit den bereits vorhandenen Zellfunktionen.
 
-## Gemeinsam verarbeitete Synapsen in 32 unabhängigen Folgen
+## Gemeinsam verarbeitete Synapsen in unabhängigen Folgen
 
 `CudaCompute::with_activity_interleaved_edges()` aktiviert für eine
-Trainingsaufzeichnung aus genau 32 Folgen eine alternative Anordnung
-der temporären Kantenwerte. `CudaActivityTape::interleaved_edges()`
+Trainingsaufzeichnung mit 8, 16, 32 oder 64 parallelen Folgen eine
+alternative Anordnung der temporären Kantenwerte. `CudaActivityTape::interleaved_edges()`
 zeigt an, ob sie verwendet wurde. Bei jeder anderen Anzahl oder einer
 expliziten Wahl der Threads je Block beziehungsweise je Neuron gilt
 die bisherige Anordnung. Ein Inferenzstrom bleibt unverändert.
 
-Für Folge `b` und Kante `k` wechselt der Index von `b * E + k`
-zu `32 * k + b`. Dieser Index gilt auch in der Wiederholung eines
+Bei `B` parallelen Folgen wechselt der Index für Folge `b` und Kante
+`k` von `b * E + k` zu `B * k + b`. Der CUDA-Kernel erhält den Exponenten
+`s` mit `B = 2^s`. Null markiert die ursprüngliche Anordnung. Dieser Index gilt auch in der Wiederholung eines
 Zeitblocks, bei der Ableitung nach der Synapsenspur und für die
 Gewichtsgradienten. Der Speicherbedarf dieser Gerätefelder bleibt
-gleich. Je 32 Threads verarbeiten die gleiche Zeile der Adjazenzliste
-in unterschiedlichen Folgen. Jeder Thread summiert die Produkte
-seines Neurons in ursprünglicher Reihenfolge.
+gleich. Die Zahl der Threads für die Produkte einer Zeile hängt von
+der Breite der Aufzeichnung ab.
+
+| Parallele Folgen | Threads je Neuron und Folge | Zeilen je Block mit 128 Threads |
+| ---: | ---: | ---: |
+| 8 | 8 | 16 |
+| 16 | 4 | 32 |
+| 32 | 1 | 128 |
+| 64 | 1 | 128 |
+
+Jede Gruppe verarbeitet die Produkte in der Reihenfolge der Adjazenzliste.
+Bei mehreren Threads übernimmt der erste die Summe in der ursprünglichen
+Reihenfolge. Der letzte Block einer Zeile darf kürzer sein. Jede Gruppe
+benutzt dafür eine eigene Maske. Auch bei einer Freigabe in nur einem
+Teil der Folgen bleibt die Gruppe für das betreffende Neuron vollständig.
 
 Bei den Zellaktivitäten, Freigabezeitpunkten und den dazugehörigen
-Ableitungen gilt `32 * i + b` für Neuron `i` und Folge `b` im selben
+Ableitungen gilt `B * i + b` für Neuron `i` und Folge `b` im selben
 Zeitschritt. Lokale Oja-Beiträge werden weiterhin je Synapse in der
 Reihenfolge Folge, Zeit summiert. Der langsame Zellzustand und die
 Beobachtungen behalten ihre bisherige Anordnung.
@@ -437,12 +450,16 @@ der bisherigen Reihenfolge und an denselben Gruppengrenzen. Die
 Schnittstellen der Modelle brauchen keine Layoutkenntnis.
 
 Der Test `cuda_activity_edge_interleaving_preserves_sample_order_and_group_boundaries`
-vergleicht 31, 32 und 33 Folgen mit vier Kombinationen der beiden
-optionalen Zellmechanismen. Für gemischte Präfixlängen und getrennte
+vergleicht die vier unterstützten Breiten und jeweils eine Folge
+weniger bzw. mehr, mit vier Kombinationen der beiden optionalen
+Zellmechanismen und gesondert mit expliziter Wahl der Zeilenbreite. Für gemischte Präfixlängen und getrennte
 Gradientengruppen stimmen die Bits der Zellzustände, Freigaben,
 Endspuren, Ausgaben, lokal aktualisierten Gewichte und sämtlicher
 Ableitungen mit der Referenz überein. Das prüft die gewählten
-Beispielgraphen auf einer RTX 3060.
+Beispielgraphen auf einer RTX 3060. Der
+[Lean-Beweis zur fortlaufenden Berechnung](https://github.com/SirGator/NERVA_Math/blob/8c658f6/docs/interleaved.md)
+beschreibt die Voraussetzungen für dieselbe Zustandsfolge bei
+blockweiser Summation.
 
 ~~~sh
 cargo test --locked --release --test cuda_activity --features cuda,training,tensor \
