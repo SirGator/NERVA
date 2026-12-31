@@ -521,6 +521,14 @@ impl Simulation<PairStdp> {
         Ok(())
     }
 
+    /// Pause or resume just the installed pair rule. Utility arrivals,
+    /// homeostatic clocks and development windows retain their own policies.
+    /// The pair history is retained, not replayed for the disabled interval.
+    /// This does not disable independent weight writers such as competition.
+    pub fn set_pair_rule_enabled(&mut self, enabled: bool) {
+        self.plasticity_rule.set_enabled(enabled);
+    }
+
     /// Configures the installed rule's experimental local rate correction.
     pub fn configure_pair_rate_correction(
         &mut self,

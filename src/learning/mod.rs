@@ -12,6 +12,8 @@ pub mod adjacent;
 pub mod arrival_confirmation;
 /// Hard bounds for non-negative synaptic weight magnitudes.
 pub mod bounds;
+/// Centered release and membrane evidence with bounded weight publication.
+pub mod centered;
 /// Optional fixed-budget competition among excitatory incoming synapses.
 pub mod competition;
 /// Reversible local confirmation with history-dependent protection.

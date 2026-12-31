@@ -2209,3 +2209,34 @@ fn invalid_external_input_is_rejected_before_scheduling() {
     ));
     assert_eq!(simulation.pending_event_count(), 0);
 }
+
+#[test]
+fn disabling_only_pair_updates_keeps_utility_live() {
+    let mut sim = Simulation::with_utility_rule(
+        connected_network(Polarity::Excitatory),
+        PairStdp::new(&crate::config::LearningConfig {
+            enabled: true,
+            max_weight: 2.,
+            ..Default::default()
+        }),
+        Box::new(crate::learning::ExcitatoryCausalUtility),
+        RuntimeConfig::default(),
+        1.0,
+    )
+    .unwrap();
+    sim.set_pair_rule_enabled(false);
+    assert!(sim.learning_enabled());
+    sim.schedule_external_input(SimTime(0), NeuronId(1), 1.1)
+        .unwrap();
+    sim.run().unwrap();
+    let edge = sim.network().synapse(SynapseId(1)).unwrap();
+    assert_eq!(edge.weight().get(), 1.);
+    assert_eq!(edge.pre_trace(), 0.);
+    assert!(edge.utility_eligibility() > 0.);
+    assert!(edge.utility() > 0.);
+    sim.set_pair_rule_enabled(true);
+    sim.schedule_external_input(SimTime(100), NeuronId(1), 1.1)
+        .unwrap();
+    sim.run().unwrap();
+    assert!(sim.network().synapse(SynapseId(1)).unwrap().weight().get() > 1.);
+}
