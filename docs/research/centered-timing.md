@@ -189,3 +189,6 @@ Enthalten sind beide alternierenden Startfolgen, die groben und feinen
 Abrufzahlen sowie pro Reihenfolge die mittlere Nettoänderung und das Mittel
 der absoluten Differenzen zwischen Anfangs- und Endgewicht. Die Lean-Abweichung erscheint
 getrennt auf der Fehlerausgabe.
+
+Der [Abstandsversuch](centered-lag.md) trennt die erste Reaktion von
+den Folgen wiederholter Paare und einer zeitlich begrenzten Lernfreigabe.
