@@ -23,6 +23,9 @@ const DELAY: u64 = 200;
 const PERIOD: u64 = 32;
 const REPEATS: u64 = 64;
 const CAP: f32 = 0.95;
+const MEMBRANE_US: f32 = 500.;
+const STRONG: f32 = 1.1;
+const WEAK: f32 = 0.5;
 const INITIAL: [f32; 5] = [0.28, 0.38, 0.48, 0.58, 0.68];
 const BIASES: [f32; 5] = [0.25, 0.35, 0.45, 0.55, 0.65];
 
@@ -76,11 +79,19 @@ fn lean_checks() -> Result<f32> {
 enum Arm {
     A,
     B,
+    ASensory,
+    BSensory,
     C,
     D,
     E,
     Epre,
     Epost,
+}
+
+impl Arm {
+    fn pairs(self) -> bool {
+        matches!(self, Self::A | Self::B | Self::ASensory | Self::BSensory)
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -89,6 +100,9 @@ enum Readout {
     Peak,
     Spike,
     Sensory,
+    Immediate,
+    Other,
+    OtherSensory,
 }
 
 fn build(arm: Arm, start: f32) -> Result<Sim> {
@@ -103,7 +117,7 @@ fn build(arm: Arm, start: f32) -> Result<Sim> {
                 resting_potential: 0.,
                 reset_potential: 0.,
                 threshold: 1.,
-                membrane_tau_us: 500.,
+                membrane_tau_us: MEMBRANE_US,
                 ..Default::default()
             },
             SimTime::ZERO,
@@ -117,15 +131,21 @@ fn build(arm: Arm, start: f32) -> Result<Sim> {
         DELAY,
         true,
     )?)?;
-    let mut pair = PairStdp::try_from_config(&LearningConfig {
+    let mut config = LearningConfig {
         max_weight: CAP,
         ..Default::default()
-    })?;
-    if arm == Arm::B {
+    };
+    if matches!(arm, Arm::ASensory | Arm::BSensory) {
+        config.a_plus = 0.00010;
+        config.a_minus = 0.00012;
+    }
+    let mut pair = PairStdp::try_from_config(&config)?;
+    if matches!(arm, Arm::B | Arm::BSensory) {
         pair.set_rate_correction(Some(2_000_000.))?;
     }
     let mut sim = Simulation::new(net, pair, RuntimeConfig::default(), 10.)?;
-    sim.set_pair_rule_enabled(matches!(arm, Arm::A | Arm::B));
+    sim.set_pair_rule_enabled(arm.pairs());
+    sim.set_dynamics_auditing(true);
     if arm == Arm::C {
         sim.freeze_learning();
     }
@@ -150,20 +170,63 @@ enum Pattern {
     Alternating(i32),
 }
 
+struct Sample {
+    arrival: Option<f32>,
+    fired: bool,
+    before_reset: Option<f32>,
+}
+
+/// Two passive cells only, no overlapping refractory periods. Reconstruct
+/// the arrival's residue in the same units as the observed membrane.
+/// No post-spike flag, stimulus timing or stimulus strength enters here.
+fn other_voltage(
+    before_reset: Option<f32>,
+    endpoint: f32,
+    incoming: f32,
+    own: &mut f32,
+    immediate_only: bool,
+) -> f32 {
+    let own_now = if immediate_only {
+        incoming
+    } else {
+        *own * (-(STEP as f32) / MEMBRANE_US).exp() + incoming
+    };
+    // A reset clears all contributions. The bound also guards rounding.
+    *own = own_now.min(endpoint);
+    (before_reset.unwrap_or(endpoint) - own_now).clamp(0., 1.)
+}
+
 /// Every bin is checked against emitted spikes and actual arrivals.
 /// The local rule receives measured data, never the scheduled order.
-fn present(sim: &mut Sim, t: u64, pre: bool, post: bool) -> Result<(Option<f32>, bool)> {
+fn present(sim: &mut Sim, t: u64, pre: bool, post: bool, drive: f32) -> Result<Sample> {
     if pre {
         sim.schedule_external_input(SimTime(t - DELAY), PRE, 1.1)?;
     }
     if post {
-        sim.schedule_external_input(SimTime(t), POST, 1.1)?;
+        sim.schedule_external_input(SimTime(t), POST, drive)?;
     }
     sim.run_until(SimTime(t))?;
     let mut arrival = None;
+    let mut before_reset = None;
     let mut fired = false;
     for ev in sim.drain_event_log().into_events() {
         match ev {
+            ObservationEvent::NeuronIntegrated {
+                time,
+                target: POST,
+                potential_before,
+                summed_input,
+                refractory_until,
+                ..
+            } => {
+                assert_eq!(time, SimTime(t));
+                assert!(time >= refractory_until);
+                assert!(
+                    before_reset
+                        .replace(potential_before + summed_input)
+                        .is_none()
+                );
+            }
             ObservationEvent::SynapticArrival {
                 time,
                 synapse_id: LINK,
@@ -181,13 +244,19 @@ fn present(sim: &mut Sim, t: u64, pre: bool, post: bool) -> Result<(Option<f32>,
             _ => {}
         }
     }
-    assert_eq!((arrival.is_some(), fired), (pre, post));
-    Ok((arrival, fired))
+    assert_eq!(before_reset.is_some(), pre || post);
+    assert_eq!((arrival.is_some(), fired), (pre, post && drive >= 1.));
+    Ok(Sample {
+        arrival,
+        fired,
+        before_reset,
+    })
 }
 
-fn train(arm: Arm, readout: Readout, start: f32, pattern: Pattern) -> Result<Sim> {
+fn train(arm: Arm, readout: Readout, start: f32, pattern: Pattern, drive: f32) -> Result<Sim> {
     let mut sim = build(arm, start)?;
-    let sensory = matches!(readout, Readout::Sensory);
+    let sensory = matches!(readout, Readout::Sensory | Readout::OtherSensory);
+    let mut own = 0.;
     let rule = CenteredDynamics::new(
         STEP as f32,
         200_000.,
@@ -217,10 +286,14 @@ fn train(arm: Arm, readout: Readout, start: f32, pattern: Pattern) -> Result<Sim
             let t = (1 + epoch * PERIOD + bin) * STEP;
             let pre = bin == 8 + (-lag).max(0) as u64 && !matches!(pattern, Pattern::PostOnly);
             let post = bin == 8 + lag.max(0) as u64 && !matches!(pattern, Pattern::PreOnly);
-            let (arrival, fired) = present(&mut sim, t, pre, post)?;
+            let Sample {
+                arrival,
+                fired,
+                before_reset,
+            } = present(&mut sim, t, pre, post, drive)?;
             counts.0 += u64::from(arrival.is_some());
             counts.1 += u64::from(fired);
-            if matches!(arm, Arm::A | Arm::B | Arm::C) {
+            if arm.pairs() || arm == Arm::C {
                 continue;
             }
             let mut x = if sensory {
@@ -231,15 +304,25 @@ fn train(arm: Arm, readout: Readout, start: f32, pattern: Pattern) -> Result<Sim
             };
             let mut u = match readout {
                 Readout::Spike => f32::from(fired),
-                // With threshold 1 and no refractory overlap, this
-                // reconstructs the potential just before reset clipped to 1.
-                Readout::Peak if fired => 1.,
-                Readout::Peak | Readout::Voltage | Readout::Sensory => {
+                _ => {
                     // Advance a copy so silent bins observe the same clock
                     // without injecting artificial zero-current batches.
                     let mut cell = sim.network().neuron(POST).unwrap().clone();
                     cell.advance_to(SimTime(t))?;
-                    cell.membrane_potential()
+                    let endpoint = cell.membrane_potential();
+                    match readout {
+                        Readout::Peak => before_reset.unwrap_or(endpoint).min(1.),
+                        Readout::Other | Readout::OtherSensory | Readout::Immediate => {
+                            other_voltage(
+                                before_reset,
+                                endpoint,
+                                arrival.unwrap_or_default(),
+                                &mut own,
+                                matches!(readout, Readout::Immediate),
+                            )
+                        }
+                        _ => endpoint,
+                    }
                 }
             };
             match arm {
@@ -257,12 +340,13 @@ fn train(arm: Arm, readout: Readout, start: f32, pattern: Pattern) -> Result<Sim
             }
         }
     }
+    let expected_spikes = if drive >= 1. { REPEATS } else { 0 };
     assert_eq!(
         counts,
         match pattern {
             Pattern::PreOnly => (REPEATS, 0),
-            Pattern::PostOnly => (0, REPEATS),
-            _ => (REPEATS, REPEATS),
+            Pattern::PostOnly => (0, expected_spikes),
+            _ => (REPEATS, expected_spikes),
         }
     );
     sim.freeze_learning();
@@ -287,29 +371,49 @@ fn recall(sim: &Sim, bias: f32, blocked: bool) -> Result<bool> {
     }))
 }
 
-fn summary(arm: Arm, readout: Readout, lag: i32) -> Result<()> {
-    let mut totals = [0.; 6];
+fn summary(arm: Arm, readout: Readout, lag: i32, drive: f32) -> Result<()> {
+    let mut totals = [0_f64; 6];
+    let mut movement = [0_f64; 4];
     let mut positive_only = 0;
     let mut negative_only = 0;
     let mut both = 0;
     let mut neither = 0;
+    let (mut fine_plus, mut fine_minus) = (0, 0);
     for start in INITIAL {
-        let lead = train(arm, readout, start, Pattern::Lag(lag))?;
-        let trail = train(arm, readout, start, Pattern::Lag(-lag))?;
-        let pre = train(arm, readout, start, Pattern::PreOnly)?;
-        let post = train(arm, readout, start, Pattern::PostOnly)?;
-        let alt = train(arm, readout, start, Pattern::Alternating(lag))?;
-        let rev = train(arm, readout, start, Pattern::Alternating(-lag))?;
+        let lead = train(arm, readout, start, Pattern::Lag(lag), drive)?;
+        let trail = train(arm, readout, start, Pattern::Lag(-lag), drive)?;
+        let pre = train(arm, readout, start, Pattern::PreOnly, drive)?;
+        let post = train(arm, readout, start, Pattern::PostOnly, drive)?;
+        let alt = train(arm, readout, start, Pattern::Alternating(lag), drive)?;
+        let rev = train(arm, readout, start, Pattern::Alternating(-lag), drive)?;
         for (total, sim) in totals
             .iter_mut()
             .zip([&lead, &trail, &pre, &post, &alt, &rev])
         {
-            *total += weight(sim).get() / INITIAL.len() as f32;
+            *total += f64::from(weight(sim).get()) / INITIAL.len() as f64;
             assert!(weight(sim).get() <= CAP);
             if arm == Arm::C {
                 assert_eq!(weight(sim).get(), start);
             }
         }
+        let plus = f64::from(weight(&lead).get()) - f64::from(start);
+        let minus = f64::from(weight(&trail).get()) - f64::from(start);
+        for (sum, change) in movement
+            .iter_mut()
+            .zip([plus, minus, plus.abs(), minus.abs()])
+        {
+            *sum += change / INITIAL.len() as f64;
+        }
+        // A fixed uniform sweep detects changes hidden by the five coarse probes.
+        for n in 0..1000 {
+            let bias = (n as f32 + 0.5) / 1000.;
+            let pos = recall(&lead, bias, false)?;
+            let neg = recall(&trail, bias, false)?;
+            fine_plus += usize::from(pos && !neg);
+            fine_minus += usize::from(neg && !pos);
+        }
+        // Check the largest fine probe with transmission blocked.
+        assert!(!recall(&lead, 0.9995, true)? && !recall(&trail, 0.9995, true)?);
         for bias in BIASES {
             let pos = recall(&lead, bias, false)?;
             let neg = recall(&trail, bias, false)?;
@@ -321,8 +425,9 @@ fn summary(arm: Arm, readout: Readout, lag: i32) -> Result<()> {
         }
     }
     let [lead, trail, pre, post, alt, rev] = totals;
+    let [rise, fall, abs_rise, abs_fall] = movement;
     println!(
-        "{arm:?},{readout:?},{},{lead:.6},{trail:.6},{:.6},{pre:.6},{post:.6},{alt:.6},{rev:.6},{positive_only},{negative_only},{both},{neither}",
+        "{arm:?},{readout:?},{},{lead:.6},{trail:.6},{:.6},{pre:.6},{post:.6},{alt:.6},{rev:.6},{positive_only},{negative_only},{both},{neither},{drive},{rise:.9},{fall:.9},{abs_rise:.9},{abs_fall:.9},{fine_plus},{fine_minus}",
         lag * (STEP / 1_000) as i32,
         lead - trail
     );
@@ -332,9 +437,22 @@ fn summary(arm: Arm, readout: Readout, lag: i32) -> Result<()> {
 fn main() -> Result<()> {
     eprintln!("Lean cases: max abs error = {:.9}", lean_checks()?);
     println!(
-        "arm,readout,abs_lag_ms,lead,trail,delta,pre_only,post_only,alternating,reverse_alternating,lead_only_spikes,trail_only_spikes,both,neither"
+        "arm,readout,abs_lag_ms,lead,trail,delta,pre_only,post_only,alternating,reverse_alternating,lead_only_spikes,trail_only_spikes,both,neither,target_drive,change_lead,change_trail,abs_change_lead,abs_change_trail,fine_lead_only,fine_trail_only"
     );
     for lag in [1, 3] {
+        for arm in [Arm::ASensory, Arm::BSensory] {
+            summary(arm, Readout::Spike, lag, STRONG)?;
+            summary(arm, Readout::Spike, lag, WEAK)?;
+        }
+        for drive in [STRONG, WEAK] {
+            for mode in [Readout::Other, Readout::OtherSensory, Readout::Immediate] {
+                summary(Arm::Epre, mode, lag, drive)?;
+            }
+            summary(Arm::E, Readout::Other, lag, drive)?;
+        }
+        for mode in [Readout::Spike, Readout::Peak, Readout::Voltage] {
+            summary(Arm::Epre, mode, lag, WEAK)?;
+        }
         for arm in [
             Arm::A,
             Arm::B,
@@ -353,7 +471,7 @@ fn main() -> Result<()> {
                 if matches!(arm, Arm::A | Arm::B | Arm::C) && !matches!(mode, Readout::Spike) {
                     continue;
                 }
-                summary(arm, mode, lag)?;
+                summary(arm, mode, lag, STRONG)?;
             }
         }
     }
@@ -365,6 +483,40 @@ mod tests {
     use super::*;
 
     #[test]
+    fn small_pair_steps_remain_visible_in_weight_and_fine_recall() -> Result<()> {
+        for arm in [Arm::ASensory, Arm::BSensory] {
+            let lead = train(arm, Readout::Spike, 0.48, Pattern::Lag(1), STRONG)?;
+            let trail = train(arm, Readout::Spike, 0.48, Pattern::Lag(-1), STRONG)?;
+            assert!(weight(&lead).get() > 0.48 && weight(&trail).get() < 0.48);
+            assert!(recall(&lead, 0.5195, false)? && !recall(&trail, 0.5195, false)?);
+            assert!(recall(&lead, 0.55, false)? && recall(&trail, 0.55, false)?);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn removal_of_own_residue_preserves_an_isolated_contact() -> Result<()> {
+        let start = 0.48;
+        let corrected = train(Arm::Epre, Readout::Other, start, Pattern::PreOnly, WEAK)?;
+        let immediate = train(Arm::Epre, Readout::Immediate, start, Pattern::PreOnly, WEAK)?;
+        assert_eq!(weight(&corrected).get(), start);
+        assert!(weight(&immediate).get() > start);
+        Ok(())
+    }
+
+    #[test]
+    fn weak_voltage_without_target_spikes_can_learn_direction() -> Result<()> {
+        let at = |lag| train(Arm::Epre, Readout::Other, 0.48, Pattern::Lag(lag), WEAK);
+        let lead = at(1)?;
+        let trail = at(-1)?;
+        assert_eq!(lead.network().neuron(POST).unwrap().spike_count(), 0);
+        assert_eq!(trail.network().neuron(POST).unwrap().spike_count(), 0);
+        assert!(recall(&lead, 0.45, false)? && !recall(&trail, 0.45, false)?);
+        assert!(!recall(&lead, 0.45, true)?);
+        Ok(())
+    }
+
+    #[test]
     fn exact_cases_agree_with_real_arithmetic() -> Result<()> {
         lean_checks()?;
         Ok(())
@@ -374,7 +526,14 @@ mod tests {
     fn reversing_the_filter_reverses_the_binary_timing_preference() -> Result<()> {
         for lag in [1, 3] {
             let at = |arm, offset| -> Result<f32> {
-                Ok(weight(&train(arm, Readout::Spike, 0.48, Pattern::Lag(offset))?).get())
+                Ok(weight(&train(
+                    arm,
+                    Readout::Spike,
+                    0.48,
+                    Pattern::Lag(offset),
+                    STRONG,
+                )?)
+                .get())
             };
             for arm in [Arm::C, Arm::D, Arm::E] {
                 assert_eq!(at(arm, lag)?, at(arm, -lag)?);
@@ -390,8 +549,8 @@ mod tests {
     #[test]
     fn frozen_recall_depends_on_the_trained_contact() -> Result<()> {
         for arm in [Arm::A, Arm::B, Arm::Epre] {
-            let lead = train(arm, Readout::Spike, 0.48, Pattern::Lag(1))?;
-            let trail = train(arm, Readout::Spike, 0.48, Pattern::Lag(-1))?;
+            let lead = train(arm, Readout::Spike, 0.48, Pattern::Lag(1), STRONG)?;
+            let trail = train(arm, Readout::Spike, 0.48, Pattern::Lag(-1), STRONG)?;
             assert!(recall(&lead, 0.45, false)?);
             assert!(!recall(&lead, 0.45, true)?);
             assert!(!recall(&trail, 0.45, false)?);
@@ -402,8 +561,8 @@ mod tests {
     #[test]
     fn local_voltage_can_amplify_a_contact_without_postsynaptic_spikes() -> Result<()> {
         let w = 0.48;
-        let pre = train(Arm::E, Readout::Sensory, w, Pattern::PreOnly)?;
-        let post = train(Arm::E, Readout::Sensory, w, Pattern::PostOnly)?;
+        let pre = train(Arm::E, Readout::Sensory, w, Pattern::PreOnly, STRONG)?;
+        let post = train(Arm::E, Readout::Sensory, w, Pattern::PostOnly, STRONG)?;
         assert!(weight(&pre).get() > w);
         assert_eq!(weight(&post).get(), w);
         Ok(())

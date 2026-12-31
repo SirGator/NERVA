@@ -1,6 +1,7 @@
 # Kann eine Synapse die Reihenfolge zweier Impulse speichern?
 
-Bei gleichen Ereigniszahlen unterscheiden die beiden Paarregeln den Vorlauf
+Bei gleichen Ereigniszahlen unterscheiden die beiden Paarregeln mit
+Standardamplituden den Vorlauf
 vom Nachlauf. Die zentrierte Evidenzspur allein trennt beide Reihenfolgen im
 binären Versuch in keinem der 25 Abrufpaare. Eine zusätzliche abklingende
 Spur am Eingang ermöglicht bei 5 ms Abstand **20 von 25** Trennungen.
@@ -22,7 +23,8 @@ beide Zeitpunkte. Das Programm prüft jede Ankunft und jeden Zielspike gegen
 den Zeitplan. Nur gemessene lokale Ereignisse gehen in die Lernregeln ein.
 
 * **A** verwendet [PairStdp](../../src/learning/pair_stdp.rs) mit den
-  Standardparametern bis auf die gemeinsame Gewichtsgrenze. **B** ergänzt
+  [Standardamplituden](../../src/config/learning.rs) 0,01 für Zunahme und
+  0,012 für Abnahme. Beide Zeitkonstanten betragen 20 ms. **B** ergänzt
   die lokale Ratenkorrektur mit 2 s Zeitkonstante. **C** bleibt eingefroren.
 * **D** verwendet das sofortige Produkt beider zentrierten Signale.
   **E** glättet dieses Produkt über 20 ms. Beide Mittelwerte in
@@ -93,6 +95,81 @@ Faktor zehn verkürzt. Diese Kontrolle bündelt mehrere Änderungen. Sie
 prüft die Übertragbarkeit auf eine andere Messweise am selben Einzelkontakt.
 Sie erlaubt keine Aussage über die Leistung des gesamten Sensory-Netzes.
 
+## Erweiterung 1. Messauflösung und kleinere Paaramplituden
+
+Die ersten beiden Zeilen im Hauptvergleich verwenden hundertfach größere
+Lernamplituden als das reguläre Sensory-Modell. ASensory und BSensory
+ersetzen diese beiden Parameter durch 0,00010 und 0,00012. Die Gewichtsgrenze
+bleibt 0,95. Der Zeitplan bleibt gleich. Die folgenden Werte sind
+**Änderungen gegenüber dem jeweiligen Startgewicht**, gemittelt über fünf
+Startwerte. Eine zusätzliche Abrufreihe prüft je Startwert 1.000 Hilfen
+von 0,0005 bis 0,9995 in Schritten von 0,001 auf eingefrorenen Kopien.
+
+| Arm | Änderung +5 ms | Änderung −5 ms | Nur + bei 5 ms von 5.000 | Nur + bei 15 ms von 5.000 |
+|---|---:|---:|---:|---:|
+| A | +0,418827 | −0,461083 | 4.400 | 3.185 |
+| B | +0,421754 | −0,456371 | 4.390 | 3.155 |
+| ASensory | +0,004983 | −0,005981 | 55 | 35 |
+| BSensory | +0,005044 | −0,005810 | 55 | 30 |
+
+Beim ursprünglichen groben Raster trennen die kleineren Paaramplituden
+keines der 25 Abrufpaare. Das feinere Raster zeigt, wie breit der Bereich
+trennender Hilfen ist. Bei diesem einzelnen ruhenden Kontakt mit Schwelle
+1 entspricht diese Breite bis auf Rasterrundung der Gewichtsdifferenz.
+Die Zahlen sind daher eine zusätzliche Funktionskontrolle derselben
+Schwellenverschiebung. Sie liefern keine unabhängige Bestätigung.
+
+## Erweiterung 2. Spannung ohne eigenen Beitrag
+
+Kann Epre auch ohne Zielspikes lernen? Die Zielzelle erhält im zweiten
+Versuch pro Wiederholung nur 0,5 statt 1,1. Alle Zeitpunkte werden gegen
+das Ereignisprotokoll geprüft. Bei 0,5 blieb die Zielzelle im **gesamten
+Training** stumm. ASensory, BSensory und Epre mit binärem Spike-Eingang
+änderten dann kein Gewicht.
+
+Der neue Messweg `Other` verwendet ausschließlich die lokale Spannung und
+die am Kontakt gemessene Ankunft. Aus `NeuronIntegrated` stammen das
+Potenzial vor der Integration und die Summe der gleichzeitig integrierten
+Eingänge. Ihre Summe ergibt hier das Potenzial $V^*$ vor dem Reset. Ohne
+Eingangsereignis liefert eine auf das Abtastende fortgeschriebene Zellkopie
+$V^*$. Der Kontakt führt seinen eigenen Beitrag $c$ mit. Für die beobachtete
+Ankunftsamplitude $a$ und die Spannung $V$ nach der Integration gilt
+
+$$
+c^* = e^{-5/0{,}5}\,c+a,\qquad
+u=\operatorname{clip}_{[0,1]}(V^*-c^*),\qquad c'=\min(c^*,V).
+$$
+
+Das Minimum löscht den Rest beim Reset auf null. Die Regel beobachtet
+weder das Spike-Flag noch die Reizfolge. Diese Zerlegung setzt additive
+erregende Eingänge, bekannte passive Abklingzeit, Ruhezustand null, keine
+Refraktärüberlappung und höchstens eine Integration pro Intervall voraus.
+In diesem Aufbau ist die Restspannung bei unterschwelliger Reizung die
+Spannung aus dem anderen Eingang. Ein Eingriff in ein rückgekoppeltes Netz
+mit geänderter Spikefolge lässt sich daraus nicht rekonstruieren.
+
+Die Kontrolle `Immediate` zieht nur die aktuelle Ankunft ab. Nach einem
+Schritt bleiben rund 0,00454 % des eigenen Beitrags. Bei ausschließlich
+präsynaptischen Impulsen steigt das mittlere Gewicht dadurch von 0,480000
+auf 0,480008. Mit Restkorrektur bleibt es bei 0,480000.
+
+| Messung | Zielreiz | Änderung +5 ms | Änderung −5 ms | Nur + von 25 bei 5 / 15 ms | Nur + von 5.000 bei 5 / 15 ms |
+|---|---:|---:|---:|---:|---:|
+| Epre, Other | 1,1 | +0,349351 | −0,085558 | 20 / 11 | 2.176 / 1.131 |
+| Epre, Other | 0,5 | +0,233147 | −0,046825 | 14 / 6 | 1.400 / 623 |
+| E, Other | 0,5 | −0,019713 | −0,019687 | 0 / 0 | 0 / 0 |
+| Epre, Spannung nach Reset | 0,5 | +0,429192 | +0,352589 | 1 / 1 | 383 / 217 |
+| Epre, OtherSensory | 1,1 | +0,023940 | −0,004476 | 0 / 0 | 142 / 54 |
+| Epre, OtherSensory | 0,5 | +0,012017 | −0,002250 | 0 / 0 | 71 / 27 |
+
+`OtherSensory` setzt die korrigierte Spannung in die Sensory-Normierung
+mit Schrittweite 0,01 ein. Der Effekt bleibt klein. Beim starken Reiz wird
+die korrigierte Spannung auf 1 begrenzt und entspricht hier dem binären
+Zielsignal. Der unterschwellige Versuch zeigt deutlicher, was der zusätzliche
+Messweg leistet. Ein eigener Abklingzustand pro Kontakt und eine einseitige
+Filterung sind zusätzliche Annahmen. Die Parameter der verschiedenen
+Regeln sind nicht auf gleiche Änderungsstärke abgestimmt.
+
 ## Abgleich mit Lean und Wiederholung
 
 Die sechs [bewiesenen Prüffälle](https://github.com/SirGator/NERVA_Math/blob/893a5b8f89624637294b7528332a636bf492ce15/research/validation/CheckCenteredPlasticity.lean)
@@ -107,7 +184,8 @@ cargo test --locked --offline --release --example centered_timing
 cargo run --locked --offline --release --example centered_timing
 ```
 
-Der zweite Befehl schreibt 38 Ergebniszeilen als CSV auf die Standardausgabe.
-Die Kontrollwerte für beide alternierenden Startfolgen und die Fälle mit
-zwei bzw. keiner Antwort sind enthalten. Die Lean-Abweichung erscheint
+Der zweite Befehl schreibt 68 Ergebniszeilen als CSV auf die Standardausgabe.
+Enthalten sind beide alternierenden Startfolgen, die groben und feinen
+Abrufzahlen sowie pro Reihenfolge die mittlere Nettoänderung und das Mittel
+der absoluten Differenzen zwischen Anfangs- und Endgewicht. Die Lean-Abweichung erscheint
 getrennt auf der Fehlerausgabe.
